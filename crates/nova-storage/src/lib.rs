@@ -23,8 +23,11 @@ pub enum StorageError {
 pub type Result<T> = std::result::Result<T, StorageError>;
 
 /// Ordered migrations for the global `app.db`. Never edit a shipped migration; add a new one.
-pub const APP_MIGRATIONS: &[&str] =
-    &[include_str!("../migrations/0001_initial.sql"), include_str!("../migrations/0002_session.sql")];
+pub const APP_MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/0001_initial.sql"),
+    include_str!("../migrations/0002_session.sql"),
+    include_str!("../migrations/0003_workspaces.sql"),
+];
 
 /// Ordered migrations for each profile's `nova.db` (history, bookmarks).
 pub const PROFILE_MIGRATIONS: &[&str] = &[include_str!("../migrations/profile_0001_initial.sql")];

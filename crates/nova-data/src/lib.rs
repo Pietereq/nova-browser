@@ -6,6 +6,7 @@ pub mod history;
 pub mod profiles;
 pub mod session;
 pub mod settings;
+pub mod workspaces;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DataError {
