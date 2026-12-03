@@ -268,7 +268,115 @@ pub async fn run(app: AppHandle) {
     };
     r.step("memory: 5 views, 1 visible (Stage 1 PoC: 766–779 MB total, Chrome 158: 580 MB)", None, mem_json(&five));
 
+    let _ = bridge::call(&app, |h| h.close_all()).await;
+    ui_checks(&app, &events, &mut r, main_hwnd, scale).await;
+
     finish(&app, r, started).await;
+}
+
+/// Runs JS in the UI webview (fire and forget). Results are verified through native window state.
+fn ui_eval(app: &AppHandle, js: &str) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.eval(js);
+    }
+}
+
+/// Stage 3: drives the real Svelte shell and checks where the native windows end up.
+async fn ui_checks(app: &AppHandle, events: &Events, r: &mut Report, main_hwnd: isize, scale: f64) {
+    let shots = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("test-results").join("stage3-ui");
+    let _ = std::fs::create_dir_all(&shots);
+    let shot = |name: &str| diag::capture_window(main_hwnd, &shots.join(format!("{name}.png"))).unwrap_or_else(|e| e);
+    let px = |css: f64| (css * scale).round() as i32;
+    // Reference: the UI webview fills the client area.
+    let find = |cls: &str| diag::child_windows(main_hwnd).into_iter().find(|c| c.class == cls);
+    let Some(client) = find("WRY_WEBVIEW").map(|c| c.rect) else {
+        r.step("ui: UI webview found", Some(false), json!({"children": diag::child_zorder(main_hwnd)}));
+        return;
+    };
+    let near = |a: i32, b: i32| (a - b).abs() <= 2;
+    // Expected content rect from the layout's CSS (App.svelte / theme.css), relative to the client area.
+    let expect = |left_css: f64, top_css: f64| {
+        let (l, t) = (client.0 + px(left_css), client.1 + px(top_css));
+        (l, t, client.0 + client.2 - px(8.0) - l, client.1 + client.3 - px(8.0) - t)
+    };
+    let host_ok = |want: (i32, i32, i32, i32)| {
+        let z = diag::child_windows(main_hwnd);
+        let host = z.iter().position(|c| c.class == "NovaContentHost" && c.visible);
+        let wry = z.iter().position(|c| c.class == "WRY_WEBVIEW");
+        let rect_ok = host.is_some_and(|i| {
+            let g = z[i].rect;
+            near(g.0, want.0) && near(g.1, want.1) && near(g.2, want.2) && near(g.3, want.3)
+        });
+        let above = matches!((host, wry), (Some(h), Some(w)) if h < w);
+        (rect_ok && above, json!({"want": format!("{want:?}"), "children_top_first": diag::child_zorder(main_hwnd)}))
+    };
+    let caps_rect = || find("NovaCaptionHit").filter(|c| c.visible).map(|c| c.rect);
+    let set = |patch: &str| ui_eval(app, &format!("window.__novaShell.updateSettings({patch})"));
+
+    // Fresh profile: vertical layout, captions above the page, sidebar 260 px.
+    sleep(400).await;
+    let caps = caps_rect();
+    r.step(
+        "ui: caption buttons registered top-right (vertical, above page)",
+        Some(caps.is_some_and(|c| near(c.1, client.1) && near(c.0 + c.2, client.0 + client.2))),
+        json!({"caption_hit": format!("{caps:?}"), "shot": shot("1-empty-vertical")}),
+    );
+
+    events.lock().unwrap().clear();
+    ui_eval(app, "window.__novaShell.go('https://example.com/')");
+    let loaded = wait_for(events, 30_000, |e| matches!(e, EngineEvent::NavigationCompleted { .. })).await;
+    sleep(500).await;
+    let (ok, d) = host_ok(expect(260.0, 32.0));
+    r.step("ui: address bar opens a page in the content slot (vertical)", Some(loaded.is_some() && ok), d);
+    shot("2-page-vertical");
+
+    set("{appearance: {layout: 'topBar'}}");
+    sleep(700).await;
+    let (ok, d) = host_ok(expect(260.0, 40.0));
+    let caps = caps_rect();
+    let caps_ok = caps.is_some_and(|c| near(c.1, client.1) && near(c.0 + c.2, client.0 + client.2));
+    r.step("ui: switch to top-bar layout without restart (page + caption buttons follow)", Some(ok && caps_ok), d);
+    shot("3-page-topbar");
+
+    set("{sidebar: {collapsed: true}}");
+    sleep(700).await;
+    let (ok, d) = host_ok(expect(52.0, 40.0));
+    r.step("ui: collapse sidebar to the rail", Some(ok), d);
+    shot("4-topbar-collapsed");
+
+    set("{appearance: {layout: 'vertical', captionPlacement: 'sidebar'}, sidebar: {collapsed: false}}");
+    sleep(700).await;
+    let (ok, d) = host_ok(expect(260.0, 8.0));
+    let caps = caps_rect();
+    let caps_in_sidebar = caps.is_some_and(|c| c.0 + c.2 <= client.0 + px(260.0) && c.0 >= client.0);
+    r.step("ui: caption buttons in the sidebar (user setting)", Some(ok && caps_in_sidebar), d);
+    shot("5-vertical-caps-in-sidebar");
+
+    let t = Instant::now();
+    ui_eval(app, "window.__novaShell.openOverlay('settings')");
+    let mut hidden = false;
+    while t.elapsed() < Duration::from_secs(3) && !hidden {
+        sleep(20).await;
+        hidden = find("NovaContentHost").is_some_and(|c| !c.visible);
+    }
+    let open_ms = round(t.elapsed().as_secs_f64() * 1000.0);
+    sleep(300).await;
+    r.step(
+        "ui: settings overlay hides the native page behind its snapshot (D-014)",
+        Some(hidden),
+        json!({"ms_until_hidden_incl_polling": open_ms, "shot": shot("6-settings-overlay")}),
+    );
+
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    sleep(500).await;
+    let (ok, d) = host_ok(expect(260.0, 8.0));
+    r.step("ui: closing the overlay shows the page again in place", Some(ok), d);
+
+    set("{appearance: {theme: 'light', captionPlacement: 'abovePage'}}");
+    sleep(600).await;
+    let (ok, d) = host_ok(expect(260.0, 32.0));
+    r.step("ui: light theme + captions back above the page", Some(ok), d);
+    shot("7-light-vertical");
 }
 
 async fn finish(app: &AppHandle, r: Report, started: Instant) {

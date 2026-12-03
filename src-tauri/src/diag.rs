@@ -127,8 +127,16 @@ pub fn process_kinds(pids: &[u32]) -> String {
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().replace("\r\n", ", "))
         .unwrap_or_default()
 }
-/// Direct children of a window, top of the z-order first: (class, rect, visible).
-pub fn child_zorder(hwnd_raw: isize) -> Vec<String> {
+/// One direct child window: class, screen rect (left, top, width, height), visibility.
+#[derive(Debug, Clone)]
+pub struct ChildWin {
+    pub class: String,
+    pub visible: bool,
+    pub rect: (i32, i32, i32, i32),
+}
+
+/// Direct children of a window, top of the z-order first.
+pub fn child_windows(hwnd_raw: isize) -> Vec<ChildWin> {
     use windows::Win32::Foundation::{HWND, RECT};
     use windows::Win32::UI::WindowsAndMessaging::*;
     let mut out = vec![];
@@ -140,17 +148,91 @@ pub fn child_zorder(hwnd_raw: isize) -> Vec<String> {
             let n = GetClassNameW(h, &mut cls);
             let mut rc = RECT::default();
             let _ = GetWindowRect(h, &mut rc);
-            out.push(format!(
-                "{} vis={} rect=({},{} {}x{})",
-                String::from_utf16_lossy(&cls[..n as usize]),
-                IsWindowVisible(h).as_bool(),
-                rc.left,
-                rc.top,
-                rc.right - rc.left,
-                rc.bottom - rc.top
-            ));
+            out.push(ChildWin {
+                class: String::from_utf16_lossy(&cls[..n as usize]),
+                visible: IsWindowVisible(h).as_bool(),
+                rect: (rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top),
+            });
             cur = GetWindow(h, GW_HWNDNEXT).ok();
         }
     }
     out
+}
+
+/// Human-readable form of [`child_windows`] for reports.
+pub fn child_zorder(hwnd_raw: isize) -> Vec<String> {
+    child_windows(hwnd_raw)
+        .iter()
+        .map(|c| format!("{} vis={} rect=({},{} {}x{})", c.class, c.visible, c.rect.0, c.rect.1, c.rect.2, c.rect.3))
+        .collect()
+}
+
+/// Captures OUR window's client area with PrintWindow(PW_RENDERFULLCONTENT) and saves it as PNG. Never reads
+/// screen pixels, so other applications are never recorded (Stage 3 privacy rule). Returns the path or an error.
+pub fn capture_window(hwnd_raw: isize, path: &std::path::Path) -> Result<String, String> {
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::Graphics::Gdi::*;
+    use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS, PW_CLIENTONLY};
+    use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
+    const PW_RENDERFULLCONTENT: u32 = 2;
+    let hwnd = HWND(hwnd_raw as _);
+    // SAFETY: plain GDI calls on handles created and released here.
+    let (w, h, buf, ok) = unsafe {
+        let mut rc = RECT::default();
+        let _ = GetClientRect(hwnd, &mut rc);
+        let (w, h) = (rc.right - rc.left, rc.bottom - rc.top);
+        let hdc = GetDC(Some(hwnd));
+        let mem = CreateCompatibleDC(Some(hdc));
+        let bmp = CreateCompatibleBitmap(hdc, w, h);
+        let old = SelectObject(mem, bmp.into());
+        let ok = PrintWindow(hwnd, mem, PRINT_WINDOW_FLAGS(PW_CLIENTONLY.0 | PW_RENDERFULLCONTENT)).as_bool();
+        let mut bi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut buf = vec![0u8; (w.max(0) * h.max(0) * 4) as usize];
+        GetDIBits(mem, bmp, 0, h as u32, Some(buf.as_mut_ptr().cast()), &mut bi, DIB_RGB_COLORS);
+        SelectObject(mem, old);
+        let _ = DeleteObject(bmp.into());
+        let _ = DeleteDC(mem);
+        ReleaseDC(Some(hwnd), hdc);
+        (w, h, buf, ok)
+    };
+    if !ok {
+        return Err("PrintWindow failed".into());
+    }
+    let bmp_path = path.with_extension("bmp");
+    let mut file = Vec::with_capacity(54 + buf.len());
+    file.extend_from_slice(b"BM");
+    file.extend_from_slice(&((54 + buf.len()) as u32).to_le_bytes());
+    file.extend_from_slice(&[0; 4]);
+    file.extend_from_slice(&54u32.to_le_bytes());
+    file.extend_from_slice(&40u32.to_le_bytes());
+    file.extend_from_slice(&w.to_le_bytes());
+    file.extend_from_slice(&(-h).to_le_bytes());
+    file.extend_from_slice(&1u16.to_le_bytes());
+    file.extend_from_slice(&32u16.to_le_bytes());
+    file.extend_from_slice(&[0; 24]);
+    file.extend_from_slice(&buf);
+    std::fs::write(&bmp_path, file).map_err(|e| e.to_string())?;
+    // BMP -> PNG with the .NET System.Drawing that ships with Windows (no extra dependency).
+    let ps = format!(
+        "Add-Type -AssemblyName System.Drawing; $i = [System.Drawing.Image]::FromFile('{}'); $i.Save('{}', [System.Drawing.Imaging.ImageFormat]::Png); $i.Dispose()",
+        bmp_path.display(),
+        path.display()
+    );
+    let status = std::process::Command::new("powershell").args(["-NoProfile", "-Command", &ps]).status();
+    let _ = std::fs::remove_file(&bmp_path);
+    match status {
+        Ok(s) if s.success() => Ok(path.display().to_string()),
+        other => Err(format!("PNG conversion failed: {other:?}")),
+    }
 }
