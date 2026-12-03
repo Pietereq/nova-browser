@@ -143,3 +143,15 @@ browser process; cookies and localStorage isolated between ProfileNames and shar
 keeps an inert `window.chrome.webview` object in pages, which sites can use to detect WebView2 (fingerprinting, not a
 channel). Hiding it would need a document-created script; deferred to a later privacy decision.
 
+
+## D-013 — Stage 3 UI shell direction
+
+**Status:** Accepted (2026-12-03).
+
+- **Layout:** both layouts, switchable in settings without restart: (1) vertical sidebar holding navigation, address
+  bar and tabs; (2) vertical tab sidebar plus a slim top bar with navigation and a wide address bar.
+- **Title bar:** frameless window with Mica and our own caption buttons; `WM_NCHITTEST` handling so the maximize button
+  reports `HTMAXBUTTON` and Windows 11 Snap Layouts work. If that proves unreliable, stop and present alternatives.
+- **Overlays above web content:** spike B (transparent top-level UI webview) vs C (CapturePreview snapshot + hide the
+  native view); owner chooses after measurements.
+- **Process:** static HTML mockup with 2–3 visual directions first (`design/stage3-mockup/`), owner picks, then build.

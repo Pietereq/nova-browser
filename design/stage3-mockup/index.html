@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NOVA: makieta Etapu 3</title>
+<!-- Static design mockup for Stage 3. Not app code. Uses only fonts installed with Windows 11 (no downloads). -->
+<style>
+/* ---------- Direction tokens ---------- */
+/* 1. Hα: night-sky slate, hydrogen-alpha accent, Segoe UI Variable Display */
+.win[data-dir="halpha"] {
+  --font: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --tab-font: var(--font); --tab-size: 13px; --tab-stretch: normal;
+  --radius-win: 8px; --radius-tab: 7px; --radius-field: 8px;
+  --rail: 52px; --tab-h: 34px;
+}
+.win[data-dir="halpha"][data-theme="dark"] {
+  --chrome: #18202b; --chrome-2: #121821; --surface: #232d3b; --hover: #1f2834; --line: #2b3646;
+  --text: #e6eaf0; --muted: #8b97a9; --accent: #ff6b81; --accent-ink: #1a0d11; --field: #1d2632;
+}
+.win[data-dir="halpha"][data-theme="light"] {
+  --chrome: #dfe5ec; --chrome-2: #e9edf2; --surface: #f8fafc; --hover: #d5dce5; --line: #c6cfda;
+  --text: #17202b; --muted: #586477; --accent: #cf3550; --accent-ink: #fff; --field: #eef2f6;
+}
+/* 2. Atlas: mineral sage, deep teal, Bahnschrift semi-condensed for dense tab lists */
+.win[data-dir="atlas"] {
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --tab-font: "Bahnschrift", "Segoe UI Variable Text", sans-serif; --tab-size: 14px; --tab-stretch: semi-condensed;
+  --radius-win: 6px; --radius-tab: 4px; --radius-field: 4px;
+  --rail: 48px; --tab-h: 30px;
+}
+.win[data-dir="atlas"][data-theme="light"] {
+  --chrome: #d8dfda; --chrome-2: #e3e9e5; --surface: #fbfcfb; --hover: #ccd5cf; --line: #b9c4bd;
+  --text: #1b2623; --muted: #53625d; --accent: #0e7a6c; --accent-ink: #fff; --field: #edf1ee;
+}
+.win[data-dir="atlas"][data-theme="dark"] {
+  --chrome: #1a2320; --chrome-2: #151c1a; --surface: #25302c; --hover: #212b28; --line: #32403b;
+  --text: #e2e9e5; --muted: #8e9f98; --accent: #44c4b0; --accent-ink: #0b1714; --field: #1f2926;
+}
+/* 3. Szkło: Windows 11 Mica, chrome tinted by the active profile colour */
+.win[data-dir="glass"] {
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --tab-font: var(--font); --tab-size: 13px; --tab-stretch: normal;
+  --radius-win: 8px; --radius-tab: 999px; --radius-field: 999px;
+  --rail: 52px; --tab-h: 34px;
+  --accent: var(--profile);
+}
+.win[data-dir="glass"][data-theme="dark"] {
+  --chrome: color-mix(in oklab, var(--profile) 10%, rgb(32 32 36 / .72));
+  --chrome-2: color-mix(in oklab, var(--profile) 6%, rgb(28 28 32 / .80));
+  --surface: rgb(255 255 255 / .09); --hover: rgb(255 255 255 / .05); --line: rgb(255 255 255 / .09);
+  --text: #f1f1f4; --muted: #a9a9b4; --accent-ink: #fff; --field: rgb(0 0 0 / .22);
+}
+.win[data-dir="glass"][data-theme="light"] {
+  --chrome: color-mix(in oklab, var(--profile) 9%, rgb(243 243 246 / .72));
+  --chrome-2: color-mix(in oklab, var(--profile) 5%, rgb(248 248 250 / .80));
+  --surface: rgb(255 255 255 / .70); --hover: rgb(255 255 255 / .40); --line: rgb(0 0 0 / .08);
+  --text: #1b1b20; --muted: #5d5d68; --accent-ink: #fff; --field: rgb(255 255 255 / .60);
+}
+.win[data-dir="glass"] .chrome-bg { backdrop-filter: blur(40px) saturate(1.4); }
+
+/* ---------- Page (outside the window) ---------- */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  color: #e9e9ee;
+  /* Stand-in desktop wallpaper so translucent chrome has something to show. */
+  background:
+    radial-gradient(60% 80% at 15% 20%, #3b5f8f 0%, transparent 60%),
+    radial-gradient(50% 70% at 85% 75%, #8a4f6e 0%, transparent 60%),
+    radial-gradient(40% 50% at 60% 10%, #2f7a72 0%, transparent 60%),
+    #1d2230;
+  display: grid; grid-template-rows: auto 1fr; gap: 14px; padding: 14px;
+}
+.panel {
+  display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center;
+  background: rgb(14 16 22 / .78); backdrop-filter: blur(12px);
+  border: 1px solid rgb(255 255 255 / .1); border-radius: 10px; padding: 10px 14px;
+}
+.panel h1 { font-size: 15px; font-weight: 600; margin: 0 8px 0 0; }
+.group { display: flex; gap: 4px; align-items: center; }
+.group > span { color: #a7abb8; margin-right: 4px; }
+.seg {
+  font: inherit; color: inherit; background: rgb(255 255 255 / .06); border: 1px solid rgb(255 255 255 / .12);
+  padding: 4px 10px; border-radius: 6px; cursor: pointer;
+}
+.seg[aria-pressed="true"] { background: #e9e9ee; color: #14161c; border-color: #e9e9ee; }
+.seg:focus-visible, .win button:focus-visible, .win input:focus-visible { outline: 2px solid #8fb7ff; outline-offset: 2px; }
+.note { width: 100%; color: #b7bbc7; font-size: 13px; margin: 2px 0 0; max-width: 110ch; }
+
+/* ---------- Window ---------- */
+.stage { display: grid; place-items: center; min-height: 0; }
+.win {
+  width: min(1280px, 100%); height: min(780px, 100%); min-height: 480px;
+  position: relative; display: grid; overflow: hidden;
+  border-radius: var(--radius-win); border: 1px solid rgb(0 0 0 / .45);
+  box-shadow: 0 24px 60px rgb(0 0 0 / .45);
+  font-family: var(--font); color: var(--text); font-size: 13px;
+}
+.chrome-bg { position: absolute; inset: 0; background: var(--chrome); z-index: 0; }
+.win > :not(.chrome-bg) { position: relative; z-index: 1; }
+.win > .resizer, .win > .flyout { position: absolute; }
+.win[data-layout="vertical"] .content-col { grid-row: 1; }
+.win[data-layout="top"] .content-col { grid-row: 2; }
+.win[data-layout="top"] .topbar { grid-row: 1; }
+.win button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+
+/* Grid per layout */
+.win[data-layout="vertical"] { grid-template-columns: var(--sbw) 1fr; grid-template-rows: 1fr; }
+.win[data-layout="top"] { grid-template-columns: var(--sbw) 1fr; grid-template-rows: 40px 1fr; }
+.win[data-collapsed="true"] { --sbw: var(--rail) !important; }
+
+/* Sidebar */
+.sidebar { grid-row: 1 / -1; display: flex; flex-direction: column; min-width: 0; padding: 8px 6px; gap: 6px; }
+.win[data-layout="top"] .sidebar { padding-top: 10px; }
+.nav-in-sidebar { display: contents; }
+.sb-head { display: flex; align-items: center; gap: 2px; height: 32px; }
+.drag { flex: 1; align-self: stretch; }
+.icon-btn {
+  width: 32px; height: 32px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); flex: none;
+}
+.icon-btn:hover { background: var(--hover); color: var(--text); }
+.icon-btn:disabled { opacity: .35; cursor: default; background: none; }
+svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+.address {
+  display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px;
+  background: var(--field); border: 1px solid var(--line); border-radius: var(--radius-field); min-width: 0;
+}
+.address input { flex: 1; min-width: 0; font: inherit; color: var(--text); background: none; border: 0; outline: none; }
+.address .lock { color: var(--muted); }
+.address:focus-within { border-color: var(--accent); }
+
+.pins { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; padding: 4px 0; }
+.pin {
+  height: 40px; border-radius: var(--radius-tab); background: var(--hover); display: grid; place-items: center;
+}
+.win[data-dir="glass"] .pin { border-radius: 12px; }
+.pin:hover { background: var(--surface); }
+
+.section-label { color: var(--muted); font-size: 12px; padding: 6px 8px 2px; display: flex; justify-content: space-between; }
+.tabs { display: flex; flex-direction: column; gap: 2px; overflow: auto; min-height: 0; flex: 1; }
+.tab {
+  display: flex; align-items: center; gap: 9px; height: var(--tab-h); padding: 0 8px; border-radius: var(--radius-tab);
+  font-family: var(--tab-font); font-size: var(--tab-size); font-stretch: var(--tab-stretch); text-align: left;
+  position: relative; color: var(--text);
+}
+.tab:hover { background: var(--hover); }
+.tab .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tab .x { opacity: 0; width: 20px; height: 20px; border-radius: 4px; display: grid; place-items: center; color: var(--muted); }
+.tab:hover .x, .tab[aria-selected="true"] .x { opacity: 1; }
+.tab .x svg { width: 12px; height: 12px; }
+.tab[aria-selected="true"] { background: var(--surface); box-shadow: 0 1px 0 rgb(0 0 0 / .06); }
+/* Direction signatures for the active tab */
+.win[data-dir="halpha"] .tab[aria-selected="true"]::before {
+  content: ""; position: absolute; left: -6px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0;
+  background: var(--accent); box-shadow: 0 0 10px var(--accent);
+}
+.win[data-dir="atlas"] .tab[aria-selected="true"] { box-shadow: inset 3px 0 0 var(--accent); }
+.win[data-dir="glass"] .tab[aria-selected="true"] { background: color-mix(in oklab, var(--accent) 22%, var(--surface)); }
+.tab.new { color: var(--muted); }
+.fav {
+  width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center; flex: none;
+  font: 600 10px/1 "Segoe UI Variable Text", sans-serif; color: #fff;
+}
+.audible { color: var(--muted); }
+
+.sb-foot { display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--line); padding-top: 6px; }
+.profile { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 6px; flex: 1; min-width: 0; text-align: left; }
+.profile:hover { background: var(--hover); }
+.dot { width: 18px; height: 18px; border-radius: 50%; background: var(--profile); flex: none; display: grid; place-items: center; color: #fff; font-size: 10px; font-weight: 600; }
+
+/* Resize handle */
+.resizer { position: absolute; top: 0; bottom: 0; width: 8px; cursor: col-resize; z-index: 3; left: calc(var(--sbw) - 4px); }
+.win[data-collapsed="true"] .resizer { display: none; }
+.resizer:hover::after, .resizer.active::after {
+  content: ""; position: absolute; left: 3px; top: 0; bottom: 0; width: 2px; background: var(--accent); opacity: .6;
+}
+
+/* Collapsed rail */
+.win[data-collapsed="true"] .sidebar :is(.address, .section-label, .tab .t, .tab .x, .profile .pname, .hide-collapsed, .tab .audible) { display: none; }
+.win[data-collapsed="true"] .sb-head { flex-direction: column; height: auto; gap: 2px; }
+.win[data-collapsed="true"] .pins { grid-template-columns: 1fr; }
+.win[data-collapsed="true"] .tab { justify-content: center; padding: 0; }
+.win[data-collapsed="true"] .sb-foot { flex-direction: column; }
+.win[data-collapsed="true"] .profile { justify-content: center; padding: 6px 0; }
+
+/* Top bar (layout 2) */
+.topbar { grid-column: 2; display: flex; align-items: center; gap: 4px; padding: 0 0 0 6px; min-width: 0; }
+.topbar .address { flex: 1; max-width: 760px; height: 30px; margin: 0 auto 0 8px; }
+.win[data-layout="vertical"] .topbar { display: none; }
+.win[data-layout="top"] .sidebar .nav-in-sidebar, .win[data-layout="top"] .sidebar .address { display: none; }
+
+/* Caption buttons */
+.caps { display: flex; align-self: stretch; flex: none; }
+.cap { width: 46px; display: grid; place-items: center; color: var(--text); border-radius: 0; }
+.cap:hover { background: var(--hover); }
+.cap.close:hover { background: #c42b1c; color: #fff; }
+.cap svg { width: 10px; height: 10px; stroke-width: 1.2; }
+/* Floating caption row above the page, used by the vertical layout when caps live "above the page" */
+.capstrip { display: none; }
+.win[data-layout="vertical"][data-caps="page"] .content-col { grid-template-rows: 32px 1fr; }
+.win[data-layout="vertical"][data-caps="page"] .capstrip { display: flex; }
+.win[data-layout="vertical"][data-caps="page"] .sidebar .caps { display: none; }
+.win[data-layout="vertical"][data-caps="sidebar"] .capstrip { display: none; }
+.win[data-layout="top"] .sidebar .caps { display: none; }
+.capstrip { align-items: stretch; justify-content: space-between; padding-left: 10px; }
+.capstrip .ptitle { align-self: center; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.win[data-collapsed="true"] .sidebar .caps { flex-direction: column; }
+.win[data-collapsed="true"] .sidebar .cap { width: 32px; height: 28px; border-radius: 6px; }
+
+/* Content column */
+.content-col { grid-column: 2; display: grid; grid-template-rows: 1fr; min-height: 0; min-width: 0; padding: 0 6px 6px 0; }
+.win[data-layout="vertical"][data-caps="sidebar"] .content-col { padding-top: 6px; }
+.page {
+  background: #fff; color: #202122; overflow: hidden; min-height: 0;
+  border: 1px solid var(--line); /* square on purpose: native child HWNDs cannot be anti-aliased round */
+  position: relative;
+}
+.win[data-theme="dark"] .page { background: #101418; color: #d8dde3; }
+
+/* Sample web page inside the content view */
+.site { font-family: "Segoe UI", Arial, sans-serif; max-width: 760px; padding: 28px 36px; }
+.site .crumbs { font-size: 12px; opacity: .6; }
+.site h2 { font: 400 30px/1.2 Georgia, "Times New Roman", serif; margin: 6px 0 12px; border-bottom: 1px solid currentColor; border-color: rgb(127 127 127 / .3); padding-bottom: 6px; }
+.site p { margin: 0 0 12px; font-size: 14.5px; line-height: 1.6; max-width: 70ch; }
+.site .bar { height: 10px; border-radius: 4px; background: rgb(127 127 127 / .18); margin: 10px 0; }
+.site figure { float: right; margin: 0 0 12px 18px; width: 220px; font-size: 12px; opacity: .85; }
+.site figure div { height: 150px; border-radius: 4px; background: radial-gradient(circle at 50% 50%, #fff 0 3%, #ffd38a 6%, #c2543a 18%, #20101a 45%, #05050a 70%); }
+.native-tag {
+  position: absolute; right: 10px; bottom: 10px; font-size: 11px; padding: 3px 8px; border-radius: 4px;
+  background: rgb(0 0 0 / .55); color: #fff; font-family: "Segoe UI", sans-serif;
+}
+
+/* Flyout over the page when the collapsed rail is hovered (needs the Stage 3 overlay solution) */
+.flyout {
+  position: absolute; z-index: 5; top: 8px; bottom: 8px; left: calc(var(--rail) + 4px); width: 280px;
+  border-radius: 10px; border: 1px solid var(--line); box-shadow: 0 18px 40px rgb(0 0 0 / .35);
+  padding: 8px 6px; display: none; flex-direction: column; gap: 2px; overflow: hidden;
+  transform-origin: left center; animation: fly .16s ease-out;
+}
+.flyout .chrome-bg { border-radius: 10px; z-index: -1; }
+.flyout > :not(.chrome-bg) { position: relative; }
+.flyout .overlay-tag { font-size: 11px; color: var(--muted); padding: 4px 8px 0; }
+.win[data-collapsed="true"] .flyout.open { display: flex; }
+@keyframes fly { from { opacity: 0; transform: translateX(-6px); } }
+@media (prefers-reduced-motion: reduce) { .flyout { animation: none; } .win, .win * { transition: none !important; } }
+.win:not([data-anim="true"]) .flyout { animation: none; }
+.win[data-anim="true"] { transition: grid-template-columns .18s ease; }
+
+@media (max-width: 800px) {
+  .win { height: 640px; }
+  .site figure { display: none; }
+}
+</style>
+</head>
+<body>
+<header class="panel" aria-label="Opcje makiety">
+  <h1>NOVA, makieta Etapu 3</h1>
+  <div class="group" role="group" aria-label="Kierunek">
+    <span>Kierunek</span>
+    <button class="seg" data-set="dir" data-val="halpha">1. Hα</button>
+    <button class="seg" data-set="dir" data-val="atlas">2. Atlas</button>
+    <button class="seg" data-set="dir" data-val="glass">3. Szkło</button>
+  </div>
+  <div class="group" role="group" aria-label="Układ">
+    <span>Układ</span>
+    <button class="seg" data-set="layout" data-val="vertical">Pionowy</button>
+    <button class="seg" data-set="layout" data-val="top">Sidebar + górny pasek</button>
+  </div>
+  <div class="group" role="group" aria-label="Motyw">
+    <span>Motyw</span>
+    <button class="seg" data-set="theme" data-val="dark">Ciemny</button>
+    <button class="seg" data-set="theme" data-val="light">Jasny</button>
+  </div>
+  <div class="group" role="group" aria-label="Sidebar">
+    <span>Sidebar</span>
+    <button class="seg" data-set="collapsed" data-val="false">Rozwinięty</button>
+    <button class="seg" data-set="collapsed" data-val="true">Zwinięty</button>
+  </div>
+  <div class="group" role="group" aria-label="Przyciski okna" id="capsGroup">
+    <span>Przyciski okna</span>
+    <button class="seg" data-set="caps" data-val="sidebar">W sidebarze</button>
+    <button class="seg" data-set="caps" data-val="page">Nad stroną</button>
+  </div>
+  <div class="group" role="group" aria-label="Profil">
+    <span>Profil</span>
+    <button class="seg" data-set="profile" data-val="#7c6cff">Osobisty</button>
+    <button class="seg" data-set="profile" data-val="#e0952e">Praca</button>
+    <button class="seg" data-set="profile" data-val="#2f9be0">Studia</button>
+  </div>
+  <p class="note" id="note"></p>
+</header>
+
+<div class="stage">
+  <div class="win" id="win" data-dir="halpha" data-layout="vertical" data-theme="dark" data-collapsed="false"
+       data-caps="sidebar" data-anim="true" style="--sbw: 264px; --profile: #7c6cff">
+    <div class="chrome-bg"></div>
+
+    <aside class="sidebar" aria-label="Pasek boczny">
+      <div class="sb-head">
+        <span class="nav-in-sidebar">
+          <button class="icon-btn" aria-label="Wstecz"><svg viewBox="0 0 16 16"><path d="M10 3 5 8l5 5"/></svg></button>
+          <button class="icon-btn hide-collapsed" aria-label="Dalej" disabled><svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></svg></button>
+          <button class="icon-btn hide-collapsed" aria-label="Odśwież"><svg viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5V5h-2.5"/></svg></button>
+        </span>
+        <span class="drag hide-collapsed" title="Obszar przeciągania okna"></span>
+        <div class="caps">
+          <button class="cap" aria-label="Minimalizuj"><svg viewBox="0 0 10 10"><path d="M1 5h8"/></svg></button>
+          <button class="cap" aria-label="Maksymalizuj (Snap Layouts po najechaniu)"><svg viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" rx="1"/></svg></button>
+          <button class="cap close" aria-label="Zamknij"><svg viewBox="0 0 10 10"><path d="m1 1 8 8M9 1 1 9"/></svg></button>
+        </div>
+      </div>
+
+      <label class="address">
+        <svg class="lock" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>
+        <input value="pl.wikipedia.org/wiki/Nowa_(astronomia)" aria-label="Adres lub wyszukiwanie" spellcheck="false" />
+      </label>
+
+      <div class="pins" aria-label="Przypięte">
+        <button class="pin" aria-label="Poczta"><span class="fav" style="background:#2f7de1">P</span></button>
+        <button class="pin" aria-label="Kalendarz"><span class="fav" style="background:#16a085">K</span></button>
+        <button class="pin" aria-label="Muzyka"><span class="fav" style="background:#d6457a">M</span></button>
+        <button class="pin" aria-label="Notatki"><span class="fav" style="background:#c7922b">N</span></button>
+      </div>
+
+      <div class="section-label"><span>Karty</span><span class="hide-collapsed">Wyczyść</span></div>
+      <div class="tabs" role="tablist" aria-label="Karty" id="tabs"></div>
+
+      <div class="sb-foot">
+        <button class="profile" aria-label="Profil"><span class="dot" id="pdot">O</span><span class="pname" id="pname">Osobisty</span></button>
+        <button class="icon-btn hide-collapsed" aria-label="Pobrane"><svg viewBox="0 0 16 16"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg></button>
+        <button class="icon-btn" aria-label="Ustawienia"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/></svg></button>
+        <button class="icon-btn" aria-label="Zwiń lub rozwiń pasek boczny" id="collapseBtn"><svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M6 2.5v11"/></svg></button>
+      </div>
+    </aside>
+
+    <div class="resizer" id="resizer" role="separator" aria-orientation="vertical" aria-label="Szerokość paska bocznego"></div>
+
+    <div class="topbar chrome-row">
+      <button class="icon-btn" aria-label="Wstecz"><svg viewBox="0 0 16 16"><path d="M10 3 5 8l5 5"/></svg></button>
+      <button class="icon-btn" aria-label="Dalej" disabled><svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></svg></button>
+      <button class="icon-btn" aria-label="Odśwież"><svg viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5V5h-2.5"/></svg></button>
+      <label class="address">
+        <svg class="lock" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>
+        <input value="pl.wikipedia.org/wiki/Nowa_(astronomia)" aria-label="Adres lub wyszukiwanie" spellcheck="false" />
+      </label>
+      <div class="caps">
+        <button class="cap" aria-label="Minimalizuj"><svg viewBox="0 0 10 10"><path d="M1 5h8"/></svg></button>
+        <button class="cap" aria-label="Maksymalizuj"><svg viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" rx="1"/></svg></button>
+        <button class="cap close" aria-label="Zamknij"><svg viewBox="0 0 10 10"><path d="m1 1 8 8M9 1 1 9"/></svg></button>
+      </div>
+    </div>
+
+    <div class="content-col">
+      <div class="capstrip">
+        <span class="ptitle">Nowa (astronomia), Wikipedia</span>
+        <div class="caps">
+          <button class="cap" aria-label="Minimalizuj"><svg viewBox="0 0 10 10"><path d="M1 5h8"/></svg></button>
+          <button class="cap" aria-label="Maksymalizuj"><svg viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" rx="1"/></svg></button>
+          <button class="cap close" aria-label="Zamknij"><svg viewBox="0 0 10 10"><path d="m1 1 8 8M9 1 1 9"/></svg></button>
+        </div>
+      </div>
+      <div class="page">
+        <article class="site">
+          <div class="crumbs">Wikipedia, wolna encyklopedia</div>
+          <h2>Nowa (astronomia)</h2>
+          <figure><div></div>Obraz poglądowy</figure>
+          <p>Nowa to gwiazda, której jasność w ciągu kilku dni rośnie nawet milion razy, a potem przez miesiące powoli wraca do dawnego poziomu. Zjawisko zachodzi w ciasnych układach podwójnych, w których biały karzeł przechwytuje wodór od towarzysza.</p>
+          <p>Gdy na powierzchni karła zbierze się dość materii, dochodzi do gwałtownej reakcji termojądrowej. Gwiazda nie zostaje zniszczona, dlatego wybuch może się powtórzyć.</p>
+          <div class="bar" style="width:92%"></div><div class="bar" style="width:84%"></div><div class="bar" style="width:88%"></div><div class="bar" style="width:60%"></div>
+        </article>
+        <span class="native-tag">Natywny widok WebView2 (prostokątny)</span>
+      </div>
+    </div>
+
+    <div class="flyout" id="flyout" aria-label="Podgląd kart po najechaniu">
+      <div class="chrome-bg"></div>
+      <label class="address">
+        <svg class="lock" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>
+        <input value="pl.wikipedia.org/wiki/Nowa_(astronomia)" aria-label="Adres" spellcheck="false" />
+      </label>
+      <div class="tabs" id="flytabs"></div>
+      <div class="overlay-tag">Panel nad stroną: wymaga rozwiązania nakładek (spike B lub C).</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const win = document.getElementById("win");
+const TABS = [
+  { t: "Nowa (astronomia), Wikipedia", c: "#555", l: "W", sel: true },
+  { t: "tauri-apps/tauri: Build smaller, faster apps", c: "#24292f", l: "G" },
+  { t: "Prognoza pogody: Kraków, 7 dni", c: "#2f9be0", l: "P" },
+  { t: "Faktura 11/2026.pdf", c: "#d0433b", l: "F" },
+  { t: "Lo-fi do pracy (odtwarzane)", c: "#c4302b", l: "▶", audible: true },
+  { t: "Przepis: pierogi ruskie", c: "#e0952e", l: "K" },
+  { t: "MDN: Intl.DateTimeFormat", c: "#1b1b1b", l: "M" },
+];
+const speaker = '<svg class="audible" viewBox="0 0 16 16" aria-label="Odtwarza dźwięk"><path d="M3 6h2.5L9 3v10L5.5 10H3zM11.5 5.5a3.5 3.5 0 0 1 0 5"/></svg>';
+const x = '<span class="x" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="m3 3 6 6M9 3 3 9"/></svg></span>';
+function renderTabs(el) {
+  el.innerHTML = TABS.map((tab, i) =>
+    `<button class="tab" role="tab" data-i="${i}" aria-selected="${!!tab.sel}" title="${tab.t}">
+      <span class="fav" style="background:${tab.c}">${tab.l}</span><span class="t">${tab.t}</span>${tab.audible ? speaker : ""}${x}
+    </button>`).join("") +
+    `<button class="tab new"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg><span class="t">Nowa karta</span></button>`;
+}
+function renderAll() { renderTabs(document.getElementById("tabs")); renderTabs(document.getElementById("flytabs")); }
+renderAll();
+document.addEventListener("click", (e) => {
+  const tab = e.target.closest(".tab[data-i]");
+  if (!tab) return;
+  TABS.forEach((t, i) => (t.sel = i === +tab.dataset.i));
+  renderAll();
+});
+
+const NOTES = {
+  halpha: "Hα: nocne niebo i akcent w kolorze linii wodoru Hα, czyli światła, w którym nowa rozbłyska. Aktywna karta ma świecący znacznik. Spokojny, „nocny” charakter, dobry do długiej pracy.",
+  atlas: "Atlas: mineralna szałwia i głęboki morski akcent, karty w kroju Bahnschrift (węższy, więc mieści się więcej tytułu). Gęstszy, „narzędziowy” charakter dla wielu kart.",
+  glass: "Szkło: przezroczysta Mica z Windows 11 przybarwiona kolorem aktywnego profilu (przełącz Profil, żeby zobaczyć). Od razu widać, w którym profilu jesteś. Wygląd najbliższy systemowi.",
+};
+const state = { dir: "halpha", layout: "vertical", theme: "dark", collapsed: "false", caps: "sidebar", profile: "#7c6cff" };
+const PROFILE_NAMES = { "#7c6cff": "Osobisty", "#e0952e": "Praca", "#2f9be0": "Studia" };
+function apply() {
+  win.dataset.dir = state.dir; win.dataset.layout = state.layout; win.dataset.theme = state.theme;
+  win.dataset.collapsed = state.collapsed; win.dataset.caps = state.caps;
+  win.style.setProperty("--profile", state.profile);
+  document.getElementById("pname").textContent = PROFILE_NAMES[state.profile];
+  document.getElementById("pdot").textContent = PROFILE_NAMES[state.profile][0];
+  document.querySelectorAll(".seg").forEach((b) => b.setAttribute("aria-pressed", String(state[b.dataset.set] === b.dataset.val)));
+  document.getElementById("capsGroup").style.opacity = state.layout === "vertical" ? 1 : .4;
+  document.getElementById("note").textContent = NOTES[state.dir] +
+    (state.layout === "vertical" && state.caps === "page" ? " Przyciski okna nad stroną kosztują 32 px wysokości, ale są tam, gdzie zwykle w Windows." : "") +
+    (state.layout === "vertical" && state.caps === "sidebar" ? " Przyciski okna w sidebarze: strona ma pełną wysokość, ale min/max/zamknij nie są w prawym górnym rogu." : "") +
+    (state.collapsed === "true" ? " Najedź na wąski pasek, żeby zobaczyć panel kart nad stroną." : "");
+}
+document.querySelectorAll(".seg").forEach((b) => b.addEventListener("click", () => { state[b.dataset.set] = b.dataset.val; apply(); }));
+document.getElementById("collapseBtn").addEventListener("click", () => { state.collapsed = state.collapsed === "true" ? "false" : "true"; apply(); });
+apply();
+
+// Hover flyout for the collapsed rail.
+const fly = document.getElementById("flyout");
+const sidebar = document.querySelector(".sidebar");
+let hideTimer;
+sidebar.addEventListener("mouseenter", () => { clearTimeout(hideTimer); if (state.collapsed === "true") fly.classList.add("open"); });
+[sidebar, fly].forEach((el) => el.addEventListener("mouseleave", () => { hideTimer = setTimeout(() => fly.classList.remove("open"), 250); }));
+fly.addEventListener("mouseenter", () => clearTimeout(hideTimer));
+
+// Sidebar resize (180–480 px, as in Settings).
+const rz = document.getElementById("resizer");
+rz.addEventListener("pointerdown", (e) => {
+  rz.setPointerCapture(e.pointerId); rz.classList.add("active"); win.dataset.anim = "false";
+  const left = win.getBoundingClientRect().left;
+  const move = (ev) => win.style.setProperty("--sbw", Math.round(Math.min(480, Math.max(180, ev.clientX - left))) + "px");
+  const up = () => { rz.classList.remove("active"); win.dataset.anim = "true"; rz.removeEventListener("pointermove", move); rz.removeEventListener("pointerup", up); };
+  rz.addEventListener("pointermove", move); rz.addEventListener("pointerup", up);
+});
+</script>
+</body>
+</html>
