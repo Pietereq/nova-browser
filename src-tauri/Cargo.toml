@@ -17,6 +17,7 @@ tauri-build = { version = "2.5", features = [] }
 [dependencies]
 nova-data.workspace = true
 nova-engine.workspace = true
+nova-tabs.workspace = true
 nova-security.workspace = true
 nova-storage.workspace = true
 serde.workspace = true

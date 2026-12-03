@@ -1,15 +1,19 @@
 //! IPC commands. Thin by design: convert and validate input, call `AppCore` / the engine bridge, map errors.
 //! Only the UI webview can call these (capabilities/ui.json); web content runs outside Tauri entirely.
 
+use nova_data::bookmarks::{self, Bookmark};
+use nova_data::history::{self, HistoryEntry};
 use nova_data::profiles::Profile;
-use nova_data::settings::Settings;
-use nova_engine::ViewId;
-use serde::Deserialize;
+use nova_data::settings::{Settings, Theme};
+use nova_engine::ColorScheme;
+use nova_tabs::TabId;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::bridge;
+use crate::browser::{self, BrowserSnapshot, Effect, TabShortcut};
 use crate::core::{AppCore, AppInfo, CssRect};
 use crate::error::{AppError, AppResult, ErrorCode};
 use crate::logging::sanitize_ui_message;
@@ -65,9 +69,28 @@ pub async fn settings_get(core: State<'_, AppCore>) -> AppResult<Settings> {
     Ok(core.settings())
 }
 
+/// Pages follow the NOVA theme (D-015); "system" lets WebView2 follow Windows.
+pub fn color_scheme(s: &Settings) -> ColorScheme {
+    match s.appearance.theme {
+        Theme::Light => ColorScheme::Light,
+        Theme::Dark => ColorScheme::Dark,
+        Theme::System => ColorScheme::Auto,
+    }
+}
+
 #[tauri::command]
-pub async fn settings_update(core: State<'_, AppCore>, patch: serde_json::Value) -> AppResult<Settings> {
-    core.update_settings(&patch)
+pub async fn settings_update(
+    app: AppHandle,
+    core: State<'_, AppCore>,
+    patch: serde_json::Value,
+) -> AppResult<Settings> {
+    let before = color_scheme(&core.settings());
+    let s = core.update_settings(&patch)?;
+    let after = color_scheme(&s);
+    if before != after {
+        bridge::call(&app, move |h| h.set_color_scheme(after)).await?;
+    }
+    Ok(s)
 }
 
 #[tauri::command]
@@ -88,42 +111,6 @@ pub async fn profile_rename(core: State<'_, AppCore>, id: Uuid, name: String) ->
 #[tauri::command]
 pub async fn profile_delete(core: State<'_, AppCore>, id: Uuid) -> AppResult<Profile> {
     core.delete_profile(&id)
-}
-
-/// Opens a content view for address-bar text (URL, host or search) in a profile, at a UI rectangle.
-#[tauri::command]
-pub async fn view_create(
-    app: AppHandle,
-    core: State<'_, AppCore>,
-    input: String,
-    profile_id: Option<Uuid>,
-    rect: CssRect,
-) -> AppResult<ViewId> {
-    let url = core.resolve_input(&input)?;
-    let (pid, spec) = core.profile_for_view(profile_id)?;
-    let bounds = rect.to_physical(scale_factor(&app)?)?;
-    let view = bridge::call(&app, move |h| h.create_view(&spec, &url, bounds, true)).await??;
-    core.register_view(view, pid);
-    Ok(view)
-}
-
-#[tauri::command]
-pub async fn view_navigate(app: AppHandle, core: State<'_, AppCore>, view: ViewId, input: String) -> AppResult<()> {
-    let url = core.resolve_input(&input)?;
-    Ok(bridge::call(&app, move |h| h.navigate(view, &url)).await??)
-}
-
-#[tauri::command]
-pub async fn view_close(app: AppHandle, core: State<'_, AppCore>, view: ViewId) -> AppResult<()> {
-    bridge::call(&app, move |h| h.close(view)).await??;
-    core.unregister_view(view);
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn view_set_bounds(app: AppHandle, view: ViewId, rect: CssRect) -> AppResult<()> {
-    let bounds = rect.to_physical(scale_factor(&app)?)?;
-    Ok(bridge::call(&app, move |h| h.set_bounds(view, bounds)).await??)
 }
 
 /// Reports where the UI draws the caption buttons (`None` when the layout shows none).
@@ -151,22 +138,44 @@ pub enum HistoryCommand {
     Stop,
 }
 
-#[tauri::command]
-pub async fn view_history(app: AppHandle, view: ViewId, action: HistoryCommand) -> AppResult<()> {
-    use nova_engine::HistoryAction as A;
-    let action = match action {
-        HistoryCommand::Back => A::Back,
-        HistoryCommand::Forward => A::Forward,
-        HistoryCommand::Reload => A::Reload,
-        HistoryCommand::Stop => A::Stop,
-    };
-    Ok(bridge::call(&app, move |h| h.history(view, action)).await??)
+/// Runs effects on the UI thread (engine work happens there).
+async fn exec(app: &AppHandle, fx: Vec<Effect>) -> AppResult<()> {
+    if fx.is_empty() {
+        return Ok(());
+    }
+    let a = app.clone();
+    bridge::call(app, move |h| browser::run_effects(&a, h, fx)).await
 }
 
-/// JPEG snapshot of a view's visible area as a `data:` URL, drawn under UI overlays (D-014).
+fn no_tab() -> AppError {
+    AppError::new(ErrorCode::NotFound, "This tab no longer exists.")
+}
+
 #[tauri::command]
-pub async fn view_capture(app: AppHandle, view: ViewId) -> AppResult<String> {
+pub async fn browser_state(core: State<'_, AppCore>) -> AppResult<BrowserSnapshot> {
+    Ok(core.browser().snapshot())
+}
+
+/// Where the page goes (CSS px of the UI webview). Views are created and shown only after the first report.
+#[tauri::command]
+pub async fn content_set_rect(app: AppHandle, core: State<'_, AppCore>, rect: CssRect) -> AppResult<()> {
+    rect.to_physical(scale_factor(&app)?)?; // validate
+    core.browser().content = Some(rect);
+    exec(&app, vec![Effect::Sync]).await
+}
+
+/// An overlay covers the page (D-014): hide every view while it is open.
+#[tauri::command]
+pub async fn content_set_overlay(app: AppHandle, core: State<'_, AppCore>, open: bool) -> AppResult<()> {
+    core.browser().overlay = open;
+    exec(&app, vec![Effect::Sync]).await
+}
+
+/// JPEG snapshot of the active page as a `data:` URL, drawn under overlays. `None` if no page is shown.
+#[tauri::command]
+pub async fn content_capture(app: AppHandle, core: State<'_, AppCore>) -> AppResult<Option<String>> {
     use base64::Engine as _;
+    let Some(view) = core.browser().strip.active_tab().and_then(|t| t.view) else { return Ok(None) };
     let (tx, rx) = std::sync::mpsc::channel();
     bridge::call(&app, move |h| {
         h.capture_preview(view, false, move |r| {
@@ -178,10 +187,204 @@ pub async fn view_capture(app: AppHandle, view: ViewId) -> AppResult<String> {
         .await
         .map_err(|e| AppError::internal("join", e))?
         .map_err(|_| AppError::new(ErrorCode::Engine, "The page snapshot timed out."))??;
-    Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+    Ok(Some(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))))
+}
+
+/// Opens a tab: `input` = address-bar text (empty → blank tab), in `profile_id` (default profile if none).
+#[tauri::command]
+pub async fn tab_new(
+    app: AppHandle,
+    core: State<'_, AppCore>,
+    input: Option<String>,
+    profile_id: Option<Uuid>,
+    background: bool,
+) -> AppResult<TabId> {
+    let url = match input.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(i) => core.resolve_input(i)?,
+        None => String::new(),
+    };
+    let profile = core.profile_id(profile_id)?;
+    let (id, fx) = core.browser().open(profile, &url, None, background);
+    exec(&app, fx).await?;
+    Ok(id)
 }
 
 #[tauri::command]
-pub async fn view_set_visible(app: AppHandle, view: ViewId, visible: bool) -> AppResult<()> {
-    Ok(bridge::call(&app, move |h| h.set_visible(view, visible)).await??)
+pub async fn tab_navigate(app: AppHandle, core: State<'_, AppCore>, tab: TabId, input: String) -> AppResult<()> {
+    let url = core.resolve_input(&input)?;
+    let fx = {
+        let mut b = core.browser();
+        b.strip.get(tab).ok_or_else(no_tab)?;
+        b.navigate(tab, &url)
+    };
+    exec(&app, fx).await
+}
+
+#[tauri::command]
+pub async fn tab_activate(app: AppHandle, core: State<'_, AppCore>, tab: TabId) -> AppResult<()> {
+    let fx = core.browser().activate(tab);
+    exec(&app, fx).await
+}
+
+#[tauri::command]
+pub async fn tab_close(app: AppHandle, core: State<'_, AppCore>, tab: TabId) -> AppResult<()> {
+    let fx = core.browser().close(tab);
+    exec(&app, fx).await
+}
+
+#[tauri::command]
+pub async fn tab_move(app: AppHandle, core: State<'_, AppCore>, tab: TabId, index: usize) -> AppResult<()> {
+    if !core.browser().strip.move_to(tab, index) {
+        return Err(no_tab());
+    }
+    exec(&app, vec![Effect::Publish]).await
+}
+
+#[tauri::command]
+pub async fn tab_set_pinned(app: AppHandle, core: State<'_, AppCore>, tab: TabId, pinned: bool) -> AppResult<()> {
+    if !core.browser().strip.set_pinned(tab, pinned) {
+        return Err(no_tab());
+    }
+    exec(&app, vec![Effect::Publish]).await
+}
+
+/// Changes the profile of a blank tab (before its first page).
+#[tauri::command]
+pub async fn tab_set_profile(app: AppHandle, core: State<'_, AppCore>, tab: TabId, profile_id: Uuid) -> AppResult<()> {
+    let profile = core.profile_id(Some(profile_id))?;
+    let fx = core.browser().set_profile(tab, profile).map_err(|m| AppError::new(ErrorCode::Conflict, m))?;
+    exec(&app, fx).await
+}
+
+#[tauri::command]
+pub async fn tab_history(
+    app: AppHandle,
+    core: State<'_, AppCore>,
+    tab: TabId,
+    action: HistoryCommand,
+) -> AppResult<()> {
+    use nova_engine::HistoryAction as A;
+    let action = match action {
+        HistoryCommand::Back => A::Back,
+        HistoryCommand::Forward => A::Forward,
+        HistoryCommand::Reload => A::Reload,
+        HistoryCommand::Stop => A::Stop,
+    };
+    let fx = core.browser().history(tab, action);
+    exec(&app, fx).await
+}
+
+/// Tab shortcuts pressed while the UI has focus (inside pages the engine handles them directly).
+#[tauri::command]
+pub async fn tab_shortcut(app: AppHandle, core: State<'_, AppCore>, shortcut: TabShortcut) -> AppResult<()> {
+    let fx = core.browser().shortcut(shortcut.into(), false);
+    exec(&app, fx).await
+}
+
+const HISTORY_PAGE: u32 = 100;
+
+#[tauri::command]
+pub async fn history_search(core: State<'_, AppCore>, profile_id: Uuid, query: String) -> AppResult<Vec<HistoryEntry>> {
+    let db = core.profile_db(profile_id)?;
+    Ok(history::search(&db, &query, HISTORY_PAGE)?)
+}
+
+/// Most recent first; pass the last entry's `lastVisit` as `before` for the next page.
+#[tauri::command]
+pub async fn history_list(
+    core: State<'_, AppCore>,
+    profile_id: Uuid,
+    before: Option<i64>,
+) -> AppResult<Vec<HistoryEntry>> {
+    let db = core.profile_db(profile_id)?;
+    Ok(history::recent(&db, before, HISTORY_PAGE)?)
+}
+
+#[tauri::command]
+pub async fn history_delete(core: State<'_, AppCore>, profile_id: Uuid, id: i64) -> AppResult<()> {
+    let db = core.profile_db(profile_id)?;
+    Ok(history::delete(&db, id)?)
+}
+
+#[tauri::command]
+pub async fn history_clear(core: State<'_, AppCore>, profile_id: Uuid) -> AppResult<()> {
+    let db = core.profile_db(profile_id)?;
+    Ok(history::clear(&db)?)
+}
+
+#[tauri::command]
+pub async fn bookmarks_list(core: State<'_, AppCore>, profile_id: Uuid) -> AppResult<Vec<Bookmark>> {
+    let db = core.profile_db(profile_id)?;
+    Ok(bookmarks::list(&db)?)
+}
+
+/// Bookmarks the active tab's page, or removes the bookmark. Returns whether it is bookmarked now.
+#[tauri::command]
+pub async fn bookmark_toggle_active(app: AppHandle, core: State<'_, AppCore>) -> AppResult<bool> {
+    let (profile, url, title) = core
+        .browser()
+        .strip
+        .active_tab()
+        .filter(|t| !t.url.is_empty())
+        .map(|t| (t.profile, t.url.clone(), t.title.clone()))
+        .ok_or_else(|| AppError::new(ErrorCode::Validation, "Open a page to bookmark it."))?;
+    let db = core.profile_db(profile)?;
+    let now = bookmarks::toggle(&db, &url, &title)?.is_some();
+    exec(&app, vec![Effect::Publish]).await?;
+    Ok(now)
+}
+
+#[tauri::command]
+pub async fn bookmark_remove(app: AppHandle, core: State<'_, AppCore>, profile_id: Uuid, id: Uuid) -> AppResult<()> {
+    let db = core.profile_db(profile_id)?;
+    bookmarks::remove(&db, &id)?;
+    exec(&app, vec![Effect::Publish]).await
+}
+
+#[tauri::command]
+pub async fn bookmark_rename(
+    core: State<'_, AppCore>,
+    profile_id: Uuid,
+    id: Uuid,
+    title: String,
+) -> AppResult<Bookmark> {
+    let db = core.profile_db(profile_id)?;
+    Ok(bookmarks::rename(&db, &id, &title)?)
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum SuggestionKind {
+    Bookmark,
+    History,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Suggestion {
+    pub kind: SuggestionKind,
+    pub url: String,
+    pub title: String,
+}
+
+/// Address-bar suggestions from the profile's bookmarks, then history (no network, nothing leaves the device).
+#[tauri::command]
+pub async fn suggest(core: State<'_, AppCore>, profile_id: Uuid, input: String) -> AppResult<Vec<Suggestion>> {
+    const MAX: usize = 8;
+    let db = core.profile_db(profile_id)?;
+    let mut out: Vec<Suggestion> = bookmarks::search(&db, &input, 3)?
+        .into_iter()
+        .map(|b| Suggestion { kind: SuggestionKind::Bookmark, url: b.url, title: b.title })
+        .collect();
+    for h in history::search(&db, &input, MAX as u32)? {
+        if out.len() >= MAX {
+            break;
+        }
+        if !out.iter().any(|s| s.url == h.url) {
+            out.push(Suggestion { kind: SuggestionKind::History, url: h.url, title: h.title });
+        }
+    }
+    Ok(out)
 }

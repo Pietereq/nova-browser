@@ -1949,6 +1949,7 @@ dependencies = [
  "nova-engine",
  "nova-security",
  "nova-storage",
+ "nova-tabs",
  "serde",
  "serde_json",
  "tauri",

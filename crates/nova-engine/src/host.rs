@@ -350,6 +350,14 @@ impl EngineHost {
         }
     }
 
+    /// Gives keyboard focus to a view (e.g. after switching tabs with a shortcut from inside a page).
+    pub fn focus(&self, id: ViewId) -> Result<()> {
+        // SAFETY: valid controller, UI thread.
+        self.with_controller(id, |c| unsafe { c.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC) })?
+            .transpose()?;
+        Ok(())
+    }
+
     /// Native window hosting a view (diagnostics and tests).
     pub fn host_window(&self, id: ViewId) -> Option<HWND> {
         self.inner.borrow().views.get(&id).map(|v| v.host)

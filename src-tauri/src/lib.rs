@@ -1,6 +1,7 @@
 //! NOVA Browser application crate: Tauri setup, IPC commands and the bridge to the engine.
 
 mod bridge;
+mod browser;
 mod commands;
 mod core;
 #[cfg(debug_assertions)]
@@ -37,14 +38,29 @@ pub fn run() {
             commands::profile_create,
             commands::profile_rename,
             commands::profile_delete,
-            commands::view_create,
-            commands::view_navigate,
-            commands::view_close,
-            commands::view_set_bounds,
-            commands::view_set_visible,
             commands::window_set_caption_buttons,
-            commands::view_history,
-            commands::view_capture,
+            commands::browser_state,
+            commands::content_set_rect,
+            commands::content_set_overlay,
+            commands::content_capture,
+            commands::tab_new,
+            commands::tab_navigate,
+            commands::tab_activate,
+            commands::tab_close,
+            commands::tab_move,
+            commands::tab_set_pinned,
+            commands::tab_set_profile,
+            commands::tab_history,
+            commands::tab_shortcut,
+            commands::history_search,
+            commands::history_list,
+            commands::history_delete,
+            commands::history_clear,
+            commands::bookmarks_list,
+            commands::bookmark_toggle_active,
+            commands::bookmark_remove,
+            commands::bookmark_rename,
+            commands::suggest,
         ])
         .setup(move |app| {
             // The self-test uses a throwaway data folder so it never touches real user data.
@@ -89,6 +105,13 @@ pub fn run() {
                 }
             });
 
+            // Session autosave: the tab list is written at most every 1.5 s, and once more on exit.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+                handle.state::<AppCore>().save_session_if_dirty();
+            });
+
             #[cfg(debug_assertions)]
             if selftest {
                 let handle = app.handle().clone();
@@ -101,6 +124,7 @@ pub fn run() {
 
     app.run(|_app, event| {
         if let RunEvent::Exit = event {
+            _app.state::<AppCore>().save_session_if_dirty();
             bridge::shutdown_on_main();
             tracing::info!("NOVA exited");
         }

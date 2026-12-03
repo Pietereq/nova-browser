@@ -8,6 +8,8 @@ pub struct AppPaths {
     pub logs: PathBuf,
     /// WebView2 user data folder (shared environment; profiles are subfolders managed by WebView2).
     pub webview2: PathBuf,
+    /// Per-profile data written by NOVA itself: `Profiles/<uuid>/nova.db` (history, bookmarks).
+    pub profiles: PathBuf,
 }
 
 impl AppPaths {
@@ -17,6 +19,7 @@ impl AppPaths {
             app_db: root.join("app.db"),
             logs: root.join("Logs"),
             webview2: root.join("WebView2"),
+            profiles: root.join("Profiles"),
         }
     }
 
