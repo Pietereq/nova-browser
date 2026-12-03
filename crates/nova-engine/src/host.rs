@@ -7,10 +7,17 @@ use std::sync::mpsc;
 use nova_security::{check_navigation, url_for_log, NavigationDecision};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::*;
+use windows::core::{w, PCWSTR};
 use windows::core::{Interface, BOOL, HSTRING, PWSTR};
-use windows::Win32::Foundation::{E_POINTER, HWND, RECT};
+use windows::Win32::Foundation::HGLOBAL;
+use windows::Win32::Foundation::{E_POINTER, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName, LOCALE_ALLOW_NEUTRAL_NAMES};
-use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+use windows::Win32::System::Com::StructuredStorage::CreateStreamOnHGlobal;
+use windows::Win32::System::Com::{
+    CoInitializeEx, IStream, COINIT_APARTMENTTHREADED, STATFLAG_NONAME, STATSTG, STREAM_SEEK_SET,
+};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::util::take_pwstr;
 use crate::{Bounds, EngineError, EngineEvent, ProfileSpec, Result, ViewId};
@@ -67,6 +74,8 @@ enum ViewState {
 
 struct View {
     state: ViewState,
+    /// Our own child window holding the controller. We own its z-order, bounds and visibility.
+    host: HWND,
     bounds: Bounds,
     visible: bool,
     pending_url: Option<String>,
@@ -85,8 +94,70 @@ pub struct EngineHost {
     inner: Rc<RefCell<Inner>>,
 }
 
-fn rect(b: Bounds) -> RECT {
-    RECT { left: b.x, top: b.y, right: b.x + b.width.max(0), bottom: b.y + b.height.max(0) }
+const HOST_CLASS: PCWSTR = w!("NovaContentHost");
+
+unsafe extern "system" fn host_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // The controller paints the whole client area; skipping erase avoids a white flash on resize/show.
+    if msg == WM_ERASEBKGND {
+        return LRESULT(1);
+    }
+    // SAFETY: forwarding the unmodified message to the default procedure.
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+/// Creates the child window that hosts one controller, placed on top of its siblings (the UI webview).
+fn create_host_window(parent: HWND, b: Bounds, visible: bool) -> Result<HWND> {
+    thread_local! { static REGISTERED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+    // SAFETY: Win32 calls on the UI thread with valid arguments; the class name is a static string.
+    unsafe {
+        let instance = GetModuleHandleW(None)?;
+        if !REGISTERED.get() {
+            let class = WNDCLASSEXW {
+                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+                lpfnWndProc: Some(host_wndproc),
+                hInstance: instance.into(),
+                lpszClassName: HOST_CLASS,
+                ..Default::default()
+            };
+            if RegisterClassExW(&class) == 0 {
+                return Err(windows::core::Error::from_thread().into());
+            }
+            REGISTERED.set(true);
+        }
+        let mut style = WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
+        if visible {
+            style |= WS_VISIBLE;
+        }
+        let hwnd = CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            HOST_CLASS,
+            PCWSTR::null(),
+            style,
+            b.x,
+            b.y,
+            b.width.max(0),
+            b.height.max(0),
+            Some(parent),
+            None,
+            Some(instance.into()),
+            None,
+        )?;
+        raise(hwnd);
+        Ok(hwnd)
+    }
+}
+
+/// Puts a host window above its siblings (the UI webview) without activating it.
+fn raise(hwnd: HWND) {
+    // SAFETY: plain Win32 call; a stale handle only makes it fail.
+    unsafe {
+        let _ = SetWindowPos(hwnd, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
+
+/// Controller bounds inside its host window.
+fn inner_rect(b: Bounds) -> RECT {
+    RECT { left: 0, top: 0, right: b.width.max(0), bottom: b.height.max(0) }
 }
 
 impl EngineHost {
@@ -110,14 +181,17 @@ impl EngineHost {
         if let NavigationDecision::Block(r) = check_navigation(url) {
             return Err(EngineError::Blocked(r.code()));
         }
-        let (env, parent, id) = {
+        let parent = self.inner.borrow().parent;
+        let host = create_host_window(parent, bounds, visible)?;
+        let (env, id) = {
             let mut inner = self.inner.borrow_mut();
             let id = inner.next_id;
             inner.next_id += 1;
-            inner
-                .views
-                .insert(id, View { state: ViewState::Creating, bounds, visible, pending_url: Some(url.to_string()) });
-            (inner.env.clone(), inner.parent, id)
+            inner.views.insert(
+                id,
+                View { state: ViewState::Creating, host, bounds, visible, pending_url: Some(url.to_string()) },
+            );
+            (inner.env.clone(), id)
         };
         let weak: Weak<RefCell<Inner>> = Rc::downgrade(&self.inner);
         let handler = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |hr, controller| {
@@ -126,7 +200,13 @@ impl EngineHost {
             let controller = match hr.and_then(|_| controller.ok_or_else(|| windows::core::Error::from(E_POINTER))) {
                 Ok(c) => c,
                 Err(e) => {
-                    inner_rc.borrow_mut().views.remove(&id);
+                    let Some(v) = inner_rc.borrow_mut().views.remove(&id) else {
+                        return Ok(()); // closed while being created; its host window is already gone
+                    };
+                    // SAFETY: our own window, UI thread.
+                    unsafe {
+                        let _ = DestroyWindow(v.host);
+                    }
                     tracing::error!(view = id, error = %e.message(), "content view creation failed");
                     sink(EngineEvent::CreateFailed { view: id, error: e.message().to_string() });
                     return Ok(());
@@ -155,7 +235,7 @@ impl EngineHost {
             }
             // SAFETY: valid controller, UI thread.
             unsafe {
-                let _ = controller.SetBounds(rect(bounds));
+                let _ = controller.SetBounds(inner_rect(bounds));
                 let _ = controller.SetIsVisible(visible);
                 if let Some(url) = url {
                     if let Ok(core) = controller.CoreWebView2() {
@@ -174,8 +254,9 @@ impl EngineHost {
             let opts = env10.CreateCoreWebView2ControllerOptions()?;
             opts.SetProfileName(&HSTRING::from(profile.engine_name.as_str()))?;
             opts.SetIsInPrivateModeEnabled(profile.in_private)?;
-            if let Err(e) = env10.CreateCoreWebView2ControllerWithOptions(parent, &opts, &handler) {
+            if let Err(e) = env10.CreateCoreWebView2ControllerWithOptions(host, &opts, &handler) {
                 self.inner.borrow_mut().views.remove(&id);
+                let _ = DestroyWindow(host);
                 return Err(e.into());
             }
         }
@@ -193,21 +274,51 @@ impl EngineHost {
     }
 
     pub fn set_bounds(&self, id: ViewId, bounds: Bounds) -> Result<()> {
-        if let Some(v) = self.inner.borrow_mut().views.get_mut(&id) {
+        let host = {
+            let mut inner = self.inner.borrow_mut();
+            let v = inner.views.get_mut(&id).ok_or(EngineError::NoSuchView(id))?;
             v.bounds = bounds;
+            v.host
+        };
+        // SAFETY: our own window, UI thread.
+        unsafe {
+            SetWindowPos(
+                host,
+                None,
+                bounds.x,
+                bounds.y,
+                bounds.width.max(0),
+                bounds.height.max(0),
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            )?;
         }
         // SAFETY: valid controller, UI thread.
-        self.with_controller(id, |c| unsafe { c.SetBounds(rect(bounds)) })?.transpose()?;
+        self.with_controller(id, |c| unsafe { c.SetBounds(inner_rect(bounds)) })?.transpose()?;
         Ok(())
     }
 
     pub fn set_visible(&self, id: ViewId, visible: bool) -> Result<()> {
-        if let Some(v) = self.inner.borrow_mut().views.get_mut(&id) {
+        let host = {
+            let mut inner = self.inner.borrow_mut();
+            let v = inner.views.get_mut(&id).ok_or(EngineError::NoSuchView(id))?;
             v.visible = visible;
+            v.host
+        };
+        // SAFETY: our own window, UI thread.
+        unsafe {
+            let _ = ShowWindow(host, if visible { SW_SHOWNA } else { SW_HIDE });
+        }
+        if visible {
+            raise(host);
         }
         // SAFETY: valid controller, UI thread.
         self.with_controller(id, |c| unsafe { c.SetIsVisible(visible) })?.transpose()?;
         Ok(())
+    }
+
+    /// Native window hosting a view (diagnostics and tests).
+    pub fn host_window(&self, id: ViewId) -> Option<HWND> {
+        self.inner.borrow().views.get(&id).map(|v| v.host)
     }
 
     pub fn navigate(&self, id: ViewId, url: &str) -> Result<()> {
@@ -242,9 +353,15 @@ impl EngineHost {
 
     pub fn close(&self, id: ViewId) -> Result<()> {
         let v = self.inner.borrow_mut().views.remove(&id).ok_or(EngineError::NoSuchView(id))?;
-        if let ViewState::Ready(c) = v.state {
-            // SAFETY: valid controller, UI thread. A view still being created is closed by its callback.
-            unsafe { c.Close()? };
+        // SAFETY: valid controller and our own window, UI thread. A view still being created fails its
+        // creation once the host window is gone, and its callback cleans up.
+        unsafe {
+            let closed = match v.state {
+                ViewState::Ready(c) => c.Close(),
+                ViewState::Creating => Ok(()),
+            };
+            let _ = DestroyWindow(v.host);
+            closed?;
         }
         Ok(())
     }
@@ -269,6 +386,43 @@ impl EngineHost {
                     &script,
                     &ExecuteScriptCompletedHandler::create(Box::new(move |hr, json| {
                         cb(hr.map(|_| json).map_err(EngineError::from));
+                        Ok(())
+                    })),
+                )
+            }
+        })?;
+        match res {
+            Some(r) => r.map_err(EngineError::from),
+            None => {
+                if let Some(cb) = done.take() {
+                    cb(Err(EngineError::WebView2("view not ready".into())));
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Captures the currently visible area of a view (JPEG, or PNG when `png`) and hands the encoded bytes to `done`.
+    pub fn capture_preview(&self, id: ViewId, png: bool, done: impl FnOnce(Result<Vec<u8>>) + 'static) -> Result<()> {
+        let mut done = Some(done);
+        let res = self.with_controller(id, |c| {
+            // SAFETY: valid controller, UI thread; the stream is kept alive by the completion closure.
+            unsafe {
+                let core = c.CoreWebView2()?;
+                let stream = CreateStreamOnHGlobal(HGLOBAL::default(), true)?;
+                let format = if png {
+                    COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG
+                } else {
+                    COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG
+                };
+                let cb = done.take().expect("callback");
+                let kept = stream.clone();
+                core.CapturePreview(
+                    format,
+                    &stream,
+                    &CapturePreviewCompletedHandler::create(Box::new(move |hr| {
+                        // SAFETY: the capture has completed, so the stream is no longer written to.
+                        cb(hr.map_err(EngineError::from).and_then(|_| read_stream(&kept)));
                         Ok(())
                     })),
                 )
@@ -431,4 +585,23 @@ fn configure(controller: &ICoreWebView2Controller, id: ViewId, sink: Rc<dyn Fn(E
         )?;
     }
     Ok(())
+}
+
+/// Reads a whole COM stream from the start.
+///
+/// # Safety
+/// `stream` must be a valid stream not concurrently written to.
+unsafe fn read_stream(stream: &IStream) -> Result<Vec<u8>> {
+    let mut stat = STATSTG::default();
+    // SAFETY: per the function contract.
+    unsafe {
+        stream.Stat(&mut stat, STATFLAG_NONAME)?;
+        stream.Seek(0, STREAM_SEEK_SET, None)?;
+        let len = usize::try_from(stat.cbSize).map_err(|_| EngineError::WebView2("capture too large".into()))?;
+        let mut buf = vec![0u8; len];
+        let mut read = 0u32;
+        stream.Read(buf.as_mut_ptr().cast(), len as u32, Some(&mut read)).ok()?;
+        buf.truncate(read as usize);
+        Ok(buf)
+    }
 }
