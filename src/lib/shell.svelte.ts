@@ -1,20 +1,47 @@
-// UI state of the browser shell. Tabs, history and bookmarks live in Rust; the UI renders snapshots
-// (`browser://tabs`) and turns user intents into IPC calls.
+// UI state of the browser shell. Tabs, workspaces, groups, history and bookmarks live in Rust; the UI renders
+// snapshots (`browser://tabs`) and turns user intents into IPC calls.
 import * as api from "./api";
 import type { AppInfo } from "./bindings/AppInfo";
 import type { BrowserEvent } from "./bindings/BrowserEvent";
 import type { BrowserSnapshot } from "./bindings/BrowserSnapshot";
 import type { CssRect } from "./bindings/CssRect";
+import type { GroupInfo } from "./bindings/GroupInfo";
 import type { HistoryCommand } from "./bindings/HistoryCommand";
 import type { Profile } from "./bindings/Profile";
 import type { Settings } from "./bindings/Settings";
 import type { Suggestion } from "./bindings/Suggestion";
 import type { TabInfo } from "./bindings/TabInfo";
 import type { TabShortcut } from "./bindings/TabShortcut";
+import type { Workspace } from "./bindings/Workspace";
 import { blockMessage } from "./messages";
 import { shortcutFor } from "./shortcuts";
 
-export type OverlayKind = "settings" | "flyout" | "history" | "bookmarks" | "menu" | "suggest";
+export type OverlayKind =
+  | "settings"
+  | "flyout"
+  | "history"
+  | "bookmarks"
+  | "menu"
+  | "suggest"
+  | "tabsearch"
+  | "workspace";
+
+export type Notice = {
+  kind: "error" | "info";
+  text: string;
+  /** Optional button; notices with an action stay until the user acts or dismisses them. */
+  action?: { label: string; run: () => unknown };
+};
+
+/** What a context menu was opened for. */
+export type MenuTarget =
+  | { kind: "tab"; tab: number; x: number; y: number }
+  | { kind: "group"; group: string; x: number; y: number };
+
+/** Workspace editor: a new workspace, or an existing one. */
+export type WorkspaceEdit = { mode: "create" } | { mode: "edit"; id: string };
+
+export const GROUP_COLORS = ["#ff6b81", "#e0a43b", "#3fb68b", "#4aa3df", "#7c6cff", "#b36ad9", "#8b97a9"];
 
 const ZERO: CssRect = { x: 0, y: 0, width: 0, height: 0 };
 
@@ -27,21 +54,24 @@ class Shell {
   info = $state<AppInfo | null>(null);
   settings = $state<Settings | null>(null);
   profiles = $state<Profile[]>([]);
-  /** Profile used for new tabs. */
-  profileId = $state<string | null>(null);
-  tabs = $state<TabInfo[]>([]);
+  /** Tabs of every workspace (tab search); `tabs` is the current workspace's. */
+  allTabs = $state<TabInfo[]>([]);
   activeId = $state<number | null>(null);
+  currentWorkspace = $state<string | null>(null);
+  workspaces = $state<Workspace[]>([]);
+  groups = $state<GroupInfo[]>([]);
   canReopen = $state(false);
   activeBookmarked = $state(false);
-  notice = $state<{ kind: "error" | "info"; text: string } | null>(null);
+  notice = $state<Notice | null>(null);
   overlay = $state<OverlayKind | null>(null);
   snapshot = $state<string | null>(null);
   snapshotRect = $state<CssRect>(ZERO);
   systemDark = $state(true);
   /** Incremented to ask the address bar to take focus. */
   focusAddressTick = $state(0);
-  /** Tab context menu: which tab and where (CSS px). */
-  menu = $state<{ tab: number; x: number; y: number } | null>(null);
+  /** Context menu: what for and where (CSS px). */
+  menu = $state<MenuTarget | null>(null);
+  workspaceEdit = $state<WorkspaceEdit | null>(null);
   /** Address-bar suggestions and the anchor rectangle of the field. */
   suggestions = $state<Suggestion[]>([]);
   suggestIndex = $state(-1);
@@ -59,12 +89,17 @@ class Shell {
   captionPlacement = $derived(this.settings?.appearance.captionPlacement ?? "abovePage");
   collapsed = $derived(this.settings?.sidebar.collapsed ?? false);
   sidebarWidth = $derived(this.settings?.sidebar.width ?? 260);
+  tabs = $derived(this.allTabs.filter((t) => t.workspaceId === this.currentWorkspace));
   /** The active tab (there is always one once loaded). */
   page = $derived(this.tabs.find((t) => t.id === this.activeId) ?? null);
-  /** Profile of the active tab: history, bookmarks and suggestions use it. */
-  activeProfile = $derived(this.profiles.find((p) => p.id === (this.page?.profileId ?? this.profileId)) ?? null);
+  workspace = $derived(this.workspaces.find((w) => w.id === this.currentWorkspace) ?? null);
+  /** Profile of the current workspace: new tabs, history, bookmarks and suggestions use it. */
+  activeProfile = $derived(
+    this.profiles.find((p) => p.id === (this.page?.profileId ?? this.workspace?.profileId)) ?? null,
+  );
   pinned = $derived(this.tabs.filter((t) => t.pinned));
   unpinned = $derived(this.tabs.filter((t) => !t.pinned));
+  currentGroups = $derived(this.groups.filter((g) => g.workspaceId === this.currentWorkspace));
 
   async init(): Promise<void> {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
@@ -82,10 +117,15 @@ class Shell {
       this.info = info;
       this.settings = settings;
       this.profiles = profiles;
-      this.profileId = profiles.find((p) => p.isDefault)?.id ?? null;
       this.#apply(snap);
       if (info.settingsRecovered) {
         this.notice = { kind: "error", text: "Zapisane ustawienia były nieczytelne. Używam domyślnych." };
+      } else if (info.crashRecovered) {
+        this.notice = {
+          kind: "info",
+          text: "NOVA nie została poprawnie zamknięta. Przywrócono karty.",
+          action: { label: "Zacznij od pustej", run: () => this.startFresh() },
+        };
       }
     } catch (e) {
       this.#fail(e);
@@ -94,8 +134,11 @@ class Shell {
   }
 
   #apply(s: BrowserSnapshot) {
-    this.tabs = s.tabs;
+    this.allTabs = s.tabs;
     this.activeId = s.activeId;
+    this.currentWorkspace = s.currentWorkspace;
+    this.workspaces = s.workspaces;
+    this.groups = s.groups;
     this.canReopen = s.canReopen;
     this.activeBookmarked = s.activeBookmarked;
   }
@@ -132,19 +175,20 @@ class Shell {
   async go(input: string): Promise<void> {
     if (!input.trim()) return;
     this.notice = null;
-    if (this.activeId === null) await this.#call(api.tabNew(input, this.profileId));
+    if (this.activeId === null) await this.#call(api.tabNew(input, false));
     else await this.#call(api.tabNavigate(this.activeId, input));
   }
 
-  /** Opens `input` in a new tab of the current tab's profile (middle click on bookmarks, history). */
+  /** Opens `input` in a new tab of the current workspace (middle click on bookmarks, history). */
   openInNewTab(input: string, background = false) {
-    return this.#call(api.tabNew(input, this.page?.profileId ?? this.profileId, background));
+    return this.#call(api.tabNew(input, background));
   }
 
   newTab() {
-    return this.#call(api.tabNew(null, this.profileId));
+    return this.#call(api.tabNew(null, false));
   }
 
+  /** Activates a tab; a tab of another workspace (tab search) switches to that workspace. */
   activate(id: number) {
     if (id !== this.activeId) return this.#call(api.tabActivate(id));
   }
@@ -153,8 +197,9 @@ class Shell {
     return this.#call(api.tabClose(id));
   }
 
-  move(id: number, index: number) {
-    return this.#call(api.tabMove(id, index));
+  /** Moves a tab to `index` (within the current workspace) and into `group` (null: no group). */
+  move(id: number, index: number, group: string | null = null) {
+    return this.#call(api.tabMove(id, index, group));
   }
 
   setPinned(id: number, pinned: boolean) {
@@ -173,13 +218,6 @@ class Shell {
     return this.#call(api.tabShortcut(s));
   }
 
-  /** Profile for new tabs; a blank active tab switches too. */
-  async chooseProfile(id: string) {
-    this.profileId = id;
-    const p = this.page;
-    if (p && !p.url && p.profileId !== id) await this.#call(api.tabSetProfile(p.id, id));
-  }
-
   async toggleBookmark() {
     if (!this.page?.url) return;
     try {
@@ -190,12 +228,105 @@ class Shell {
     }
   }
 
-  async uiAction(action: "focusAddress" | "bookmark" | "history") {
+  /** Crash notice action: close every restored tab and start with one blank tab. */
+  async startFresh() {
+    this.notice = null;
+    await this.#call(api.sessionStartFresh());
+  }
+
+  // ---- workspaces (D-017) ----
+
+  switchWorkspace(id: string) {
+    if (id !== this.currentWorkspace) return this.#call(api.workspaceSwitch(id));
+  }
+
+  async createWorkspace(name: string, profileId: string, color: string, icon: string): Promise<boolean> {
+    try {
+      const w = await api.workspaceCreate(name, profileId, color, icon.trim() || null);
+      await api.workspaceSwitch(w.id);
+      return true;
+    } catch (e) {
+      this.#fail(e);
+      return false;
+    }
+  }
+
+  async updateWorkspace(id: string, patch: { name?: string; color?: string; icon?: string }): Promise<boolean> {
+    try {
+      await api.workspaceUpdate(id, patch);
+      return true;
+    } catch (e) {
+      this.#fail(e);
+      return false;
+    }
+  }
+
+  async deleteWorkspace(id: string): Promise<boolean> {
+    try {
+      await api.workspaceDelete(id);
+      return true;
+    } catch (e) {
+      this.#fail(e);
+      return false;
+    }
+  }
+
+  async moveTabToWorkspace(tab: number, workspace: string) {
+    const target = this.workspaces.find((w) => w.id === workspace);
+    try {
+      const reopened = await api.tabMoveToWorkspace(tab, workspace);
+      if (reopened && target) {
+        this.notice = {
+          kind: "info",
+          text: `Strona otwarta ponownie w obszarze „${target.name}” (inny profil: bez jego logowań i ciasteczek).`,
+        };
+      }
+    } catch (e) {
+      this.#fail(e);
+    }
+  }
+
+  async openWorkspaceEditor(edit: WorkspaceEdit) {
+    // The profile list may have changed elsewhere (settings panel, another code path): refresh it first.
+    this.profiles = await api.profilesList().catch(() => this.profiles);
+    this.workspaceEdit = edit;
+    await this.openOverlay("workspace");
+  }
+
+  // ---- groups ----
+
+  /** New group from one tab, coloured with the first colour not yet used in this workspace. */
+  async groupTab(tab: number) {
+    const used = new Set(this.currentGroups.map((g) => g.color));
+    const color = GROUP_COLORS.find((c) => !used.has(c)) ?? GROUP_COLORS[0]!;
+    await this.#call(api.groupCreate([tab], "", color));
+  }
+
+  updateGroup(id: string, patch: { name?: string; color?: string; collapsed?: boolean }) {
+    return this.#call(api.groupUpdate(id, patch));
+  }
+
+  setTabGroup(tab: number, group: string | null) {
+    return this.#call(api.tabSetGroup(tab, group));
+  }
+
+  ungroup(id: string) {
+    return this.#call(api.groupUngroup(id));
+  }
+
+  closeGroup(id: string) {
+    return this.#call(api.groupClose(id));
+  }
+
+  // ---- keyboard ----
+
+  async uiAction(action: "focusAddress" | "bookmark" | "history" | "searchTabs") {
     if (action === "focusAddress") {
       if (this.overlay && this.overlay !== "suggest") await this.closeOverlay();
       this.focusAddressTick++;
     } else if (action === "bookmark") await this.toggleBookmark();
-    else await this.openOverlay("history");
+    else if (action === "searchTabs") await this.switchOverlay("tabsearch");
+    else await this.switchOverlay("history");
   }
 
   /** Window-level keydown while the UI has focus. */
@@ -239,7 +370,6 @@ class Shell {
     try {
       await api.profileDelete(id);
       this.profiles = this.profiles.filter((p) => p.id !== id);
-      if (this.profileId === id) this.profileId = this.profiles.find((p) => p.isDefault)?.id ?? null;
     } catch (e) {
       this.#fail(e);
     }
@@ -273,11 +403,19 @@ class Shell {
     this.overlay = kind;
   }
 
+  /** Opens `kind`, replacing another overlay; pressing the shortcut again closes it. */
+  async switchOverlay(kind: OverlayKind): Promise<void> {
+    if (this.overlay === kind) return this.closeOverlay();
+    if (this.overlay === "suggest") await this.dismissSuggestions();
+    return this.openOverlay(kind);
+  }
+
   async closeOverlay(): Promise<void> {
     if (!this.overlay) return;
     ++this.#overlaySeq;
     this.overlay = null;
     this.menu = null;
+    this.workspaceEdit = null;
     this.suggestions = [];
     this.suggestIndex = -1;
     if (this.#contentRect) await api.contentSetRect(this.#contentRect).catch(() => undefined);
@@ -286,8 +424,8 @@ class Shell {
     this.snapshot = null;
   }
 
-  async openMenu(tab: number, x: number, y: number) {
-    this.menu = { tab, x, y };
+  async openMenu(target: MenuTarget) {
+    this.menu = target;
     await this.openOverlay("menu");
   }
 
@@ -297,7 +435,7 @@ class Shell {
 
   async updateSuggestions(input: string, anchor: CssRect) {
     const seq = ++this.#suggestSeq;
-    const profile = this.page?.profileId ?? this.profileId;
+    const profile = this.activeProfile?.id;
     if (!input.trim() || !profile) {
       this.suggestions = [];
       if (this.overlay === "suggest") await this.closeOverlay();

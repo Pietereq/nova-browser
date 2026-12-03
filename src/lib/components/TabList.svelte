@@ -1,6 +1,8 @@
 <script lang="ts">
-  // Pinned tabs (icon tiles) and the other tabs (rows). Click activates, middle click closes, right click opens
-  // the tab menu, drag reorders within its group (pinned tabs always stay first; Rust enforces it too).
+  // Tabs of the current workspace: pinned tabs (icon tiles), then rows with group headers. Click activates, middle
+  // click closes, right click opens the tab or group menu. Drag reorders; dropping on a group member joins that
+  // group, dropping on a group header places the tab just before the group (Rust keeps groups contiguous).
+  import type { GroupInfo } from "../bindings/GroupInfo";
   import type { TabInfo } from "../bindings/TabInfo";
   import { hostOf } from "../messages";
   import { shell } from "../shell.svelte";
@@ -10,38 +12,71 @@
   let { compact = false }: { compact?: boolean } = $props();
 
   const label = (t: TabInfo) => (t.crashed ? "Strona przestała działać" : t.title || hostOf(t.url) || t.url || "Nowa karta");
+  const groupLabel = (g: GroupInfo) => g.name || "Grupa bez nazwy";
+  const groupOf = (id: string | null) => (id ? shell.groups.find((g) => g.id === id) : undefined);
+
+  /** Rows of the unpinned area: a header before the first member of each group, members of collapsed groups hidden. */
+  type Item = { kind: "tab"; tab: TabInfo; group?: GroupInfo } | { kind: "header"; group: GroupInfo; count: number };
+  const items = $derived.by(() => {
+    const out: Item[] = [];
+    let last: string | null = null;
+    for (const t of shell.unpinned) {
+      const g = groupOf(t.groupId);
+      if (g && t.groupId !== last) out.push({ kind: "header", group: g, count: shell.unpinned.filter((x) => x.groupId === g.id).length });
+      last = t.groupId;
+      if (!g?.collapsed) out.push({ kind: "tab", tab: t, group: g });
+    }
+    return out;
+  });
 
   // ---- drag to reorder ----
-  let drag = $state<{ id: number; pinned: boolean; startY: number; startX: number; moved: boolean; over: number } | null>(null);
-  let groups: Record<"pinned" | "rows", HTMLElement | undefined> = $state({ pinned: undefined, rows: undefined });
+  /** `before`: the drop target element's key (`t<id>` or `h<group>`), or null for the end of the list. */
+  let drag = $state<{ id: number; pinned: boolean; startY: number; startX: number; moved: boolean; before: string | null } | null>(null);
+  let boxes: Record<"pinned" | "rows", HTMLElement | undefined> = $state({ pinned: undefined, rows: undefined });
 
   function down(e: PointerEvent, t: TabInfo) {
     if (e.button !== 0 || (e.target as HTMLElement).closest(".x")) return;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    const list = t.pinned ? shell.pinned : shell.unpinned;
-    drag = { id: t.id, pinned: t.pinned, startY: e.clientY, startX: e.clientX, moved: false, over: list.findIndex((x) => x.id === t.id) };
+    drag = { id: t.id, pinned: t.pinned, startY: e.clientY, startX: e.clientX, moved: false, before: `t${t.id}` };
   }
 
   function move(e: PointerEvent) {
     if (!drag) return;
     if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 5) return;
     drag.moved = true;
-    const box = groups[drag.pinned ? "pinned" : "rows"];
-    const items = box ? [...box.querySelectorAll<HTMLElement>("[data-tab]")] : [];
-    // Target = first item whose centre is after the pointer (rows: vertical; tiles: reading order).
-    let over = items.length - 1;
-    for (let i = 0; i < items.length; i++) {
-      const r = items[i]?.getBoundingClientRect();
-      if (!r) continue;
-      const before = drag.pinned
+    const box = boxes[drag.pinned ? "pinned" : "rows"];
+    const targets = box ? [...box.querySelectorAll<HTMLElement>("[data-drop]")] : [];
+    // Target = first element whose centre is after the pointer (rows: vertical; tiles: reading order).
+    let before: string | null = null;
+    for (const el of targets) {
+      const r = el.getBoundingClientRect();
+      const isBefore = drag.pinned
         ? e.clientY < r.top || (e.clientY < r.bottom && e.clientX < r.left + r.width / 2)
         : e.clientY < r.top + r.height / 2;
-      if (before) {
-        over = i;
+      if (isBefore) {
+        before = el.dataset.drop ?? null;
         break;
       }
     }
-    drag.over = over;
+    drag.before = before;
+  }
+
+  /** Workspace index (after removing the dragged tab) and group for a drop before `key`. */
+  function dropPlace(id: number, key: string | null): { index: number; group: string | null } {
+    const order = shell.tabs.map((t) => t.id);
+    const from = order.indexOf(id);
+    let target: number;
+    let group: string | null = null;
+    if (key === null) {
+      target = drag?.pinned ? shell.pinned.length : order.length;
+    } else if (key.startsWith("h")) {
+      target = shell.tabs.findIndex((t) => t.groupId === key.slice(1));
+    } else {
+      const tab = shell.tabs.find((t) => t.id === Number(key.slice(1)));
+      target = tab ? order.indexOf(tab.id) : order.length;
+      group = tab?.groupId ?? null;
+    }
+    return { index: from < target ? target - 1 : target, group };
   }
 
   function up(t: TabInfo) {
@@ -52,9 +87,9 @@
       void shell.activate(t.id);
       return;
     }
-    const offset = d.pinned ? 0 : shell.pinned.length;
-    const list = d.pinned ? shell.pinned : shell.unpinned;
-    if (list.findIndex((x) => x.id === d.id) !== d.over) void shell.move(d.id, offset + d.over);
+    if (d.before === `t${d.id}`) return;
+    const { index, group } = dropPlace(d.id, d.before);
+    if (index !== shell.tabs.findIndex((x) => x.id === d.id) || group !== t.groupId) void shell.move(d.id, index, group);
   }
 
   function key(e: KeyboardEvent, t: TabInfo) {
@@ -66,7 +101,7 @@
     } else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
       e.preventDefault();
       const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-      void shell.openMenu(t.id, r.left + 24, r.bottom);
+      void shell.openMenu({ kind: "tab", tab: t.id, x: r.left + 24, y: r.bottom });
     }
   }
 
@@ -79,22 +114,40 @@
 
   function menu(e: MouseEvent, t: TabInfo) {
     e.preventDefault();
-    void shell.openMenu(t.id, e.clientX, e.clientY);
+    void shell.openMenu({ kind: "tab", tab: t.id, x: e.clientX, y: e.clientY });
   }
+
+  function groupMenu(e: MouseEvent, g: GroupInfo) {
+    e.preventDefault();
+    void shell.openMenu({ kind: "group", group: g.id, x: e.clientX, y: e.clientY });
+  }
+
+  function groupKey(e: KeyboardEvent, g: GroupInfo) {
+    if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+      e.preventDefault();
+      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      void shell.openMenu({ kind: "group", group: g.id, x: r.left + 24, y: r.bottom });
+    }
+  }
+
+  const showDrop = (k: string) => drag?.moved && drag.before === k && drag.before !== `t${drag.id}`;
 </script>
 
-{#snippet tab(t: TabInfo, tile: boolean)}
+{#snippet tab(t: TabInfo, tile: boolean, group?: GroupInfo)}
   <div
     data-tab={t.id}
+    data-drop={`t${t.id}`}
     class={tile ? "tile" : "row"}
     class:compact
+    class:grouped={!!group}
+    style:--group={group?.color}
     class:active={t.id === shell.activeId}
     class:unloaded={!t.live && t.id !== shell.activeId}
     class:dragging={drag?.moved && drag.id === t.id}
     role="tab"
     tabindex={t.id === shell.activeId ? 0 : -1}
     aria-selected={t.id === shell.activeId}
-    title={`${label(t)}${t.url ? `\n${t.url}` : ""}`}
+    title={`${label(t)}${t.url ? `\n${t.url}` : ""}${group ? `\nGrupa: ${groupLabel(group)}` : ""}`}
     onpointerdown={(e) => down(e, t)}
     onpointermove={move}
     onpointerup={() => up(t)}
@@ -113,18 +166,41 @@
 
 <div class="tabs" role="tablist" aria-label="Karty" aria-orientation="vertical">
   {#if shell.pinned.length}
-    <div class="pinned" class:compact bind:this={groups.pinned} aria-label="Przypięte karty">
-      {#each shell.pinned as t, i (t.id)}
-        {#if drag?.moved && drag.pinned && drag.over === i && drag.id !== t.id}<span class="drop tile-drop"></span>{/if}
+    <div class="pinned" class:compact bind:this={boxes.pinned} aria-label="Przypięte karty">
+      {#each shell.pinned as t (t.id)}
+        {#if showDrop(`t${t.id}`)}<span class="drop tile-drop"></span>{/if}
         {@render tab(t, true)}
       {/each}
     </div>
   {/if}
-  <div class="rows" bind:this={groups.rows}>
-    {#each shell.unpinned as t, i (t.id)}
-      {#if drag?.moved && !drag.pinned && drag.over === i && drag.id !== t.id}<span class="drop"></span>{/if}
-      {@render tab(t, false)}
+  <div class="rows" bind:this={boxes.rows}>
+    {#each items as it (it.kind === "tab" ? `t${it.tab.id}` : `h${it.group.id}`)}
+      {#if it.kind === "header"}
+        {#if showDrop(`h${it.group.id}`)}<span class="drop"></span>{/if}
+        <button
+          class="ghead"
+          class:compact
+          class:collapsed={it.group.collapsed}
+          data-drop={`h${it.group.id}`}
+          style:--group={it.group.color}
+          aria-expanded={!it.group.collapsed}
+          title={`${groupLabel(it.group)} (${it.count}) — kliknij, aby ${it.group.collapsed ? "rozwinąć" : "zwinąć"}`}
+          onclick={() => shell.updateGroup(it.group.id, { collapsed: !it.group.collapsed })}
+          oncontextmenu={(e) => groupMenu(e, it.group)}
+          onkeydown={(e) => groupKey(e, it.group)}
+        >
+          <span class="chip">{#if compact}{it.count}{:else}{groupLabel(it.group)}{/if}</span>
+          {#if !compact}
+            {#if it.group.collapsed}<span class="count">{it.count}</span>{/if}
+            <span class="chev" aria-hidden="true"><Icon name="forward" /></span>
+          {/if}
+        </button>
+      {:else}
+        {#if showDrop(`t${it.tab.id}`)}<span class="drop"></span>{/if}
+        {@render tab(it.tab, false, it.group)}
+      {/if}
     {/each}
+    {#if drag?.moved && !drag.pinned && drag.before === null}<span class="drop"></span>{/if}
   </div>
   <button class="row new" class:compact onclick={() => shell.newTab()} title="Nowa karta (Ctrl+T)">
     <Icon name="plus" />{#if !compact}<span class="t">Nowa karta</span>{/if}
@@ -149,6 +225,33 @@
     background: var(--accent); box-shadow: 0 0 10px var(--accent);
   }
   .tile.active { box-shadow: inset 0 -2px 0 var(--accent); }
+  /* Group members: a thin rail in the group colour along the left edge, the rows indented past it. */
+  .row.grouped { padding-left: 14px; }
+  .row.grouped::after {
+    content: ""; position: absolute; left: 3px; top: 0; bottom: 0; width: 2px; background: var(--group);
+    opacity: 0.75; pointer-events: none;
+  }
+  .row.grouped.compact { padding-left: 0; }
+  .row.grouped.compact::after { left: 1px; }
+
+  .ghead {
+    display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px 0 2px; margin-top: 4px;
+    border-radius: var(--radius-tab); color: var(--muted); font-size: 12px; text-align: left; width: 100%;
+  }
+  .ghead:hover { background: var(--hover); color: var(--text); }
+  .ghead.compact { justify-content: center; padding: 0; }
+  .chip {
+    min-width: 0; max-width: 100%; padding: 2px 8px; border-radius: 999px; white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; color: var(--text); font-weight: 600;
+    background: color-mix(in srgb, var(--group) 28%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--group) 55%, transparent);
+  }
+  .ghead.compact .chip { padding: 2px 6px; font-weight: 600; }
+  .count { color: var(--muted); }
+  .chev { margin-left: auto; display: grid; place-items: center; transition: rotate var(--dur) var(--ease); rotate: 90deg; }
+  .ghead.collapsed .chev { rotate: 0deg; }
+  .chev :global(svg) { width: 12px; height: 12px; }
+
   .unloaded .t { color: var(--muted); }
   .dragging { opacity: 0.5; }
   .drop { height: 2px; margin: -1px 8px; background: var(--accent); border-radius: 1px; }

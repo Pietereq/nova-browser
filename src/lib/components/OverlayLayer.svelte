@@ -9,12 +9,14 @@
   import Suggestions from "./Suggestions.svelte";
   import TabList from "./TabList.svelte";
   import TabMenu from "./TabMenu.svelte";
+  import TabSearch from "./TabSearch.svelte";
+  import WorkspaceEditor from "./WorkspaceEditor.svelte";
 
   let leaveTimer = 0;
   function keydown(e: KeyboardEvent) {
     if (e.key === "Escape" && shell.overlay) void shell.closeOverlay();
   }
-  const modal = $derived(shell.overlay === "settings" || shell.overlay === "history" || shell.overlay === "bookmarks");
+  const modal = $derived(shell.overlay === "settings" || shell.overlay === "history" || shell.overlay === "bookmarks" || shell.overlay === "workspace");
 </script>
 
 <svelte:window onkeydown={keydown} />
@@ -40,6 +42,8 @@
 {:else if shell.overlay === "bookmarks"}<BookmarksPanel />
 {:else if shell.overlay === "menu"}<TabMenu />
 {:else if shell.overlay === "suggest"}<Suggestions />
+{:else if shell.overlay === "tabsearch"}<TabSearch />
+{:else if shell.overlay === "workspace"}<WorkspaceEditor />
 {:else if shell.overlay === "flyout"}
   <div
     class="flyout"

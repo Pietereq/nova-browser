@@ -15,6 +15,7 @@ import type { BrowserSnapshot } from "../bindings/BrowserSnapshot";
 import type { HistoryEntry } from "../bindings/HistoryEntry";
 import type { Suggestion } from "../bindings/Suggestion";
 import type { TabShortcut } from "../bindings/TabShortcut";
+import type { Workspace } from "../bindings/Workspace";
 import { toApiError } from "./errors";
 
 export { ApiError, toApiError } from "./errors";
@@ -46,14 +47,13 @@ export const contentSetRect = (rect: CssRect) => call<void>("content_set_rect", 
 export const contentSetOverlay = (open: boolean) => call<void>("content_set_overlay", { open });
 /** JPEG snapshot of the active page as a data URL, or null when no page is shown. */
 export const contentCapture = () => call<string | null>("content_capture");
-export const tabNew = (input: string | null, profileId: string | null, background = false) =>
-  call<number>("tab_new", { input, profileId, background });
+/** New tab in the current workspace (it uses the workspace's profile). */
+export const tabNew = (input: string | null, background = false) => call<number>("tab_new", { input, background });
 export const tabNavigate = (tab: number, input: string) => call<void>("tab_navigate", { tab, input });
 export const tabActivate = (tab: number) => call<void>("tab_activate", { tab });
 export const tabClose = (tab: number) => call<void>("tab_close", { tab });
-export const tabMove = (tab: number, index: number) => call<void>("tab_move", { tab, index });
+export const tabMove = (tab: number, index: number, group: string | null) => call<void>("tab_move", { tab, index, group });
 export const tabSetPinned = (tab: number, pinned: boolean) => call<void>("tab_set_pinned", { tab, pinned });
-export const tabSetProfile = (tab: number, profileId: string) => call<void>("tab_set_profile", { tab, profileId });
 export const tabHistory = (tab: number, action: HistoryCommand) => call<void>("tab_history", { tab, action });
 export const tabShortcut = (shortcut: TabShortcut) => call<void>("tab_shortcut", { shortcut });
 
@@ -67,6 +67,23 @@ export const bookmarkToggleActive = () => call<boolean>("bookmark_toggle_active"
 export const bookmarkRemove = (profileId: string, id: string) => call<void>("bookmark_remove", { profileId, id });
 export const bookmarkRename = (profileId: string, id: string, title: string) =>
   call<Bookmark>("bookmark_rename", { profileId, id, title });
+// Workspaces and tab groups (D-017)
+export const workspaceCreate = (name: string, profileId: string, color: string | null, icon: string | null) =>
+  call<Workspace>("workspace_create", { name, profileId, color, icon });
+export const workspaceUpdate = (id: string, patch: { name?: string; color?: string; icon?: string }) =>
+  call<Workspace>("workspace_update", { id, name: patch.name ?? null, color: patch.color ?? null, icon: patch.icon ?? null });
+export const workspaceDelete = (id: string) => call<void>("workspace_delete", { id });
+export const workspaceSwitch = (id: string) => call<void>("workspace_switch", { id });
+/** Resolves to true when the page had to be reopened (workspace of another profile). */
+export const tabMoveToWorkspace = (tab: number, workspace: string) => call<boolean>("tab_move_to_workspace", { tab, workspace });
+export const groupCreate = (tabs: number[], name: string, color: string) => call<string>("group_create", { tabs, name, color });
+export const groupUpdate = (id: string, patch: { name?: string; color?: string; collapsed?: boolean }) =>
+  call<void>("group_update", { id, name: patch.name ?? null, color: patch.color ?? null, collapsed: patch.collapsed ?? null });
+export const tabSetGroup = (tab: number, group: string | null) => call<void>("tab_set_group", { tab, group });
+export const groupUngroup = (id: string) => call<void>("group_ungroup", { id });
+export const groupClose = (id: string) => call<void>("group_close", { id });
+export const sessionStartFresh = () => call<void>("session_start_fresh");
+
 export const suggest = (profileId: string, input: string) => call<Suggestion[]>("suggest", { profileId, input });
 
 /** Sends a UI-side message to the app log. Never throws. */

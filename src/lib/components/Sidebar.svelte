@@ -5,6 +5,7 @@
   import Icon from "./Icon.svelte";
   import NavButtons from "./NavButtons.svelte";
   import TabList from "./TabList.svelte";
+  import WorkspaceBar from "./WorkspaceBar.svelte";
 
   const vertical = $derived(shell.layout === "vertical");
   const capsHere = $derived(vertical && shell.captionPlacement === "sidebar");
@@ -34,8 +35,9 @@
   {#if !shell.collapsed}<div class="label">Karty</div>{/if}
   <TabList compact={shell.collapsed} />
   <div class="spacer" data-tauri-drag-region></div>
+  <WorkspaceBar compact={shell.collapsed} />
   <div class="foot" class:stack={shell.collapsed}>
-    <button class="profile" onclick={() => shell.openOverlay("settings")} aria-label="Profil i ustawienia">
+    <button class="profile" onclick={() => shell.openOverlay("settings")} aria-label="Profil i ustawienia" title={`Profil obszaru: ${shell.activeProfile?.name ?? "?"}`}>
       <span class="dot" style:background={shell.activeProfile?.color ?? "var(--accent)"}>{(shell.activeProfile?.name ?? "?")[0]}</span>
       {#if !shell.collapsed}<span class="pname">{shell.activeProfile?.name ?? "Profil"}</span>{/if}
     </button>
@@ -55,7 +57,7 @@
   .drag { flex: 1; align-self: stretch; }
   .label { color: var(--muted); font-size: 12px; padding: 6px 8px 0; }
   .spacer { flex: 1; }
-  .foot { display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--line); padding-top: 6px; }
+  .foot { display: flex; align-items: center; gap: 4px; }
   .profile { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 6px; flex: 1; min-width: 0; text-align: left; }
   .stack .profile { justify-content: center; padding: 6px 0; flex: none; }
   .profile:hover { background: var(--hover); }

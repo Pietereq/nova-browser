@@ -4,18 +4,26 @@ import type { TabShortcut } from "./bindings/TabShortcut";
 
 export type UiShortcut =
   | { tab: TabShortcut }
-  | { ui: "focusAddress" | "bookmark" | "history" | "reload" | "back" | "forward" };
+  | { ui: "focusAddress" | "bookmark" | "history" | "searchTabs" | "reload" | "back" | "forward" };
 
-type Keys = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey">;
+type Keys = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey"> & {
+  getModifierState?: (key: string) => boolean;
+};
 
 export function shortcutFor(e: Keys): UiShortcut | null {
   const { ctrlKey: c, shiftKey: s, altKey: a } = e;
   if (e.metaKey) return null;
+  // AltGr (Ctrl+Alt on Windows) types characters such as ą or @: never a shortcut.
+  if (e.getModifierState?.("AltGraph")) return null;
   const k = e.code; // layout-independent physical key, like the virtual key on the Rust side
+  if (c && a && !s) {
+    const digit = /^Digit([1-9])$/.exec(k);
+    return digit ? { tab: { kind: "selectWorkspace", number: Number(digit[1]) } } : null;
+  }
   if (c && !a) {
     if (k === "KeyT") return { tab: s ? { kind: "reopenClosedTab" } : { kind: "newTab" } };
     if (k === "Tab") return { tab: s ? { kind: "previousTab" } : { kind: "nextTab" } };
-    if (s) return null;
+    if (s) return k === "KeyA" ? { ui: "searchTabs" } : null;
     if (k === "KeyW") return { tab: { kind: "closeTab" } };
     const digit = /^Digit([1-9])$/.exec(k);
     if (digit) {

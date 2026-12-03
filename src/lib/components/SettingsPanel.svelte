@@ -66,14 +66,14 @@
 
     <section>
       <h3>Profile</h3>
-      <p class="hint">Profil nowych kart. Pusta karta zmienia profil od razu; otwarte strony zostają w swoim profilu.</p>
+      <p class="hint">Każdy obszar roboczy używa jednego profilu (logowania, ciasteczka, historia, zakładki). Profil wybierasz przy tworzeniu obszaru.</p>
       <ul class="profiles">
         {#each shell.profiles as p (p.id)}
           <li>
-            <label>
-              <input type="radio" name="profile" value={p.id} checked={shell.profileId === p.id} onchange={() => shell.chooseProfile(p.id)} />
+            <span class="pl">
               <span class="dot" style:background={p.color}></span>{p.name}{#if p.isDefault}<small>domyślny</small>{/if}
-            </label>
+              {#if shell.workspaces.some((w) => w.profileId === p.id)}<small>obszary: {shell.workspaces.filter((w) => w.profileId === p.id).map((w) => w.name).join(", ")}</small>{/if}
+            </span>
             {#if !p.isDefault}<button class="icon-btn" aria-label={`Usuń profil ${p.name}`} onclick={() => shell.deleteProfile(p.id)}><Icon name="close" /></button>{/if}
           </li>
         {/each}
@@ -82,7 +82,7 @@
         <input bind:value={newName} placeholder="Nazwa nowego profilu" maxlength="40" aria-label="Nazwa nowego profilu" />
         <button type="submit" disabled={!newName.trim()}>Dodaj profil</button>
       </form>
-      <p class="hint">Profil z otwartymi kartami nie może zostać usunięty. Usunięcie profilu nie usuwa jeszcze jego danych z dysku (historia, ciasteczka); to pojawi się w kolejnym etapie.</p>
+      <p class="hint">Profil z otwartymi kartami nie może zostać usunięty; usunięcie profilu usuwa też jego puste obszary. Usunięcie profilu nie usuwa jeszcze jego danych z dysku (historia, ciasteczka); to pojawi się w kolejnym etapie.</p>
     </section>
 
     <section>
@@ -110,7 +110,7 @@
   .hint { color: var(--muted); font-size: 12px; margin: 4px 0; }
   .profiles { list-style: none; margin: 4px 0; padding: 0; }
   .profiles li { display: flex; align-items: center; justify-content: space-between; min-height: 34px; }
-  .profiles label { display: flex; align-items: center; gap: 8px; }
+  .profiles .pl { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
   .profiles small { color: var(--muted); }
   .dot { width: 12px; height: 12px; border-radius: 50%; }
   .add { display: flex; gap: 6px; margin-top: 6px; }
@@ -118,5 +118,5 @@
   .add button { padding: 6px 12px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-weight: 600; }
   .add button:disabled { opacity: 0.4; cursor: default; }
   .about { color: var(--muted); font-size: 12px; line-height: 1.6; word-break: break-all; }
-  input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
+  input[type="checkbox"] { accent-color: var(--accent); }
 </style>
