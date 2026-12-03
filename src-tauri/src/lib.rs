@@ -78,6 +78,9 @@ pub fn run() {
             if core.settings_recovered {
                 tracing::warn!("settings were unreadable; running with defaults");
             }
+            // Mica trial (D-015): opt-in through NOVA_BACKDROP=mica until the user decides whether to keep it.
+            let mica = std::env::var("NOVA_BACKDROP").is_ok_and(|v| v.eq_ignore_ascii_case("mica"));
+            let theme = core.settings().appearance.theme;
             app.manage(core);
 
             // One WebView2 environment for the UI and every content profile → one engine process set.
@@ -90,8 +93,29 @@ pub fn run() {
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(800.0, 500.0)
                 .decorations(false)
-                .with_environment(env.clone())
-                .build()?;
+                .with_environment(env.clone());
+            let window = if mica {
+                // Transparent UI webview: the body paints a translucent tint over the backdrop (theme.css).
+                window.transparent(true).initialization_script("document.documentElement.dataset.backdrop = \"mica\";")
+            } else {
+                window
+            };
+            let window = window.build()?;
+            if mica {
+                // Applied after creation: the builder option failed silently here (backdrop type stayed 0),
+                // and it swallows the error. Verified with DwmGetWindowAttribute(DWMWA_SYSTEMBACKDROP_TYPE) = 2.
+                use nova_data::settings::Theme;
+                use tauri::window::{Effect, EffectsBuilder};
+                let effect = match theme {
+                    Theme::Dark => Effect::MicaDark,
+                    Theme::Light => Effect::MicaLight,
+                    Theme::System => Effect::Mica,
+                };
+                match window.set_effects(EffectsBuilder::new().effect(effect).build()) {
+                    Ok(()) => tracing::info!(?effect, "Mica backdrop trial applied"),
+                    Err(e) => tracing::error!(error = %e, "Mica backdrop could not be applied"),
+                }
+            }
             bridge::install(app.handle().clone(), env, window.hwnd()?);
             if let Err(e) = window_chrome::install(app.handle().clone(), window.hwnd()?) {
                 // Not fatal: the window still works, only Snap Layouts / native button behaviour is missing.
