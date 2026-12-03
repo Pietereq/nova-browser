@@ -196,3 +196,14 @@ as the fallback if a live page under a non-modal overlay is ever required.
 - Window captures (`PrintWindow`) do not contain the DWM backdrop, so the self-test verifies it through
   `DwmGetWindowAttribute(DWMWA_SYSTEMBACKDROP_TYPE)` on the main window instead of an image.
 - Consequence: a transparent top-level window; on Windows 10 (no Mica) the setting has no visible effect beyond the tint.
+
+## D-017 — Stage 5 scope and workspace model (2026-12-04)
+**Decisions (owner):**
+- **Split in two:** 5a = workspaces, tab groups, crash recovery, persisted closed tabs, tab search (own report);
+  5b = split view (own report).
+- **One profile per workspace.** New tabs inherit the workspace's profile. Moving a tab to a workspace of another
+  profile reopens the page there (cookies and logins do not travel) after a warning. Existing Stage 4 sessions that
+  mix profiles migrate to one workspace per profile; the default profile's workspace is "Osobisty".
+- **Switcher:** a row of workspace icons at the bottom of the sidebar, above the profile button; Ctrl+Alt+1..9.
+- **After a crash:** restore tabs lazily as on a normal start and show a notice "NOVA nie została poprawnie
+  zamknięta. Przywrócono karty." with "Zacznij od pustej".
