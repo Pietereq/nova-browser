@@ -1,0 +1,24 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "browser-ui",
+  "description": "The browser chrome UI (bundled app assets only). Web content never runs in a Tauri webview.",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-app-info",
+    "allow-ui-ready",
+    "allow-log-from-ui",
+    "allow-settings-get",
+    "allow-settings-update",
+    "allow-profiles-list",
+    "allow-profile-create",
+    "allow-profile-rename",
+    "allow-profile-delete",
+    "allow-view-create",
+    "allow-view-navigate",
+    "allow-view-close",
+    "allow-view-set-bounds",
+    "allow-view-set-visible"
+  ]
+}
