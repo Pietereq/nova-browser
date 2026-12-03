@@ -1,0 +1,20 @@
+[package]
+name = "nova-data"
+description = "Settings and profile registry for NOVA Browser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-storage.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+ts-rs.workspace = true
+url.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

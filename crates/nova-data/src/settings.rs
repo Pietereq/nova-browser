@@ -1,0 +1,315 @@
+//! Typed application settings stored as one JSON document (key `app`) with a schema version.
+//!
+//! * Loading tolerates missing fields (defaults fill them) and unknown fields (ignored), so older and
+//!   newer stored documents both load.
+//! * Updates are JSON merge patches. A patch may only touch known keys, and the merged result must
+//!   pass validation before anything is written.
+
+use nova_storage::{rusqlite::params, Database};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use ts_rs::TS;
+
+use crate::{is_hex_color, now_unix, DataError, Result};
+
+pub const SETTINGS_SCHEMA_VERSION: u32 = 1;
+const KEY: &str = "app";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+#[ts(export)]
+pub struct Settings {
+    pub schema_version: u32,
+    pub appearance: Appearance,
+    pub sidebar: SidebarSettings,
+    pub search: SearchSettings,
+    pub startup: StartupSettings,
+    pub privacy: PrivacySettings,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum Theme {
+    Dark,
+    Light,
+    System,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+#[ts(export)]
+pub struct Appearance {
+    pub theme: Theme,
+    /// `#rrggbb`
+    pub accent_color: String,
+    pub animations: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+#[ts(export)]
+pub struct SidebarSettings {
+    /// Logical pixels, `SIDEBAR_MIN..=SIDEBAR_MAX`.
+    pub width: u32,
+    pub collapsed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+#[ts(export)]
+pub struct SearchSettings {
+    pub engine_name: String,
+    /// `https://…{query}…`
+    pub url_template: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+#[ts(export)]
+pub struct StartupSettings {
+    pub restore_session: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+#[ts(export)]
+pub struct PrivacySettings {
+    pub block_third_party_cookies: bool,
+    pub send_do_not_track: bool,
+}
+
+pub const SIDEBAR_MIN: u32 = 180;
+pub const SIDEBAR_MAX: u32 = 480;
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            schema_version: SETTINGS_SCHEMA_VERSION,
+            appearance: Appearance::default(),
+            sidebar: SidebarSettings::default(),
+            search: SearchSettings::default(),
+            startup: StartupSettings::default(),
+            privacy: PrivacySettings::default(),
+        }
+    }
+}
+impl Default for Appearance {
+    fn default() -> Self {
+        Self { theme: Theme::Dark, accent_color: "#7c6cff".into(), animations: true }
+    }
+}
+impl Default for SidebarSettings {
+    fn default() -> Self {
+        Self { width: 260, collapsed: false }
+    }
+}
+impl Default for SearchSettings {
+    fn default() -> Self {
+        Self { engine_name: "DuckDuckGo".into(), url_template: "https://duckduckgo.com/?q={query}".into() }
+    }
+}
+impl Default for StartupSettings {
+    fn default() -> Self {
+        Self { restore_session: true }
+    }
+}
+// Kept explicit on purpose: privacy defaults are a product decision and should be visible here.
+#[allow(clippy::derivable_impls)]
+impl Default for PrivacySettings {
+    fn default() -> Self {
+        Self { block_third_party_cookies: false, send_do_not_track: false }
+    }
+}
+
+impl Settings {
+    pub fn validate(&self) -> Result<()> {
+        if !is_hex_color(&self.appearance.accent_color) {
+            return Err(DataError::invalid("appearance.accentColor", "expected #rrggbb"));
+        }
+        if !(SIDEBAR_MIN..=SIDEBAR_MAX).contains(&self.sidebar.width) {
+            return Err(DataError::invalid("sidebar.width", format!("must be {SIDEBAR_MIN}–{SIDEBAR_MAX}")));
+        }
+        let name = self.search.engine_name.trim();
+        if name.is_empty() || name.chars().count() > 40 {
+            return Err(DataError::invalid("search.engineName", "1–40 characters"));
+        }
+        let t = &self.search.url_template;
+        let parsed = url::Url::parse(&t.replace("{query}", "test"));
+        if !t.contains("{query}") || !matches!(parsed.as_ref().map(|u| u.scheme()), Ok("https")) {
+            return Err(DataError::invalid("search.urlTemplate", "must be an https URL containing {query}"));
+        }
+        Ok(())
+    }
+}
+
+/// Result of loading: `recovered` is true when the stored document could not be read and defaults are used.
+#[derive(Debug, Clone)]
+pub struct Loaded {
+    pub settings: Settings,
+    pub recovered: bool,
+}
+
+pub fn load(db: &Database) -> Result<Loaded> {
+    let raw: Option<String> = {
+        let conn = db.conn();
+        let mut stmt = conn.prepare("SELECT value_json FROM settings WHERE key = ?1")?;
+        let mut rows = stmt.query(params![KEY])?;
+        match rows.next()? {
+            Some(r) => Some(r.get(0)?),
+            None => None,
+        }
+    };
+    let Some(raw) = raw else {
+        return Ok(Loaded { settings: Settings::default(), recovered: false });
+    };
+    match serde_json::from_str::<Settings>(&raw).map_err(|e| e.to_string()).and_then(|s| {
+        s.validate().map_err(|e| e.to_string())?;
+        Ok(s)
+    }) {
+        Ok(mut s) => {
+            s.schema_version = SETTINGS_SCHEMA_VERSION;
+            Ok(Loaded { settings: s, recovered: false })
+        }
+        Err(e) => {
+            // Never crash on a bad settings row; keep the row untouched until the user saves.
+            tracing::warn!(error = %e, "stored settings unreadable, using defaults");
+            Ok(Loaded { settings: Settings::default(), recovered: true })
+        }
+    }
+}
+
+pub fn save(db: &Database, settings: &Settings) -> Result<()> {
+    settings.validate()?;
+    let json = serde_json::to_string(settings).map_err(|e| DataError::invalid("settings", e.to_string()))?;
+    db.conn().execute(
+        "INSERT INTO settings (key, value_json, updated_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
+        params![KEY, json, now_unix()],
+    )?;
+    Ok(())
+}
+
+/// Applies a JSON merge patch (only known keys) to `current`, validates and persists the result.
+pub fn update(db: &Database, current: &Settings, patch: &Value) -> Result<Settings> {
+    let template = serde_json::to_value(Settings::default()).expect("settings serialize");
+    check_known_keys(&template, patch, "")?;
+    let mut merged = serde_json::to_value(current).expect("settings serialize");
+    merge(&mut merged, patch);
+    let mut next: Settings =
+        serde_json::from_value(merged).map_err(|e| DataError::invalid("settings", e.to_string()))?;
+    next.schema_version = SETTINGS_SCHEMA_VERSION;
+    save(db, &next)?;
+    Ok(next)
+}
+
+fn check_known_keys(template: &Value, patch: &Value, path: &str) -> Result<()> {
+    let Value::Object(p) = patch else {
+        return Err(DataError::invalid(if path.is_empty() { "settings" } else { path }, "expected an object"));
+    };
+    for (k, v) in p {
+        let field = if path.is_empty() { k.clone() } else { format!("{path}.{k}") };
+        if k == "schemaVersion" {
+            return Err(DataError::invalid(&field, "read-only"));
+        }
+        match template.get(k) {
+            None => return Err(DataError::invalid(&field, "unknown setting")),
+            Some(t @ Value::Object(_)) => check_known_keys(t, v, &field)?,
+            Some(_) => {}
+        }
+    }
+    Ok(())
+}
+
+fn merge(target: &mut Value, patch: &Value) {
+    match (target, patch) {
+        (Value::Object(t), Value::Object(p)) => {
+            for (k, v) in p {
+                merge(t.entry(k.clone()).or_insert(Value::Null), v);
+            }
+        }
+        (t, p) => *t = p.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nova_storage::APP_MIGRATIONS;
+    use serde_json::json;
+
+    fn db() -> Database {
+        Database::open_in_memory(APP_MIGRATIONS).unwrap()
+    }
+
+    #[test]
+    fn defaults_when_empty_and_defaults_are_valid() {
+        let l = load(&db()).unwrap();
+        assert_eq!(l.settings, Settings::default());
+        assert!(!l.recovered);
+        Settings::default().validate().unwrap();
+    }
+
+    #[test]
+    fn update_persists_and_merges() {
+        let db = db();
+        let s =
+            update(&db, &Settings::default(), &json!({"appearance": {"theme": "light"}, "sidebar": {"width": 300}}))
+                .unwrap();
+        assert_eq!(s.appearance.theme, Theme::Light);
+        assert_eq!(s.appearance.accent_color, "#7c6cff"); // untouched sibling kept
+        assert_eq!(s.sidebar.width, 300);
+        assert_eq!(load(&db).unwrap().settings, s);
+    }
+
+    #[test]
+    fn rejects_unknown_readonly_and_invalid_values() {
+        let db = db();
+        let cur = Settings::default();
+        let cases = [
+            json!({"appearance": {"themeX": "light"}}),
+            json!({"nope": 1}),
+            json!({"schemaVersion": 9}),
+            json!({"appearance": {"theme": "purple"}}),
+            json!({"appearance": {"accentColor": "red"}}),
+            json!({"sidebar": {"width": 50}}),
+            json!({"sidebar": {"width": "wide"}}),
+            json!({"search": {"urlTemplate": "http://evil.example/?q={query}"}}),
+            json!({"search": {"urlTemplate": "https://example.com/"}}),
+            json!("not an object"),
+        ];
+        for patch in cases {
+            assert!(update(&db, &cur, &patch).is_err(), "should reject {patch}");
+        }
+        // nothing was written
+        assert_eq!(load(&db).unwrap().settings, cur);
+    }
+
+    #[test]
+    fn tolerates_missing_and_unknown_fields_in_storage() {
+        let db = db();
+        db.conn()
+            .execute(
+                "INSERT INTO settings (key, value_json, updated_at) VALUES ('app', ?1, 0)",
+                params![r#"{"appearance":{"theme":"light"},"futureThing":{"x":1}}"#],
+            )
+            .unwrap();
+        let l = load(&db).unwrap();
+        assert!(!l.recovered);
+        assert_eq!(l.settings.appearance.theme, Theme::Light);
+        assert_eq!(l.settings.sidebar, SidebarSettings::default());
+    }
+
+    #[test]
+    fn corrupt_row_falls_back_to_defaults_without_overwriting() {
+        let db = db();
+        db.conn()
+            .execute("INSERT INTO settings (key, value_json, updated_at) VALUES ('app', '{broken', 0)", [])
+            .unwrap();
+        let l = load(&db).unwrap();
+        assert!(l.recovered);
+        assert_eq!(l.settings, Settings::default());
+        let raw: String = db.conn().query_row("SELECT value_json FROM settings", [], |r| r.get(0)).unwrap();
+        assert_eq!(raw, "{broken");
+    }
+}

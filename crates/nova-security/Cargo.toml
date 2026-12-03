@@ -1,0 +1,13 @@
+[package]
+name = "nova-security"
+description = "URL policy, secret handling and log hygiene for NOVA Browser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+url.workspace = true
+
+[lints]
+workspace = true
