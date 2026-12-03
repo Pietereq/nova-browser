@@ -15,7 +15,7 @@
 {#if shell.page?.loading}
   <button class="icon-btn" aria-label="Zatrzymaj" onclick={() => shell.history("stop")}><Icon name="stop" /></button>
 {:else}
-  <button class="icon-btn" aria-label="Odśwież" disabled={!shell.page} onclick={() => shell.history("reload")}>
+  <button class="icon-btn" aria-label="Odśwież" disabled={!shell.page?.url} onclick={() => shell.history("reload")}>
     <Icon name="reload" />
   </button>
 {/if}

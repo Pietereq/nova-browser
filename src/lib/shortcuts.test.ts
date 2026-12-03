@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { shortcutFor } from "./shortcuts";
+
+const k = (code: string, mods: { c?: boolean; s?: boolean; a?: boolean; m?: boolean } = {}) => ({
+  key: "",
+  code,
+  ctrlKey: !!mods.c,
+  shiftKey: !!mods.s,
+  altKey: !!mods.a,
+  metaKey: !!mods.m,
+});
+
+describe("shortcutFor", () => {
+  it("maps tab shortcuts like the engine table", () => {
+    expect(shortcutFor(k("KeyT", { c: true }))).toEqual({ tab: { kind: "newTab" } });
+    expect(shortcutFor(k("KeyT", { c: true, s: true }))).toEqual({ tab: { kind: "reopenClosedTab" } });
+    expect(shortcutFor(k("KeyW", { c: true }))).toEqual({ tab: { kind: "closeTab" } });
+    expect(shortcutFor(k("Tab", { c: true }))).toEqual({ tab: { kind: "nextTab" } });
+    expect(shortcutFor(k("Tab", { c: true, s: true }))).toEqual({ tab: { kind: "previousTab" } });
+    expect(shortcutFor(k("Digit3", { c: true }))).toEqual({ tab: { kind: "selectTab", number: 3 } });
+    expect(shortcutFor(k("Digit9", { c: true }))).toEqual({ tab: { kind: "lastTab" } });
+  });
+  it("maps UI shortcuts", () => {
+    expect(shortcutFor(k("KeyL", { c: true }))).toEqual({ ui: "focusAddress" });
+    expect(shortcutFor(k("KeyD", { a: true }))).toEqual({ ui: "focusAddress" });
+    expect(shortcutFor(k("F6"))).toEqual({ ui: "focusAddress" });
+    expect(shortcutFor(k("KeyD", { c: true }))).toEqual({ ui: "bookmark" });
+    expect(shortcutFor(k("KeyH", { c: true }))).toEqual({ ui: "history" });
+    expect(shortcutFor(k("F5"))).toEqual({ ui: "reload" });
+    expect(shortcutFor(k("KeyR", { c: true }))).toEqual({ ui: "reload" });
+    expect(shortcutFor(k("ArrowLeft", { a: true }))).toEqual({ ui: "back" });
+  });
+  it("ignores everything else", () => {
+    expect(shortcutFor(k("KeyT"))).toBeNull();
+    expect(shortcutFor(k("KeyW", { c: true, a: true }))).toBeNull(); // AltGr+W on Polish layouts
+    expect(shortcutFor(k("KeyC", { c: true }))).toBeNull(); // copy stays native
+    expect(shortcutFor(k("KeyT", { m: true }))).toBeNull();
+    expect(shortcutFor(k("Digit0", { c: true }))).toBeNull();
+  });
+});

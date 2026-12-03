@@ -5,52 +5,120 @@
 
   let { compact = false }: { compact?: boolean } = $props();
   let value = $state("");
+  let typed = $state(""); // what the user typed (suggestion highlight replaces `value`, Escape restores it)
   let focused = $state(false);
   let input: HTMLInputElement | undefined = $state();
+  let form: HTMLFormElement | undefined = $state();
 
-  // Follow the page while the user is not editing.
+  const url = $derived(shell.page?.url ?? "");
+
+  // Follow the active tab while the user is not editing.
   $effect(() => {
-    const url = shell.page?.url ?? "";
     if (!focused) value = url ? displayUrl(url) : "";
   });
 
-  function submit(e: SubmitEvent) {
+  // Ctrl+L, F6, new tab: focus and select.
+  let seen = shell.focusAddressTick;
+  $effect(() => {
+    if (shell.focusAddressTick !== seen) {
+      seen = shell.focusAddressTick;
+      input?.focus();
+      input?.select();
+    }
+  });
+
+  function anchor() {
+    const r = form?.getBoundingClientRect();
+    return r ? { x: r.left, y: r.bottom, width: r.width, height: r.height } : { x: 0, y: 0, width: 0, height: 0 };
+  }
+
+  function oninput() {
+    typed = value;
+    void shell.updateSuggestions(value, anchor());
+  }
+
+  async function submit(e: SubmitEvent) {
     e.preventDefault();
-    void shell.go(value);
+    const pick = shell.suggestions[shell.suggestIndex];
+    const target = pick ? pick.url : value;
+    await shell.dismissSuggestions();
     input?.blur();
+    void shell.go(target);
   }
 
   function keydown(e: KeyboardEvent) {
-    if (e.key === "Escape") {
-      value = shell.page ? displayUrl(shell.page.url) : "";
-      input?.blur();
+    const n = shell.suggestions.length;
+    if (e.key === "ArrowDown" && n) {
+      e.preventDefault();
+      shell.suggestIndex = (shell.suggestIndex + 1) % n;
+      value = shell.suggestions[shell.suggestIndex]?.url ?? value;
+    } else if (e.key === "ArrowUp" && n) {
+      e.preventDefault();
+      shell.suggestIndex = shell.suggestIndex <= 0 ? -1 : shell.suggestIndex - 1;
+      value = shell.suggestIndex < 0 ? typed : (shell.suggestions[shell.suggestIndex]?.url ?? typed);
+    } else if (e.key === "Escape") {
+      e.stopPropagation();
+      if (shell.overlay === "suggest") {
+        value = typed;
+        void shell.dismissSuggestions();
+      } else {
+        value = url ? displayUrl(url) : "";
+        input?.blur();
+      }
     }
+  }
+
+  function blur() {
+    focused = false;
+    // Let a click on a suggestion land before the list closes.
+    setTimeout(() => {
+      if (!focused) void shell.dismissSuggestions();
+    }, 150);
   }
 </script>
 
-<form class="address" class:compact onsubmit={submit} role="search">
-  <span class="lead" title={shell.page && isSecure(shell.page.url) ? "Połączenie szyfrowane (HTTPS)" : undefined}>
-    <Icon name={shell.page && isSecure(shell.page.url) ? "lock" : "globe"} />
+<form class="address" class:compact bind:this={form} onsubmit={submit} role="search">
+  <span class="lead" title={isSecure(url) ? "Połączenie szyfrowane (HTTPS)" : undefined}>
+    <Icon name={isSecure(url) ? "lock" : "globe"} />
   </span>
   <input
     bind:this={input}
     bind:value
+    oninput={oninput}
     onfocus={() => {
       focused = true;
+      typed = value;
       input?.select();
     }}
-    onblur={() => (focused = false)}
+    onblur={blur}
     onkeydown={keydown}
     placeholder="Wpisz adres lub szukaj"
     aria-label="Adres lub wyszukiwanie"
+    aria-autocomplete="list"
+    aria-expanded={shell.overlay === "suggest"}
+    aria-controls="suggestions"
+    role="combobox"
     spellcheck="false"
     autocomplete="off"
   />
+  {#if url}
+    <button
+      type="button"
+      class="star"
+      class:on={shell.activeBookmarked}
+      aria-pressed={shell.activeBookmarked}
+      aria-label={shell.activeBookmarked ? "Usuń z zakładek (Ctrl+D)" : "Dodaj do zakładek (Ctrl+D)"}
+      title={shell.activeBookmarked ? "Usuń z zakładek (Ctrl+D)" : "Dodaj do zakładek (Ctrl+D)"}
+      onclick={() => shell.toggleBookmark()}
+    >
+      <Icon name={shell.activeBookmarked ? "starFill" : "star"} />
+    </button>
+  {/if}
 </form>
 
 <style>
   .address {
-    display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; min-width: 0;
+    display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 4px 0 10px; min-width: 0;
     background: var(--field); border: 1px solid var(--line); border-radius: var(--radius-field);
   }
   .address.compact { height: 30px; }
@@ -58,4 +126,7 @@
   .lead { color: var(--muted); display: grid; }
   input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text); }
   input::placeholder { color: var(--muted); }
+  .star { width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); flex: none; }
+  .star:hover { background: var(--hover); color: var(--text); }
+  .star.on { color: var(--accent); }
 </style>

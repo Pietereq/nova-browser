@@ -5,6 +5,7 @@ const BLOCK: Record<string, string> = {
   "dangerous-protocol": "Zablokowano niebezpieczny protokół systemowy.",
   "external-protocol": "Strona chciała otworzyć zewnętrzną aplikację. Zablokowano (pytanie o zgodę pojawi się później).",
   malformed: "Nieprawidłowy adres.",
+  "new-window": "Strona chciała otworzyć nową kartę z zablokowanym adresem.",
 };
 
 export function blockMessage(code: string): string {
@@ -26,4 +27,13 @@ export function displayUrl(url: string): string {
 
 export function isSecure(url: string): boolean {
   return url.startsWith("https://");
+}
+
+/** Host for display ("" when the URL has none). */
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "";
+  }
 }

@@ -24,7 +24,7 @@
 </script>
 
 <div class="slot" bind:this={slot}>
-  {#if !shell.page}
+  {#if !shell.page?.url}
     <div class="empty">
       <p class="big">Dokąd dziś?</p>
       <p>Wpisz adres albo frazę do wyszukania w pasku adresu.</p>

@@ -55,6 +55,8 @@
   }
 </script>
 
+<svelte:window onkeydown={(e) => shell.onKeydown(e)} />
+
 {#if shell.settings}
   <div class="app {shell.layout}" style:--sidebar-w={width}>
     {#if shell.layout === "topBar"}<header class="top"><TopBar /></header>{/if}

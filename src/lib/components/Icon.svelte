@@ -1,6 +1,8 @@
 <script lang="ts">
   // Small stroke icon set used by the browser chrome.
-  type Name = "back" | "forward" | "reload" | "stop" | "lock" | "globe" | "settings" | "sidebar" | "plus" | "close" | "warning";
+  type Name =
+    | "back" | "forward" | "reload" | "stop" | "lock" | "globe" | "settings" | "sidebar" | "plus" | "close" | "warning" | "info"
+    | "star" | "starFill" | "clock" | "pin" | "reopen";
   let { name }: { name: Name } = $props();
 </script>
 
@@ -15,5 +17,15 @@
   {:else if name === "sidebar"}<rect x="2" y="2.5" width="12" height="11" rx="2" /><path d="M6 2.5v11" />
   {:else if name === "plus"}<path d="M8 3v10M3 8h10" />
   {:else if name === "close"}<path d="m4 4 8 8M12 4l-8 8" />
-  {:else if name === "warning"}<path d="M8 2.5 14 13H2zM8 6.5v3M8 11.2v.1" />{/if}
+  {:else if name === "warning"}<path d="M8 2.5 14 13H2zM8 6.5v3M8 11.2v.1" />
+  {:else if name === "info"}<circle cx="8" cy="8" r="5.5" /><path d="M8 7.2v3.6M8 5.2v.1" />
+  {:else if name === "star"}<path d="m8 2 1.8 3.8 4.2.5-3.1 2.9.8 4.1L8 11.3l-3.7 2 .8-4.1L2 6.3l4.2-.5z" />
+  {:else if name === "starFill"}<path class="fill" d="m8 2 1.8 3.8 4.2.5-3.1 2.9.8 4.1L8 11.3l-3.7 2 .8-4.1L2 6.3l4.2-.5z" />
+  {:else if name === "clock"}<circle cx="8" cy="8" r="5.5" /><path d="M8 5v3.2l2.2 1.4" />
+  {:else if name === "pin"}<path d="M6 2.5h4M7 2.5v4L4.5 9h7L9 6.5v-4M8 9v4.5" />
+  {:else if name === "reopen"}<path d="M3 8a5 5 0 1 0 1.5-3.6M3 2.5V5h2.5" />{/if}
 </svg>
+
+<style>
+  .fill { fill: currentColor; }
+</style>

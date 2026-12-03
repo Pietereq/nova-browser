@@ -5,7 +5,7 @@
 </script>
 
 <div class="strip">
-  <span class="title" data-tauri-drag-region>{shell.page?.title || shell.page?.url || "NOVA"}</span>
+  <span class="title" data-tauri-drag-region>{shell.page?.title || shell.page?.url || "Nowa karta"}</span>
   <CaptionButtons />
 </div>
 

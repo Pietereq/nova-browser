@@ -57,12 +57,12 @@
 
     <section>
       <h3>Profile</h3>
-      <p class="hint">{shell.page ? "Zamknij stronę, aby otworzyć ją w innym profilu." : "Profil, w którym otworzy się następna strona:"}</p>
+      <p class="hint">Profil nowych kart. Pusta karta zmienia profil od razu; otwarte strony zostają w swoim profilu.</p>
       <ul class="profiles">
         {#each shell.profiles as p (p.id)}
           <li>
             <label>
-              <input type="radio" name="profile" value={p.id} disabled={!!shell.page} checked={(shell.page?.profileId ?? shell.profileId) === p.id} onchange={() => (shell.profileId = p.id)} />
+              <input type="radio" name="profile" value={p.id} checked={shell.profileId === p.id} onchange={() => shell.chooseProfile(p.id)} />
               <span class="dot" style:background={p.color}></span>{p.name}{#if p.isDefault}<small>domyślny</small>{/if}
             </label>
             {#if !p.isDefault}<button class="icon-btn" aria-label={`Usuń profil ${p.name}`} onclick={() => shell.deleteProfile(p.id)}><Icon name="close" /></button>{/if}
@@ -73,7 +73,7 @@
         <input bind:value={newName} placeholder="Nazwa nowego profilu" maxlength="40" aria-label="Nazwa nowego profilu" />
         <button type="submit" disabled={!newName.trim()}>Dodaj profil</button>
       </form>
-      <p class="hint">Usunięcie profilu nie usuwa jeszcze jego danych przeglądania z dysku (pojawi się w kolejnych etapach).</p>
+      <p class="hint">Profil z otwartymi kartami nie może zostać usunięty. Usunięcie profilu nie usuwa jeszcze jego danych z dysku (historia, ciasteczka); to pojawi się w kolejnym etapie.</p>
     </section>
 
     <section>

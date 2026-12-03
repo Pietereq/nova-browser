@@ -3,13 +3,18 @@
   // snapshot is painted in its place, so HTML can cover it.
   import { shell } from "../shell.svelte";
   import AddressBar from "./AddressBar.svelte";
-  import PageRow from "./PageRow.svelte";
+  import BookmarksPanel from "./BookmarksPanel.svelte";
+  import HistoryPanel from "./HistoryPanel.svelte";
   import SettingsPanel from "./SettingsPanel.svelte";
+  import Suggestions from "./Suggestions.svelte";
+  import TabList from "./TabList.svelte";
+  import TabMenu from "./TabMenu.svelte";
 
   let leaveTimer = 0;
   function keydown(e: KeyboardEvent) {
     if (e.key === "Escape" && shell.overlay) void shell.closeOverlay();
   }
+  const modal = $derived(shell.overlay === "settings" || shell.overlay === "history" || shell.overlay === "bookmarks");
 </script>
 
 <svelte:window onkeydown={keydown} />
@@ -26,10 +31,15 @@
   />
 {/if}
 
-{#if shell.overlay === "settings"}
+{#if modal}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="scrim" onclick={() => shell.closeOverlay()}></div>
-  <SettingsPanel />
+{/if}
+{#if shell.overlay === "settings"}<SettingsPanel />
+{:else if shell.overlay === "history"}<HistoryPanel />
+{:else if shell.overlay === "bookmarks"}<BookmarksPanel />
+{:else if shell.overlay === "menu"}<TabMenu />
+{:else if shell.overlay === "suggest"}<Suggestions />
 {:else if shell.overlay === "flyout"}
   <div
     class="flyout"
@@ -41,7 +51,7 @@
   >
     <AddressBar />
     <div class="label">Karty</div>
-    <PageRow />
+    <TabList />
   </div>
 {/if}
 

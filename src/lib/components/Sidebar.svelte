@@ -4,7 +4,7 @@
   import CaptionButtons from "./CaptionButtons.svelte";
   import Icon from "./Icon.svelte";
   import NavButtons from "./NavButtons.svelte";
-  import PageRow from "./PageRow.svelte";
+  import TabList from "./TabList.svelte";
 
   const vertical = $derived(shell.layout === "vertical");
   const capsHere = $derived(vertical && shell.captionPlacement === "sidebar");
@@ -32,14 +32,16 @@
   </div>
   {#if vertical && !shell.collapsed}<AddressBar />{/if}
   {#if !shell.collapsed}<div class="label">Karty</div>{/if}
-  <div class="tabs" role="tablist" aria-label="Karty"><PageRow compact={shell.collapsed} /></div>
+  <TabList compact={shell.collapsed} />
   <div class="spacer" data-tauri-drag-region></div>
   <div class="foot" class:stack={shell.collapsed}>
     <button class="profile" onclick={() => shell.openOverlay("settings")} aria-label="Profil i ustawienia">
       <span class="dot" style:background={shell.activeProfile?.color ?? "var(--accent)"}>{(shell.activeProfile?.name ?? "?")[0]}</span>
       {#if !shell.collapsed}<span class="pname">{shell.activeProfile?.name ?? "Profil"}</span>{/if}
     </button>
-    <button class="icon-btn" aria-label="Ustawienia" onclick={() => shell.openOverlay("settings")}><Icon name="settings" /></button>
+    <button class="icon-btn" aria-label="Historia (Ctrl+H)" title="Historia (Ctrl+H)" onclick={() => shell.openOverlay("history")}><Icon name="clock" /></button>
+    <button class="icon-btn" aria-label="Zakładki" title="Zakładki" onclick={() => shell.openOverlay("bookmarks")}><Icon name="star" /></button>
+    <button class="icon-btn" aria-label="Ustawienia" title="Ustawienia" onclick={() => shell.openOverlay("settings")}><Icon name="settings" /></button>
     <button class="icon-btn" aria-label={shell.collapsed ? "Rozwiń pasek boczny" : "Zwiń pasek boczny"} onclick={toggle}>
       <Icon name="sidebar" />
     </button>
@@ -52,7 +54,6 @@
   .head.stack, .foot.stack { flex-direction: column; }
   .drag { flex: 1; align-self: stretch; }
   .label { color: var(--muted); font-size: 12px; padding: 6px 8px 0; }
-  .tabs { display: flex; flex-direction: column; gap: 2px; overflow: auto; min-height: 0; }
   .spacer { flex: 1; }
   .foot { display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--line); padding-top: 6px; }
   .profile { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 6px; flex: 1; min-width: 0; text-align: left; }

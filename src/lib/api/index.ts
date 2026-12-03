@@ -9,7 +9,12 @@ import type { HistoryCommand } from "../bindings/HistoryCommand";
 import type { Profile } from "../bindings/Profile";
 import type { Settings } from "../bindings/Settings";
 import type { UiLogLevel } from "../bindings/UiLogLevel";
-import type { ViewEvent } from "../bindings/ViewEvent";
+import type { Bookmark } from "../bindings/Bookmark";
+import type { BrowserEvent } from "../bindings/BrowserEvent";
+import type { BrowserSnapshot } from "../bindings/BrowserSnapshot";
+import type { HistoryEntry } from "../bindings/HistoryEntry";
+import type { Suggestion } from "../bindings/Suggestion";
+import type { TabShortcut } from "../bindings/TabShortcut";
 import { toApiError } from "./errors";
 
 export { ApiError, toApiError } from "./errors";
@@ -33,12 +38,36 @@ export const profilesList = () => call<Profile[]>("profiles_list");
 export const profileCreate = (name: string, color?: string) => call<Profile>("profile_create", { name, color: color ?? null });
 export const profileRename = (id: string, name: string) => call<Profile>("profile_rename", { id, name });
 export const profileDelete = (id: string) => call<Profile>("profile_delete", { id });
-export const viewCreate = (input: string, profileId: string | null, rect: CssRect) =>
-  call<number>("view_create", { input, profileId, rect });
-export const viewNavigate = (view: number, input: string) => call<void>("view_navigate", { view, input });
-export const viewClose = (view: number) => call<void>("view_close", { view });
-export const viewSetBounds = (view: number, rect: CssRect) => call<void>("view_set_bounds", { view, rect });
-export const viewSetVisible = (view: number, visible: boolean) => call<void>("view_set_visible", { view, visible });
+
+// Tabs (state lives in Rust; the UI renders `browser://tabs` snapshots).
+export const browserState = () => call<BrowserSnapshot>("browser_state");
+export const contentSetRect = (rect: CssRect) => call<void>("content_set_rect", { rect });
+/** Hides the page while UI is drawn over it (D-014). */
+export const contentSetOverlay = (open: boolean) => call<void>("content_set_overlay", { open });
+/** JPEG snapshot of the active page as a data URL, or null when no page is shown. */
+export const contentCapture = () => call<string | null>("content_capture");
+export const tabNew = (input: string | null, profileId: string | null, background = false) =>
+  call<number>("tab_new", { input, profileId, background });
+export const tabNavigate = (tab: number, input: string) => call<void>("tab_navigate", { tab, input });
+export const tabActivate = (tab: number) => call<void>("tab_activate", { tab });
+export const tabClose = (tab: number) => call<void>("tab_close", { tab });
+export const tabMove = (tab: number, index: number) => call<void>("tab_move", { tab, index });
+export const tabSetPinned = (tab: number, pinned: boolean) => call<void>("tab_set_pinned", { tab, pinned });
+export const tabSetProfile = (tab: number, profileId: string) => call<void>("tab_set_profile", { tab, profileId });
+export const tabHistory = (tab: number, action: HistoryCommand) => call<void>("tab_history", { tab, action });
+export const tabShortcut = (shortcut: TabShortcut) => call<void>("tab_shortcut", { shortcut });
+
+// History and bookmarks (per profile).
+export const historySearch = (profileId: string, query: string) => call<HistoryEntry[]>("history_search", { profileId, query });
+export const historyList = (profileId: string, before: number | null) => call<HistoryEntry[]>("history_list", { profileId, before });
+export const historyDelete = (profileId: string, id: number) => call<void>("history_delete", { profileId, id });
+export const historyClear = (profileId: string) => call<void>("history_clear", { profileId });
+export const bookmarksList = (profileId: string) => call<Bookmark[]>("bookmarks_list", { profileId });
+export const bookmarkToggleActive = () => call<boolean>("bookmark_toggle_active");
+export const bookmarkRemove = (profileId: string, id: string) => call<void>("bookmark_remove", { profileId, id });
+export const bookmarkRename = (profileId: string, id: string, title: string) =>
+  call<Bookmark>("bookmark_rename", { profileId, id, title });
+export const suggest = (profileId: string, input: string) => call<Suggestion[]>("suggest", { profileId, input });
 
 /** Sends a UI-side message to the app log. Never throws. */
 export async function logToApp(level: UiLogLevel, message: string): Promise<void> {
@@ -49,15 +78,14 @@ export async function logToApp(level: UiLogLevel, message: string): Promise<void
   }
 }
 
-export const onViewEvent = (handler: (e: ViewEvent) => void): Promise<UnlistenFn> =>
-  listen<ViewEvent>("view://event", (e) => handler(e.payload));
+export const onTabs = (handler: (s: BrowserSnapshot) => void): Promise<UnlistenFn> =>
+  listen<BrowserSnapshot>("browser://tabs", (e) => handler(e.payload));
+
+export const onBrowserEvent = (handler: (e: BrowserEvent) => void): Promise<UnlistenFn> =>
+  listen<BrowserEvent>("browser://event", (e) => handler(e.payload));
 
 /** Where the caption buttons are drawn, so Windows can treat them as real ones (Snap Layouts). */
 export const windowSetCaptionButtons = (rects: CaptionRects | null) => call<void>("window_set_caption_buttons", { rects });
 
 export const onCaption = (handler: (s: CaptionState) => void): Promise<UnlistenFn> =>
   listen<CaptionState>("window://caption", (e) => handler(e.payload));
-
-export const viewHistory = (view: number, action: HistoryCommand) => call<void>("view_history", { view, action });
-/** JPEG snapshot of the page as a data URL, drawn under overlays while the native view is hidden (D-014). */
-export const viewCapture = (view: number) => call<string>("view_capture", { view });
