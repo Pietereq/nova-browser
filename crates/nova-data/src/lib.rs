@@ -1,6 +1,10 @@
-//! Settings and profile registry, persisted in the global `app.db`.
+//! Persisted browser data: settings, profile registry and session (global `app.db`); history and bookmarks
+//! (per-profile `nova.db`).
 
+pub mod bookmarks;
+pub mod history;
 pub mod profiles;
+pub mod session;
 pub mod settings;
 
 #[derive(Debug, thiserror::Error)]
@@ -35,4 +39,13 @@ pub(crate) fn now_unix() -> i64 {
 
 pub(crate) fn is_hex_color(s: &str) -> bool {
     s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
+}
+
+pub(crate) fn now_millis() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+/// Only web pages are remembered in history and offered as bookmarks.
+pub(crate) fn is_web_url(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
 }

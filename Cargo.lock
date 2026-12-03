@@ -1968,6 +1968,7 @@ name = "nova-data"
 version = "0.1.0"
 dependencies = [
  "nova-storage",
+ "nova-tabs",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
