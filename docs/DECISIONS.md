@@ -155,3 +155,5 @@ channel). Hiding it would need a document-created script; deferred to a later pr
 - **Overlays above web content:** spike B (transparent top-level UI webview) vs C (CapturePreview snapshot + hide the
   native view); owner chooses after measurements.
 - **Process:** static HTML mockup with 2–3 visual directions first (`design/stage3-mockup/`), owner picks, then build.
+- **Visual direction: 1. Hα** (night-sky slate, hydrogen-alpha accent `#ff6b81` dark / `#cf3550` light, Segoe UI Variable
+  Display, glowing active-tab marker). Caption-button placement in the vertical layout still open.
