@@ -20,3 +20,6 @@ Thumbs.db
 .DS_Store
 .vscode/
 .idea/
+
+# Test output
+test-results/
