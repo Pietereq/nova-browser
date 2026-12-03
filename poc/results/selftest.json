@@ -1,5 +1,5 @@
 {
-  "duration_s": 114.4,
+  "duration_s": 112.5,
   "fail": 0,
   "generated_by": "nova-poc --selftest",
   "logical_cores": 16,
@@ -7,27 +7,27 @@
   "steps": [
     {
       "detail": {
-        "ms": 414.0
+        "ms": 570.6
       },
       "name": "startup: process start → UI webview loaded (cold profile)",
       "result": "PASS"
     },
     {
       "detail": {
-        "app_private_mb": 6.1,
-        "app_working_set_mb": 34.2,
-        "engine_private_mb": 154.6,
+        "app_private_mb": 5.5,
+        "app_working_set_mb": 31.3,
+        "engine_private_mb": 154.5,
         "engine_processes": 6,
-        "engine_working_set_mb": 296.2,
-        "total_private_mb": 160.7
+        "engine_working_set_mb": 292.6,
+        "total_private_mb": 160.1
       },
       "name": "memory: UI only, 0 tabs",
       "result": "INFO"
     },
     {
       "detail": {
-        "nav_ms": 80.8,
-        "wall_ms": 732.2
+        "nav_ms": 59.8,
+        "wall_ms": 465.1
       },
       "name": "tab: create + first load example.com (new environment, cold)",
       "result": "PASS"
@@ -83,12 +83,12 @@
     },
     {
       "detail": {
-        "app_private_mb": 7.0,
-        "app_working_set_mb": 35.8,
-        "engine_private_mb": 375.0,
+        "app_private_mb": 6.5,
+        "app_working_set_mb": 32.8,
+        "engine_private_mb": 364.9,
         "engine_processes": 12,
-        "engine_working_set_mb": 656.2,
-        "total_private_mb": 382.0
+        "engine_working_set_mb": 653.2,
+        "total_private_mb": 371.4
       },
       "name": "memory: 1 tab (wikipedia/example), profile alpha",
       "result": "INFO"
@@ -98,22 +98,22 @@
         {
           "loaded": true,
           "url": "https://en.wikipedia.org/wiki/Web_browser",
-          "wall_ms": 579.3
+          "wall_ms": 485.8
         },
         {
           "loaded": true,
           "url": "https://github.com/tauri-apps/tauri",
-          "wall_ms": 1789.1
+          "wall_ms": 1766.1
         },
         {
           "loaded": true,
           "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript",
-          "wall_ms": 881.1
+          "wall_ms": 446.3
         },
         {
           "loaded": true,
           "url": "https://news.ycombinator.com/",
-          "wall_ms": 1444.2
+          "wall_ms": 1202.1
         }
       ],
       "name": "tab: open 4 more tabs (same profile, warm environment)",
@@ -121,29 +121,29 @@
     },
     {
       "detail": {
-        "app_private_mb": 7.6,
-        "app_working_set_mb": 36.4,
-        "engine_private_mb": 758.4,
+        "app_private_mb": 6.9,
+        "app_working_set_mb": 33.2,
+        "engine_private_mb": 792.9,
         "engine_processes": 16,
-        "engine_working_set_mb": 1150.0,
-        "total_private_mb": 766.0
+        "engine_working_set_mb": 1131.9,
+        "total_private_mb": 799.9
       },
       "name": "memory: 5 tabs, all loaded, 1 visible",
       "result": "INFO"
     },
     {
       "detail": {
-        "max_ms": 26.9,
-        "median_ms": 15.6
+        "max_ms": 24.8,
+        "median_ms": 18.1
       },
       "name": "tab: switch (hide+bounds+show) API time, 15 switches",
       "result": "PASS"
     },
     {
       "detail": {
-        "app_pct_one_core": 0.6,
-        "engine_pct_all_cores": 0.1,
-        "engine_pct_one_core": 2.3,
+        "app_pct_one_core": 0.8,
+        "engine_pct_all_cores": 0.2,
+        "engine_pct_one_core": 2.5,
         "logical_cores": 16.0
       },
       "name": "cpu: 10 s idle with 5 tabs (percent of one core / of all cores)",
@@ -152,22 +152,22 @@
     {
       "detail": [
         {
-          "ms": 11.1,
+          "ms": 18.4,
           "result": "Ok(true)",
           "tab": "tab-5"
         },
         {
-          "ms": 1.4,
+          "ms": 2.9,
           "result": "Ok(true)",
           "tab": "tab-6"
         },
         {
-          "ms": 1.6,
+          "ms": 1.1,
           "result": "Ok(true)",
           "tab": "tab-7"
         },
         {
-          "ms": 1.0,
+          "ms": 0.6,
           "result": "Ok(true)",
           "tab": "tab-8"
         }
@@ -177,19 +177,19 @@
     },
     {
       "detail": {
-        "app_private_mb": 7.5,
-        "app_working_set_mb": 36.5,
-        "engine_private_mb": 688.8,
+        "app_private_mb": 6.7,
+        "app_working_set_mb": 33.1,
+        "engine_private_mb": 698.1,
         "engine_processes": 16,
-        "engine_working_set_mb": 887.3,
-        "total_private_mb": 696.2
+        "engine_working_set_mb": 885.9,
+        "total_private_mb": 704.8
       },
       "name": "memory: 5 tabs, 4 suspended",
       "result": "INFO"
     },
     {
       "detail": {
-        "eval_roundtrip_ms": 25.9,
+        "eval_roundtrip_ms": 20.8,
         "reloaded": false,
         "state": "\"complete|https://en.wikipedia.org/wiki/Web_browser\""
       },
@@ -198,12 +198,12 @@
     },
     {
       "detail": {
-        "app_private_mb": 7.4,
-        "app_working_set_mb": 36.5,
-        "engine_private_mb": 447.5,
+        "app_private_mb": 6.8,
+        "app_working_set_mb": 33.3,
+        "engine_private_mb": 496.7,
         "engine_processes": 12,
-        "engine_working_set_mb": 725.0,
-        "total_private_mb": 454.9
+        "engine_working_set_mb": 723.6,
+        "total_private_mb": 503.6
       },
       "name": "memory: 1 tab live, 4 discarded (webviews destroyed)",
       "result": "INFO"
@@ -217,29 +217,29 @@
     },
     {
       "detail": {
-        "handler_avg_us": 31.8,
-        "handler_calls": 601,
-        "handler_max_us": 1981.5,
+        "handler_avg_us": 55.5,
+        "handler_calls": 644,
+        "handler_max_us": 17711.8,
         "load_ms_with_blocker": [
-          1023.7045,
-          1403.2735,
-          1332.91
+          1630.9118,
+          1240.8437999999999,
+          1816.5133
         ],
         "load_ms_without": [
-          1400.8639999999998,
-          1760.2389999999998,
-          1278.4886
+          1813.3574,
+          1300.0400000000002,
+          1261.3027
         ],
-        "median_with": 1332.9,
-        "median_without": 1400.9,
-        "requests_blocked": 22
+        "median_with": 1630.9,
+        "median_without": 1300.0,
+        "requests_blocked": 26
       },
       "name": "adblock: interception cost on theverge.com (3 runs each, warm cache)",
       "result": "PASS"
     },
     {
       "detail": {
-        "ms": 535.3,
+        "ms": 675.3,
         "result": "Ok(ExtInfo { id: \"ddkjiahejlhfcafbddmgiahcphecmpfh\", name: \"uBlock Origin Lite\", enabled: true })"
       },
       "name": "extensions: AddBrowserExtension uBlock Origin Lite",
@@ -247,7 +247,7 @@
     },
     {
       "detail": {
-        "ms": 55.7,
+        "ms": 83.1,
         "result": "Ok(ExtInfo { id: \"eimadpbcbfnmbkopoojfekhnkhdbieeh\", name: \"Dark Reader\", enabled: true })"
       },
       "name": "extensions: AddBrowserExtension Dark Reader",
@@ -255,7 +255,7 @@
     },
     {
       "detail": {
-        "ms": 750.7,
+        "ms": 990.0,
         "result": "Ok(ExtInfo { id: \"nngceckbapebfimnlniiiahkandclblb\", name: \"Menedżer haseł Bitwarden\", enabled: true })"
       },
       "name": "extensions: AddBrowserExtension Bitwarden",
@@ -263,7 +263,7 @@
     },
     {
       "detail": {
-        "ms": 38.0,
+        "ms": 51.7,
         "result": "Ok(ExtInfo { id: \"fmkadmapgofadopljbjfkapdkoienihi\", name: \"React Developer Tools\", enabled: true })"
       },
       "name": "extensions: AddBrowserExtension React Developer Tools",
@@ -311,7 +311,7 @@
     },
     {
       "detail": {
-        "probe": "\"{\\\"title\\\":\\\"Dark Reader settings\\\",\\\"textLen\\\":1453,\\\"elements\\\":362,\\\"runtimeId\\\":\\\"eimadpbcbfnmbkopoojfekhnkhdbieeh\\\",\\\"tabs\\\":\\\"tabs.query → 5 tab(s): https://example.com/, https://darkreader.org/help/en/, https://bitwarden.com/browser-start/, https://example.com/, chrome-extension://eimadpbcbfnmbkopoojfekhnkhdbieeh/ui/popup/index.html\\\",\\\"diag\\\":\\\"{\\\\\\\"origins\\\\\\\":[\\\\\\\"*://*/*\\\\\\\",\\\\\\\"\\u003Call_urls>\\\\\\\"],\\\\\\\"perms\\\\\\\":[\\\\\\\"alarms\\\\\\\",\\\\\\\"fontSettings\\\\\\\",\\\\\\\"storage\\\\\\\",\\\\\\\"scripting\\\\\\\"],\\\\\\\"enabledRulesets\\\\\\\":null,\\\\\\\"dynamicRules\\\\\\\":null,\\\\\\\"registeredScripts\\\\\\\":[],\\\\\\\"hasExampleCom\\\\\\\":true}\\\"}\"",
+        "probe": "\"{\\\"title\\\":\\\"Dark Reader settings\\\",\\\"textLen\\\":1538,\\\"elements\\\":386,\\\"runtimeId\\\":\\\"eimadpbcbfnmbkopoojfekhnkhdbieeh\\\",\\\"tabs\\\":\\\"tabs.query → 5 tab(s): https://example.com/, https://darkreader.org/help/en/, https://bitwarden.com/browser-start/, https://example.com/, chrome-extension://eimadpbcbfnmbkopoojfekhnkhdbieeh/ui/popup/index.html\\\",\\\"diag\\\":\\\"{\\\\\\\"origins\\\\\\\":[\\\\\\\"*://*/*\\\\\\\",\\\\\\\"\\u003Call_urls>\\\\\\\"],\\\\\\\"perms\\\\\\\":[\\\\\\\"alarms\\\\\\\",\\\\\\\"fontSettings\\\\\\\",\\\\\\\"storage\\\\\\\",\\\\\\\"scripting\\\\\\\"],\\\\\\\"enabledRulesets\\\\\\\":null,\\\\\\\"dynamicRules\\\\\\\":null,\\\\\\\"registeredScripts\\\\\\\":[],\\\\\\\"hasExampleCom\\\\\\\":true}\\\"}\"",
         "url": "chrome-extension://eimadpbcbfnmbkopoojfekhnkhdbieeh/ui/popup/index.html"
       },
       "name": "extensions: popup page renders — Dark Reader",
