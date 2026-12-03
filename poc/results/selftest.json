@@ -1,0 +1,352 @@
+{
+  "duration_s": 114.4,
+  "fail": 0,
+  "generated_by": "nova-poc --selftest",
+  "logical_cores": 16,
+  "pass": 27,
+  "steps": [
+    {
+      "detail": {
+        "ms": 414.0
+      },
+      "name": "startup: process start → UI webview loaded (cold profile)",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "app_private_mb": 6.1,
+        "app_working_set_mb": 34.2,
+        "engine_private_mb": 154.6,
+        "engine_processes": 6,
+        "engine_working_set_mb": 296.2,
+        "total_private_mb": 160.7
+      },
+      "name": "memory: UI only, 0 tabs",
+      "result": "INFO"
+    },
+    {
+      "detail": {
+        "nav_ms": 80.8,
+        "wall_ms": 732.2
+      },
+      "name": "tab: create + first load example.com (new environment, cold)",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "href": "\"https://www.wikipedia.org/\""
+      },
+      "name": "nav: navigate to wikipedia.org",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "href": "\"https://example.com/\""
+      },
+      "name": "nav: history.back()",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "href": "\"https://www.wikipedia.org/\""
+      },
+      "name": "nav: history.forward()",
+      "result": "PASS"
+    },
+    {
+      "detail": {},
+      "name": "nav: reload",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "tabs_after": 2,
+        "tabs_before": 1
+      },
+      "name": "nav: window.open intercepted → new tab",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "observed": "\"rejected: list_tabs not allowed on window \\\"main\\\", webview \\\"tab-1\\\", URL: https://www.wikipedia.org/\\n\\nallowed on: [webviews: \\\"ui\\\", URL: local]\\n\\nreferenced by: capability: ui-only, permission: allow-list-tabs | __TAURI__ global: object\""
+      },
+      "name": "security: content webview cannot call Rust commands",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "beta_sees": "\"|null\"",
+        "second_alpha_tab_sees": "\"nova_profile=alpha|alpha\""
+      },
+      "name": "profiles: cookie+localStorage isolated between profiles, shared within a profile",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "app_private_mb": 7.0,
+        "app_working_set_mb": 35.8,
+        "engine_private_mb": 375.0,
+        "engine_processes": 12,
+        "engine_working_set_mb": 656.2,
+        "total_private_mb": 382.0
+      },
+      "name": "memory: 1 tab (wikipedia/example), profile alpha",
+      "result": "INFO"
+    },
+    {
+      "detail": [
+        {
+          "loaded": true,
+          "url": "https://en.wikipedia.org/wiki/Web_browser",
+          "wall_ms": 579.3
+        },
+        {
+          "loaded": true,
+          "url": "https://github.com/tauri-apps/tauri",
+          "wall_ms": 1789.1
+        },
+        {
+          "loaded": true,
+          "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript",
+          "wall_ms": 881.1
+        },
+        {
+          "loaded": true,
+          "url": "https://news.ycombinator.com/",
+          "wall_ms": 1444.2
+        }
+      ],
+      "name": "tab: open 4 more tabs (same profile, warm environment)",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "app_private_mb": 7.6,
+        "app_working_set_mb": 36.4,
+        "engine_private_mb": 758.4,
+        "engine_processes": 16,
+        "engine_working_set_mb": 1150.0,
+        "total_private_mb": 766.0
+      },
+      "name": "memory: 5 tabs, all loaded, 1 visible",
+      "result": "INFO"
+    },
+    {
+      "detail": {
+        "max_ms": 26.9,
+        "median_ms": 15.6
+      },
+      "name": "tab: switch (hide+bounds+show) API time, 15 switches",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "app_pct_one_core": 0.6,
+        "engine_pct_all_cores": 0.1,
+        "engine_pct_one_core": 2.3,
+        "logical_cores": 16.0
+      },
+      "name": "cpu: 10 s idle with 5 tabs (percent of one core / of all cores)",
+      "result": "INFO"
+    },
+    {
+      "detail": [
+        {
+          "ms": 11.1,
+          "result": "Ok(true)",
+          "tab": "tab-5"
+        },
+        {
+          "ms": 1.4,
+          "result": "Ok(true)",
+          "tab": "tab-6"
+        },
+        {
+          "ms": 1.6,
+          "result": "Ok(true)",
+          "tab": "tab-7"
+        },
+        {
+          "ms": 1.0,
+          "result": "Ok(true)",
+          "tab": "tab-8"
+        }
+      ],
+      "name": "suspend: TrySuspend on 4 hidden tabs (+ MemoryUsageTargetLevel=Low)",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "app_private_mb": 7.5,
+        "app_working_set_mb": 36.5,
+        "engine_private_mb": 688.8,
+        "engine_processes": 16,
+        "engine_working_set_mb": 887.3,
+        "total_private_mb": 696.2
+      },
+      "name": "memory: 5 tabs, 4 suspended",
+      "result": "INFO"
+    },
+    {
+      "detail": {
+        "eval_roundtrip_ms": 25.9,
+        "reloaded": false,
+        "state": "\"complete|https://en.wikipedia.org/wiki/Web_browser\""
+      },
+      "name": "suspend: resume by activating (no reload expected)",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "app_private_mb": 7.4,
+        "app_working_set_mb": 36.5,
+        "engine_private_mb": 447.5,
+        "engine_processes": 12,
+        "engine_working_set_mb": 725.0,
+        "total_private_mb": 454.9
+      },
+      "name": "memory: 1 tab live, 4 discarded (webviews destroyed)",
+      "result": "INFO"
+    },
+    {
+      "detail": {
+        "res": "Ok(Ok(()))"
+      },
+      "name": "adblock: WebResourceRequested filter (all contexts, all source kinds) installed",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "handler_avg_us": 31.8,
+        "handler_calls": 601,
+        "handler_max_us": 1981.5,
+        "load_ms_with_blocker": [
+          1023.7045,
+          1403.2735,
+          1332.91
+        ],
+        "load_ms_without": [
+          1400.8639999999998,
+          1760.2389999999998,
+          1278.4886
+        ],
+        "median_with": 1332.9,
+        "median_without": 1400.9,
+        "requests_blocked": 22
+      },
+      "name": "adblock: interception cost on theverge.com (3 runs each, warm cache)",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "ms": 535.3,
+        "result": "Ok(ExtInfo { id: \"ddkjiahejlhfcafbddmgiahcphecmpfh\", name: \"uBlock Origin Lite\", enabled: true })"
+      },
+      "name": "extensions: AddBrowserExtension uBlock Origin Lite",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "ms": 55.7,
+        "result": "Ok(ExtInfo { id: \"eimadpbcbfnmbkopoojfekhnkhdbieeh\", name: \"Dark Reader\", enabled: true })"
+      },
+      "name": "extensions: AddBrowserExtension Dark Reader",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "ms": 750.7,
+        "result": "Ok(ExtInfo { id: \"nngceckbapebfimnlniiiahkandclblb\", name: \"Menedżer haseł Bitwarden\", enabled: true })"
+      },
+      "name": "extensions: AddBrowserExtension Bitwarden",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "ms": 38.0,
+        "result": "Ok(ExtInfo { id: \"fmkadmapgofadopljbjfkapdkoienihi\", name: \"React Developer Tools\", enabled: true })"
+      },
+      "name": "extensions: AddBrowserExtension React Developer Tools",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "list": "Ok(Ok([ExtInfo { id: \"ddkjiahejlhfcafbddmgiahcphecmpfh\", name: \"uBlock Origin Lite\", enabled: true }, ExtInfo { id: \"dgiklkfkllikcanfonkcabmbdfmgleag\", name: \"Microsoft Clipboard Extension\", enabled: true }, ExtInfo { id: \"eimadpbcbfnmbkopoojfekhnkhdbieeh\", name: \"Dark Reader\", enabled: true }, ExtInfo { id: \"fmkadmapgofadopljbjfkapdkoienihi\", name: \"React Developer Tools\", enabled: true }, ExtInfo { id: \"mhjfbmdgcfjbbpaeojofohoefgiehjai\", name: \"Microsoft Edge PDF Viewer\", enabled: true }, ExtInfo { id: \"nngceckbapebfimnlniiiahkandclblb\", name: \"Menedżer haseł Bitwarden\", enabled: true }]))"
+      },
+      "name": "extensions: GetBrowserExtensions",
+      "result": "INFO"
+    },
+    {
+      "detail": {
+        "example_com_flag (already dark → skipped)": "\"false\"",
+        "light_page": "\"{\\\"darkreaderNodes\\\":9,\\\"bg\\\":\\\"rgb(24, 26, 27)\\\",\\\"drSessionFlag\\\":\\\"true\\\"}\""
+      },
+      "name": "extensions: Dark Reader darkens a light page (manifest content scripts, ISOLATED+MAIN world)",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "hook": "\"object\""
+      },
+      "name": "extensions: React DevTools injects its hook (chrome.scripting.registerContentScripts)",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "blocked_control": 0,
+        "blocked_with_extension": 3,
+        "control_profile": "\"{\\\"https://ad.doubleclick.net/ddm/ad/\\\":\\\"loaded\\\",\\\"https://static.ads-twitter.com/uwt.js\\\":\\\"loaded\\\",\\\"https://connect.facebook.net/en_US/fbevents.js\\\":\\\"loaded\\\",\\\"https://www.googletagmanager.com/gtm.js?id=GTM-XXXX\\\":\\\"loaded\\\",\\\"https://bat.bing.com/bat.js\\\":\\\"loaded\\\",\\\"https://securepubads.g.doubleclick.net/tag/js/gpt.js\\\":\\\"loaded\\\"}\"",
+        "ext_profile": "\"{\\\"https://ad.doubleclick.net/ddm/ad/\\\":\\\"loaded\\\",\\\"https://static.ads-twitter.com/uwt.js\\\":\\\"loaded\\\",\\\"https://connect.facebook.net/en_US/fbevents.js\\\":\\\"blocked\\\",\\\"https://www.googletagmanager.com/gtm.js?id=GTM-XXXX\\\":\\\"blocked\\\",\\\"https://bat.bing.com/bat.js\\\":\\\"blocked\\\",\\\"https://securepubads.g.doubleclick.net/tag/js/gpt.js\\\":\\\"loaded\\\"}\""
+      },
+      "name": "extensions: uBlock Origin Lite blocks tracker requests (declarativeNetRequest)",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "probe": "\"{\\\"title\\\":\\\"uBlock Origin Lite\\\",\\\"textLen\\\":30,\\\"elements\\\":65,\\\"runtimeId\\\":\\\"ddkjiahejlhfcafbddmgiahcphecmpfh\\\",\\\"tabs\\\":\\\"tabs.query → 5 tab(s): https://example.com/, https://darkreader.org/help/en/, https://bitwarden.com/browser-start/, https://example.com/, chrome-extension://ddkjiahejlhfcafbddmgiahcphecmpfh/popup.html\\\",\\\"diag\\\":\\\"{\\\\\\\"origins\\\\\\\":[\\\\\\\"\\u003Call_urls>\\\\\\\"],\\\\\\\"perms\\\\\\\":[\\\\\\\"activeTab\\\\\\\",\\\\\\\"alarms\\\\\\\",\\\\\\\"storage\\\\\\\",\\\\\\\"unlimitedStorage\\\\\\\",\\\\\\\"declarativeNetRequest\\\\\\\",\\\\\\\"scripting\\\\\\\",\\\\\\\"offscreen\\\\\\\",\\\\\\\"userScripts\\\\\\\"],\\\\\\\"enabledRulesets\\\\\\\":[\\\\\\\"ublock-filters\\\\\\\",\\\\\\\"easylist\\\\\\\",\\\\\\\"easyprivacy\\\\\\\",\\\\\\\"pgl\\\\\\\",\\\\\\\"ublock-badware\\\\\\\",\\\\\\\"urlhaus-full\\\\\\\",\\\\\\\"pol-0\\\\\\\",\\\\\\\"pol-3\\\\\\\"],\\\\\\\"dynamicRules\\\\\\\":202,\\\\\\\"registeredScripts\\\\\\\":[\\\\\\\"scriptlets-isolated\\\\\\\",\\\\\\\"scriptlets-main\\\\\\\",\\\\\\\"prevent-popup\\\\\\\",\\\\\\\"css-specific\\\\\\\"],\\\\\\\"hasExampleCom\\\\\\\":true}\\\"}\"",
+        "url": "chrome-extension://ddkjiahejlhfcafbddmgiahcphecmpfh/popup.html"
+      },
+      "name": "extensions: popup page renders — uBlock Origin Lite",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "probe": "\"{\\\"title\\\":\\\"Dark Reader settings\\\",\\\"textLen\\\":1453,\\\"elements\\\":362,\\\"runtimeId\\\":\\\"eimadpbcbfnmbkopoojfekhnkhdbieeh\\\",\\\"tabs\\\":\\\"tabs.query → 5 tab(s): https://example.com/, https://darkreader.org/help/en/, https://bitwarden.com/browser-start/, https://example.com/, chrome-extension://eimadpbcbfnmbkopoojfekhnkhdbieeh/ui/popup/index.html\\\",\\\"diag\\\":\\\"{\\\\\\\"origins\\\\\\\":[\\\\\\\"*://*/*\\\\\\\",\\\\\\\"\\u003Call_urls>\\\\\\\"],\\\\\\\"perms\\\\\\\":[\\\\\\\"alarms\\\\\\\",\\\\\\\"fontSettings\\\\\\\",\\\\\\\"storage\\\\\\\",\\\\\\\"scripting\\\\\\\"],\\\\\\\"enabledRulesets\\\\\\\":null,\\\\\\\"dynamicRules\\\\\\\":null,\\\\\\\"registeredScripts\\\\\\\":[],\\\\\\\"hasExampleCom\\\\\\\":true}\\\"}\"",
+        "url": "chrome-extension://eimadpbcbfnmbkopoojfekhnkhdbieeh/ui/popup/index.html"
+      },
+      "name": "extensions: popup page renders — Dark Reader",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "probe": "\"{\\\"title\\\":\\\"Bitwarden\\\",\\\"textLen\\\":298,\\\"elements\\\":127,\\\"runtimeId\\\":\\\"nngceckbapebfimnlniiiahkandclblb\\\",\\\"tabs\\\":\\\"tabs.query → 5 tab(s): https://example.com/, https://darkreader.org/help/en/, https://bitwarden.com/browser-start/, https://example.com/, chrome-extension://nngceckbapebfimnlniiiahkandclblb/popup/index.html#/default-passwor\\\",\\\"diag\\\":\\\"{\\\\\\\"origins\\\\\\\":[\\\\\\\"*://*/*\\\\\\\",\\\\\\\"file:///*\\\\\\\",\\\\\\\"http://*/*\\\\\\\",\\\\\\\"https://*/*\\\\\\\"],\\\\\\\"perms\\\\\\\":[\\\\\\\"activeTab\\\\\\\",\\\\\\\"alarms\\\\\\\",\\\\\\\"clipboardRead\\\\\\\",\\\\\\\"clipboardWrite\\\\\\\",\\\\\\\"contextMenus\\\\\\\",\\\\\\\"idle\\\\\\\",\\\\\\\"notifications\\\\\\\",\\\\\\\"storage\\\\\\\",\\\\\\\"tabs\\\\\\\",\\\\\\\"unlimitedStorage\\\\\\\",\\\\\\\"webNavigation\\\\\\\",\\\\\\\"webRequest\\\\\\\",\\\\\\\"scripting\\\\\\\",\\\\\\\"offscreen\\\\\\\",\\\\\\\"sidePanel\\\\\\\",\\\\\\\"webRequestAuthProvider\\\\\\\"],\\\\\\\"enabledRulesets\\\\\\\":null,\\\\\\\"dynamicRules\\\\\\\":null,\\\\\\\"registeredScripts\\\\\\\":[],\\\\\\\"hasExampleCom\\\\\\\":true}\\\"}\"",
+        "url": "chrome-extension://nngceckbapebfimnlniiiahkandclblb/popup/index.html"
+      },
+      "name": "extensions: popup page renders — Bitwarden",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "probe": "\"{\\\"title\\\":\\\"\\\",\\\"textLen\\\":105,\\\"elements\\\":10,\\\"runtimeId\\\":\\\"fmkadmapgofadopljbjfkapdkoienihi\\\",\\\"tabs\\\":\\\"tabs.query → 5 tab(s): https://example.com/, https://darkreader.org/help/en/, https://bitwarden.com/browser-start/, https://example.com/, chrome-extension://fmkadmapgofadopljbjfkapdkoienihi/popups/disabled.html\\\",\\\"diag\\\":\\\"{\\\\\\\"origins\\\\\\\":[\\\\\\\"\\u003Call_urls>\\\\\\\"],\\\\\\\"perms\\\\\\\":[\\\\\\\"devtools\\\\\\\",\\\\\\\"storage\\\\\\\",\\\\\\\"tabs\\\\\\\",\\\\\\\"scripting\\\\\\\"],\\\\\\\"enabledRulesets\\\\\\\":null,\\\\\\\"dynamicRules\\\\\\\":null,\\\\\\\"registeredScripts\\\\\\\":[\\\\\\\"@react-devtools/proxy\\\\\\\",\\\\\\\"@react-devtools/file-fetcher\\\\\\\",\\\\\\\"@react-devtools/fallback-eval-context\\\\\\\",\\\\\\\"@react-devtools/hook\\\\\\\",\\\\\\\"@react-devtools/hook-settings-injector\\\\\\\"],\\\\\\\"hasExampleCom\\\\\\\":true}\\\"}\"",
+        "url": "chrome-extension://fmkadmapgofadopljbjfkapdkoienihi/popups/disabled.html"
+      },
+      "name": "extensions: popup page renders — React Developer Tools",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "process_kinds": "browser/app=4, crashpad-handler=3, gpu-process=3, utility=6, renderer=6, ext=3"
+      },
+      "name": "extensions: process kinds (extension renderers host MV3 service workers)",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "probe": "\"{\\\"webstorePrivate\\\":\\\"undefined\\\",\\\"buttons\\\":[],\\\"ua\\\":\\\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36\\\"}\""
+      },
+      "name": "store: Chrome Web Store page inside WebView2 (install button / private API)",
+      "result": "INFO"
+    }
+  ],
+  "webview2_version": "158.0.4370.45"
+}

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>NOVA PoC</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="tabs"></div>
+  <div id="bar">
+    <button id="back" title="Back">&#8592;</button>
+    <button id="fwd" title="Forward">&#8594;</button>
+    <button id="reload" title="Reload">&#8635;</button>
+    <input id="addr" spellcheck="false" placeholder="https://" />
+    <select id="profile"><option>alpha</option><option>beta</option><option>ext</option></select>
+    <button id="new">+ Tab</button>
+    <button id="suspend" title="Suspend active tab (hides it)">Suspend</button>
+    <button id="ext">Extensions</button>
+    <span id="mem"></span>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

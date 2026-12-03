@@ -1,0 +1,22 @@
+# Rust build output
+target/
+**/target/
+
+# Node
+node_modules/
+dist/
+
+# PoC runtime data (browser profiles, downloaded extensions, logs)
+poc/data/
+poc/extensions/
+poc/results/*.log
+poc/results/*.err
+
+# Tauri generated schemas
+**/gen/schemas/
+
+# OS / editor
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/

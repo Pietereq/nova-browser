@@ -1,0 +1,118 @@
+{
+  "duration_s": 36.6,
+  "fail": 0,
+  "generated_by": "nova-poc --selftest",
+  "logical_cores": 16,
+  "pass": 12,
+  "steps": [
+    {
+      "detail": {},
+      "name": "relaunch: extension-only run, profile data kept from previous run",
+      "result": "INFO"
+    },
+    {
+      "detail": {
+        "ms": 542.8,
+        "result": "Ok(ExtInfo { id: \"ddkjiahejlhfcafbddmgiahcphecmpfh\", name: \"uBlock Origin Lite\", enabled: true })"
+      },
+      "name": "extensions: AddBrowserExtension uBlock Origin Lite",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "ms": 58.9,
+        "result": "Ok(ExtInfo { id: \"eimadpbcbfnmbkopoojfekhnkhdbieeh\", name: \"Dark Reader\", enabled: true })"
+      },
+      "name": "extensions: AddBrowserExtension Dark Reader",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "ms": 770.4,
+        "result": "Ok(ExtInfo { id: \"nngceckbapebfimnlniiiahkandclblb\", name: \"Menedżer haseł Bitwarden\", enabled: true })"
+      },
+      "name": "extensions: AddBrowserExtension Bitwarden",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "ms": 22.1,
+        "result": "Ok(ExtInfo { id: \"fmkadmapgofadopljbjfkapdkoienihi\", name: \"React Developer Tools\", enabled: true })"
+      },
+      "name": "extensions: AddBrowserExtension React Developer Tools",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "list": "Ok(Ok([ExtInfo { id: \"ddkjiahejlhfcafbddmgiahcphecmpfh\", name: \"uBlock Origin Lite\", enabled: true }, ExtInfo { id: \"dgiklkfkllikcanfonkcabmbdfmgleag\", name: \"Microsoft Clipboard Extension\", enabled: true }, ExtInfo { id: \"eimadpbcbfnmbkopoojfekhnkhdbieeh\", name: \"Dark Reader\", enabled: true }, ExtInfo { id: \"fmkadmapgofadopljbjfkapdkoienihi\", name: \"React Developer Tools\", enabled: true }, ExtInfo { id: \"mhjfbmdgcfjbbpaeojofohoefgiehjai\", name: \"Microsoft Edge PDF Viewer\", enabled: true }, ExtInfo { id: \"nngceckbapebfimnlniiiahkandclblb\", name: \"Menedżer haseł Bitwarden\", enabled: true }]))"
+      },
+      "name": "extensions: GetBrowserExtensions",
+      "result": "INFO"
+    },
+    {
+      "detail": {
+        "example_com_flag (already dark → skipped)": "\"false\"",
+        "light_page": "\"{\\\"darkreaderNodes\\\":9,\\\"bg\\\":\\\"rgb(24, 26, 27)\\\",\\\"drSessionFlag\\\":\\\"true\\\"}\""
+      },
+      "name": "extensions: Dark Reader darkens a light page (manifest content scripts, ISOLATED+MAIN world)",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "hook": "\"object\""
+      },
+      "name": "extensions: React DevTools injects its hook (chrome.scripting.registerContentScripts)",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "blocked_control": 0,
+        "blocked_with_extension": 3,
+        "control_profile": "\"{\\\"https://ad.doubleclick.net/ddm/ad/\\\":\\\"loaded\\\",\\\"https://static.ads-twitter.com/uwt.js\\\":\\\"loaded\\\",\\\"https://connect.facebook.net/en_US/fbevents.js\\\":\\\"loaded\\\",\\\"https://www.googletagmanager.com/gtm.js?id=GTM-XXXX\\\":\\\"loaded\\\",\\\"https://bat.bing.com/bat.js\\\":\\\"loaded\\\",\\\"https://securepubads.g.doubleclick.net/tag/js/gpt.js\\\":\\\"loaded\\\"}\"",
+        "ext_profile": "\"{\\\"https://ad.doubleclick.net/ddm/ad/\\\":\\\"loaded\\\",\\\"https://static.ads-twitter.com/uwt.js\\\":\\\"loaded\\\",\\\"https://connect.facebook.net/en_US/fbevents.js\\\":\\\"blocked\\\",\\\"https://www.googletagmanager.com/gtm.js?id=GTM-XXXX\\\":\\\"blocked\\\",\\\"https://bat.bing.com/bat.js\\\":\\\"blocked\\\",\\\"https://securepubads.g.doubleclick.net/tag/js/gpt.js\\\":\\\"loaded\\\"}\""
+      },
+      "name": "extensions: uBlock Origin Lite blocks tracker requests (declarativeNetRequest)",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "probe": "\"{\\\"title\\\":\\\"uBlock Origin Lite\\\",\\\"textLen\\\":30,\\\"elements\\\":65,\\\"runtimeId\\\":\\\"ddkjiahejlhfcafbddmgiahcphecmpfh\\\",\\\"tabs\\\":\\\"tabs.query → 3 tab(s): https://example.com/, https://example.com/, chrome-extension://ddkjiahejlhfcafbddmgiahcphecmpfh/popup.html\\\",\\\"diag\\\":\\\"{\\\\\\\"origins\\\\\\\":[\\\\\\\"\\u003Call_urls>\\\\\\\"],\\\\\\\"perms\\\\\\\":[\\\\\\\"activeTab\\\\\\\",\\\\\\\"alarms\\\\\\\",\\\\\\\"storage\\\\\\\",\\\\\\\"unlimitedStorage\\\\\\\",\\\\\\\"declarativeNetRequest\\\\\\\",\\\\\\\"scripting\\\\\\\",\\\\\\\"offscreen\\\\\\\",\\\\\\\"userScripts\\\\\\\"],\\\\\\\"enabledRulesets\\\\\\\":[\\\\\\\"ublock-filters\\\\\\\",\\\\\\\"easylist\\\\\\\",\\\\\\\"easyprivacy\\\\\\\",\\\\\\\"pgl\\\\\\\",\\\\\\\"ublock-badware\\\\\\\",\\\\\\\"urlhaus-full\\\\\\\",\\\\\\\"pol-0\\\\\\\",\\\\\\\"pol-3\\\\\\\"],\\\\\\\"dynamicRules\\\\\\\":202,\\\\\\\"registeredScripts\\\\\\\":[\\\\\\\"scriptlets-isolated\\\\\\\",\\\\\\\"scriptlets-main\\\\\\\",\\\\\\\"prevent-popup\\\\\\\",\\\\\\\"css-specific\\\\\\\"],\\\\\\\"hasExampleCom\\\\\\\":true}\\\"}\"",
+        "url": "chrome-extension://ddkjiahejlhfcafbddmgiahcphecmpfh/popup.html"
+      },
+      "name": "extensions: popup page renders — uBlock Origin Lite",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "probe": "\"{\\\"title\\\":\\\"Dark Reader settings\\\",\\\"textLen\\\":1538,\\\"elements\\\":386,\\\"runtimeId\\\":\\\"eimadpbcbfnmbkopoojfekhnkhdbieeh\\\",\\\"tabs\\\":\\\"tabs.query → 3 tab(s): https://example.com/, https://example.com/, chrome-extension://eimadpbcbfnmbkopoojfekhnkhdbieeh/ui/popup/index.html\\\",\\\"diag\\\":\\\"{\\\\\\\"origins\\\\\\\":[\\\\\\\"*://*/*\\\\\\\",\\\\\\\"\\u003Call_urls>\\\\\\\"],\\\\\\\"perms\\\\\\\":[\\\\\\\"alarms\\\\\\\",\\\\\\\"fontSettings\\\\\\\",\\\\\\\"storage\\\\\\\",\\\\\\\"scripting\\\\\\\"],\\\\\\\"enabledRulesets\\\\\\\":null,\\\\\\\"dynamicRules\\\\\\\":null,\\\\\\\"registeredScripts\\\\\\\":[],\\\\\\\"hasExampleCom\\\\\\\":true}\\\"}\"",
+        "url": "chrome-extension://eimadpbcbfnmbkopoojfekhnkhdbieeh/ui/popup/index.html"
+      },
+      "name": "extensions: popup page renders — Dark Reader",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "probe": "\"{\\\"title\\\":\\\"Bitwarden\\\",\\\"textLen\\\":298,\\\"elements\\\":127,\\\"runtimeId\\\":\\\"nngceckbapebfimnlniiiahkandclblb\\\",\\\"tabs\\\":\\\"tabs.query → 3 tab(s): https://example.com/, https://example.com/, chrome-extension://nngceckbapebfimnlniiiahkandclblb/popup/index.html#/default-password-manager-prompt\\\",\\\"diag\\\":\\\"{\\\\\\\"origins\\\\\\\":[\\\\\\\"*://*/*\\\\\\\",\\\\\\\"file:///*\\\\\\\",\\\\\\\"http://*/*\\\\\\\",\\\\\\\"https://*/*\\\\\\\"],\\\\\\\"perms\\\\\\\":[\\\\\\\"activeTab\\\\\\\",\\\\\\\"alarms\\\\\\\",\\\\\\\"clipboardRead\\\\\\\",\\\\\\\"clipboardWrite\\\\\\\",\\\\\\\"contextMenus\\\\\\\",\\\\\\\"idle\\\\\\\",\\\\\\\"notifications\\\\\\\",\\\\\\\"storage\\\\\\\",\\\\\\\"tabs\\\\\\\",\\\\\\\"unlimitedStorage\\\\\\\",\\\\\\\"webNavigation\\\\\\\",\\\\\\\"webRequest\\\\\\\",\\\\\\\"scripting\\\\\\\",\\\\\\\"offscreen\\\\\\\",\\\\\\\"sidePanel\\\\\\\",\\\\\\\"webRequestAuthProvider\\\\\\\"],\\\\\\\"enabledRulesets\\\\\\\":null,\\\\\\\"dynamicRules\\\\\\\":null,\\\\\\\"registeredScripts\\\\\\\":[],\\\\\\\"hasExampleCom\\\\\\\":true}\\\"}\"",
+        "url": "chrome-extension://nngceckbapebfimnlniiiahkandclblb/popup/index.html"
+      },
+      "name": "extensions: popup page renders — Bitwarden",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "probe": "\"{\\\"title\\\":\\\"\\\",\\\"textLen\\\":105,\\\"elements\\\":10,\\\"runtimeId\\\":\\\"fmkadmapgofadopljbjfkapdkoienihi\\\",\\\"tabs\\\":\\\"tabs.query → 3 tab(s): https://example.com/, https://example.com/, chrome-extension://fmkadmapgofadopljbjfkapdkoienihi/popups/disabled.html\\\",\\\"diag\\\":\\\"{\\\\\\\"origins\\\\\\\":[\\\\\\\"\\u003Call_urls>\\\\\\\"],\\\\\\\"perms\\\\\\\":[\\\\\\\"devtools\\\\\\\",\\\\\\\"storage\\\\\\\",\\\\\\\"tabs\\\\\\\",\\\\\\\"scripting\\\\\\\"],\\\\\\\"enabledRulesets\\\\\\\":null,\\\\\\\"dynamicRules\\\\\\\":null,\\\\\\\"registeredScripts\\\\\\\":[\\\\\\\"@react-devtools/proxy\\\\\\\",\\\\\\\"@react-devtools/file-fetcher\\\\\\\",\\\\\\\"@react-devtools/fallback-eval-context\\\\\\\",\\\\\\\"@react-devtools/hook\\\\\\\",\\\\\\\"@react-devtools/hook-settings-injector\\\\\\\"],\\\\\\\"hasExampleCom\\\\\\\":true}\\\"}\"",
+        "url": "chrome-extension://fmkadmapgofadopljbjfkapdkoienihi/popups/disabled.html"
+      },
+      "name": "extensions: popup page renders — React Developer Tools",
+      "result": "PASS"
+    },
+    {
+      "detail": {
+        "process_kinds": "browser/app=3, crashpad-handler=2, gpu-process=2, utility=4, renderer=3, ext=3"
+      },
+      "name": "extensions: process kinds (extension renderers host MV3 service workers)",
+      "result": "PASS"
+    }
+  ],
+  "webview2_version": "158.0.4370.45"
+}

@@ -1,0 +1,258 @@
+# NOVA Browser — Architecture
+
+> Status: **Stage 0 draft — awaiting approval.** Nothing here is implemented yet.
+> Every claim about engine capabilities marked *(PoC)* must be verified in Stage 1 before it is relied upon.
+
+## 1. Goals and non-goals
+
+**Goals (in priority order):** stability → security → performance → quality of UX → feature count.
+
+**Non-goals for v1:** macOS/Linux builds, sync between devices, own rendering engine, own extension store, mobile.
+
+## 2. High-level picture
+
+```
+┌──────────────────────────── NOVA main window (Tauri / tao HWND) ────────────────────────────┐
+│ ┌──────────────┐ ┌──────────────────────────────────────────────────────────────────────┐ │
+│ │              │ │  Chrome UI webview (Svelte) — top bar, address bar, menus, overlays    │ │
+│ │  Chrome UI   │ ├──────────────────────────────────────────────────────────────────────┤ │
+│ │  webview     │ │                                                                      │ │
+│ │  (Svelte)    │ │   Content webview(s) — one WebView2 controller per *live* tab        │ │
+│ │  sidebar     │ │   (only the visible one(s) are shown; split view = 2 visible)        │ │
+│ │              │ │                                                                      │ │
+│ └──────────────┘ └──────────────────────────────────────────────────────────────────────┘ │
+└──────────────────────────────────────────────────────────────────────────────────────────────┘
+        ▲  Tauri IPC (typed commands + events, capability-restricted)
+        ▼
+┌──────────────────────────────── Rust core process ─────────────────────────────────────────┐
+│ BrowserCore (orchestrator, single source of truth for state)                                │
+│  ├─ EngineHost (WebView2 environments, controllers, profiles)                               │
+│  ├─ TabManager ─ WorkspaceManager ─ SessionManager ─ PerformanceManager                     │
+│  ├─ HistoryManager ─ BookmarkManager ─ DownloadManager ─ SettingsManager ─ ThemeEngine      │
+│  ├─ PasswordVault ─ AdBlockEngine ─ ExtensionManager ─ ProfileManager ─ ImportExport        │
+│  └─ Storage (SQLite per profile, migrations) ─ Security (URL policy, IPC guard, secrets)    │
+└──────────────────────────────────────────────────────────────────────────────────────────────┘
+        ▼
+  msedgewebview2.exe processes (browser, GPU, network, renderers, extension SW) — owned by the Evergreen runtime
+```
+
+### Key architectural rule
+**The UI (Svelte) is a view, not a source of truth.** All browser state (tabs, workspaces, history, …) lives in Rust.
+The UI receives *snapshots + incremental events* and sends *intents* (commands). This keeps the UI cheap, keeps
+logic testable without a webview, and prevents a compromised/buggy UI from corrupting state.
+
+### Two kinds of webviews — strictly separated
+| | Chrome UI webview | Content webviews |
+|---|---|---|
+| Loads | bundled app assets only (`tauri://` / `http://tauri.localhost`) | arbitrary internet pages |
+| Tauri IPC | yes, restricted by capabilities | **never** — no IPC bridge, no `__TAURI__` injected |
+| Extensions | no | yes (per profile) |
+| User data | app-internal | per browser profile data dir |
+
+Content webviews must never be able to call Rust commands. This is the single most important security boundary.
+
+## 3. Module map (Rust crates / modules)
+
+The backend is a **Cargo workspace**; heavy, independently testable parts are separate crates so they compile
+and test without Tauri.
+
+| # | Module | Crate / path | Responsibility | Depends on |
+|---|---|---|---|---|
+| 1 | Browser Core | `src-tauri/src/core` | Orchestrator, owns `AppState`, routes commands, emits events | all managers |
+| 2 | Browser Engine | `crates/nova-engine` | WebView2 env/controller lifecycle, navigation, bounds, suspend, memory target, request interception hooks | webview2-com / Tauri |
+| 3 | Tab Manager | `crates/nova-tabs` | Tab model, ordering, pin, groups, closed-tab stack, state machine | storage |
+| 4 | Workspace Manager | `crates/nova-tabs::workspace` | Workspaces, per-workspace tabs/pins, profile binding | tabs, profiles |
+| 5 | Bookmark Manager | `crates/nova-data::bookmarks` | Tree of folders/bookmarks, search | storage |
+| 6 | History Manager | `crates/nova-data::history` | Visits, frecency, FTS search, retention | storage |
+| 7 | Password Manager | `crates/nova-vault` | Encrypted vault, KDF, DPAPI wrap, autolock, generator | crypto crates |
+| 8 | Extension Manager | `src-tauri/src/extensions` | Install (unpacked/CRX), enable/disable, list, popups host | engine |
+| 9 | AdBlock Engine | `crates/nova-adblock` | Filter list download/compile/cache, request matching, cosmetic CSS | `adblock` crate |
+| 10 | Download Manager | `src-tauri/src/downloads` | Hooks `DownloadStarting`, progress, history, MOTW, resume | engine, storage |
+| 11 | Profile Manager | `crates/nova-data::profiles` | Profile registry, data dirs, isolation | storage |
+| 12 | Theme Engine | `src/lib/theme` (TS) + settings | Token-based themes (CSS variables), import/export JSON | settings |
+| 13 | Settings Manager | `crates/nova-data::settings` | Typed settings, schema versioning, defaults, change events | storage |
+| 14 | Session Manager | `crates/nova-tabs::session` | Periodic + on-change snapshot, crash recovery, restore | tabs |
+| 15 | Import/Export | `crates/nova-import` | Detect browsers/profiles, read bookmarks/history/tabs, CSV passwords | data, vault |
+| 16 | Performance Manager | `src-tauri/src/performance` | Idle tracking, discard/suspend policy, memory targets, metrics | engine, tabs |
+| — | Security | `crates/nova-security` | URL scheme policy, input sanitizers, secret types (`zeroize`), IPC validation | — |
+| — | Storage | `crates/nova-storage` | SQLite pool, migrations, WAL, backup | `rusqlite` |
+
+Rule: crates `nova-tabs`, `nova-data`, `nova-vault`, `nova-adblock`, `nova-import`, `nova-security`, `nova-storage`
+**do not depend on Tauri or WebView2** — they are pure Rust and unit-testable in CI.
+
+## 4. Tab management architecture
+
+### 4.1 Tab state machine
+```
+            create(url, lazy=true)                     activate
+  ┌────────► Unloaded ────────────────────────────────────────────┐
+  │          (metadata only: url, title, favicon, scroll? no)      ▼
+  │                                                          Loading ──► Live (visible | hidden)
+  │                                                                       │   ▲
+  │                         TrySuspend (renderer frozen, memory kept low) ▼   │ activate
+  │                                                                    Suspended
+  │   discard (controller destroyed, only metadata + nav history kept)   │
+  └──────────────────────────── Discarded ◄──────────────────────────────┘
+                                   │ activate → recreate controller → Loading
+```
+- **Unloaded**: tab restored from session or opened in background with lazy loading — no WebView2 controller exists.
+- **Live/hidden**: controller exists, `IsVisible=false`, `MemoryUsageTargetLevel=Low`.
+- **Suspended**: `ICoreWebView2_3::TrySuspend` — cheap to resume (~instant), memory partially reclaimed. *(PoC)*
+- **Discarded**: controller closed → renderer process memory fully freed; restoring reloads the page.
+
+### 4.2 Data model (Rust)
+```rust
+struct Tab {
+    id: TabId,                 // stable u64, persisted
+    workspace_id: WorkspaceId,
+    group_id: Option<GroupId>,
+    kind: TabKind,             // Normal | Pinned | Essential(future)
+    position: OrderKey,        // fractional index string → O(1) reorder, no renumbering
+    url: Url, title: String, favicon: Option<FaviconRef>,
+    state: TabState,           // Unloaded | Loading | Live | Suspended | Discarded
+    last_active: Instant, created_at: Timestamp,
+    flags: TabFlags,           // audible, has_beforeunload, pinned_url (home url for pinned)
+    opener: Option<TabId>,
+}
+```
+- Ordering with **fractional indexing** (`OrderKey`) so drag & drop writes one row, not N.
+- Pinned tab = tab with `kind=Pinned` + a remembered *home URL* (click "reset" returns there), shown separately.
+- **Closed-tab stack**: ring buffer (e.g. 50) per window, persisted, storing URL + nav history + workspace + position.
+
+### 4.3 Engine mapping
+- `TabManager` (pure) decides *what* should exist; `EngineHost` reconciles *controllers* to match (like a React reconciler).
+- Content area layout = a rectangle computed by the UI (sidebar width, top bar height) and sent to Rust;
+  Rust calls `SetBounds` on visible controllers. Split view = 2 rectangles.
+- Popups (`window.open`) → `NewWindowRequested` → new tab (or popup window for OAuth flows that require `opener`).
+
+### 4.4 Discard policy (Performance Manager)
+Candidate for suspend/discard when **all** hold: not visible, idle ≥ user threshold, not pinned (configurable),
+not in exception list, not audible/capturing media, no `beforeunload`/form dirty signal *(PoC: detect via
+injected script reporting form edits)*, not downloading. Order: LRU. Two stages: suspend after T1, discard after T2
+or under memory pressure.
+
+## 5. Workspace system
+
+```
+Profile 1 ──< Workspace (name, icon, color, profile_id, last_active_tab, order)
+                 ├──< Pinned tabs   (own order)
+                 ├──< Tab groups    (name, color, collapsed)
+                 └──< Tabs          (own order)
+```
+- A window shows exactly **one workspace at a time**; switching hides that workspace's live controllers
+  (they may be suspended by policy) and shows the target's last active tab.
+- Moving a tab between workspaces **of the same profile** = metadata change only (controller survives).
+- Moving between workspaces **of different profiles** = the page is reopened in the target profile
+  (cookies/logins do not travel) — UI warns the user. This is how we honour "don't mix login data".
+- Per-workspace session memory: each workspace persists its tabs independently; "remember session" toggle per workspace.
+- Deleting a workspace: confirm dialog; its tabs go to the closed-tab stack (restorable).
+
+## 6. Data storage model
+
+### 6.1 Layout on disk
+```
+%LOCALAPPDATA%\NovaBrowser\
+  app.db                         # global: profiles registry, window state, app settings
+  Profiles\<profile-uuid>\
+     nova.db                     # bookmarks, history, workspaces, tabs, sessions, settings, adblock stats, downloads
+     vault.db                    # encrypted password vault (separate file → separate backup/permissions)
+     favicons.db                 # favicon blobs (deduplicated by hash)
+     WebView2\                   # WebView2 user data folder (cookies, cache, extensions) — owned by engine
+  AdBlock\lists\*.txt, engine.bin  # shared compiled filter engine (serialized)
+  Logs\nova-YYYY-MM-DD.log       # rotated, secrets redacted
+```
+Splitting `vault.db` from `nova.db` means a corrupted history DB never touches passwords, and the vault file
+contains only ciphertext.
+
+### 6.2 SQLite settings
+`journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, migrations via embedded SQL files
+(`refinery` or hand-rolled versioned migrations), one writer thread per DB + read pool. History search via **FTS5**.
+
+### 6.3 Core tables (nova.db, abbreviated)
+| Table | Key columns |
+|---|---|
+| `workspaces` | id, name, icon, color, profile_id, order_key, last_active_tab_id, remember_session |
+| `tabs` | id, workspace_id, group_id, kind, order_key, url, title, favicon_hash, state_hint, nav_history_blob, last_active_at |
+| `tab_groups` | id, workspace_id, name, color, collapsed, order_key |
+| `closed_tabs` | id, closed_at, payload_json |
+| `bookmarks` | id, parent_id, kind(folder/url), title, url, order_key, created_at |
+| `history_urls` / `history_visits` | url, title, visit_count, last_visit / url_id, visited_at, transition |
+| `history_fts` | FTS5 over title+url |
+| `downloads` | id, url, path, state, bytes, total, mime, started_at, finished_at |
+| `settings` | key, value_json, schema_version |
+| `adblock_stats` | day, site, blocked_count |
+| `permissions` | origin, permission, decision, updated_at |
+| `search_engines` | id, name, keyword, url_template, is_default |
+
+Session persistence: `tabs` table *is* the session (written incrementally, debounced 1–2 s),
+plus an append-only crash journal so a crash loses at most ~2 s.
+
+## 7. Frontend architecture (Svelte 5 + TypeScript)
+
+- **Svelte 5 (runes)** + Vite + TypeScript strict. No heavy UI framework; own small component library.
+- Stores mirror backend state: `tabsStore`, `workspacesStore`, … are fed by Tauri events; they are read-only
+  from components — mutations go through a typed `api/` layer that calls Rust commands.
+- Typed bindings generated from Rust (`specta` + `tauri-specta`) → no drift between Rust and TS types.
+- Theming = CSS custom properties (design tokens). Animations: CSS transforms/opacity only, `prefers-reduced-motion`
+  honoured, global "disable animations" switch.
+- Overlays (command palette, menus) that must appear **above web content**: because content webviews are native
+  child windows, HTML in the UI webview cannot draw over them. Options: (a) temporarily shrink/hide content webview,
+  (b) render overlays in a separate transparent top-level UI webview. Decided in Stage 3 after a spike. *(important UX constraint)*
+
+## 8. Repository structure
+
+```
+nova-browser/
+├─ Cargo.toml                 # workspace
+├─ package.json  vite.config.ts  svelte.config.js  tsconfig.json
+├─ src/                       # Svelte UI
+│  ├─ app.html  main.ts  App.svelte
+│  ├─ lib/
+│  │  ├─ api/                 # typed wrappers over Tauri commands/events (generated bindings + thin layer)
+│  │  ├─ components/          # Button, Icon, Tooltip, ContextMenu …
+│  │  ├─ features/            # sidebar/, topbar/, tabs/, workspaces/, palette/, settings/, downloads/, import/, vault/
+│  │  ├─ stores/
+│  │  ├─ theme/               # tokens, built-in themes, theme schema
+│  │  └─ utils/
+│  └─ styles/
+├─ src-tauri/
+│  ├─ Cargo.toml  tauri.conf.json  build.rs
+│  ├─ capabilities/           # least-privilege capability files
+│  ├─ icons/
+│  └─ src/
+│     ├─ main.rs  lib.rs
+│     ├─ core/                # AppState, orchestration, event bus
+│     ├─ commands/            # IPC handlers (thin: validate → call manager)
+│     ├─ engine_host/         # glue between nova-engine and Tauri window
+│     ├─ extensions/  downloads/  performance/
+│     └─ logging.rs
+├─ crates/
+│  ├─ nova-engine/  nova-tabs/  nova-data/  nova-vault/
+│  ├─ nova-adblock/  nova-import/  nova-security/  nova-storage/
+├─ migrations/                # SQL migrations (embedded at build)
+├─ tests/                     # integration / e2e (WebDriver via tauri-driver) 
+├─ benches/                   # memory/startup benchmark harness
+├─ poc/                       # Stage 1 throwaway proof-of-concept (kept for reference, not shipped)
+├─ docs/                      # ARCHITECTURE, ROADMAP, DECISIONS, TESTING, SECURITY, CHANGELOG
+└─ assets/                    # logo, icon sources
+```
+
+## 9. Dependency list (planned — versions pinned at Stage 2)
+
+| Purpose | Crate / package | Notes |
+|---|---|---|
+| Desktop shell | `tauri` 2 (+ `unstable` for multi-webview) | multiwebview API is marked unstable — see DECISIONS D-003 |
+| Low-level WebView2 | `webview2-com` | for APIs Tauri doesn't expose (TrySuspend, MemoryUsageTargetLevel, profiles, extensions mgmt, WebResourceRequested) |
+| Async | `tokio` | background IO, downloads, list updates |
+| DB | `rusqlite` (bundled, FTS5) | sync API on dedicated threads; simpler & faster than sqlx for embedded |
+| Serialization | `serde`, `serde_json` | |
+| Errors / logs | `thiserror`, `anyhow` (bin only), `tracing`, `tracing-appender` | |
+| IPC types | `specta`, `tauri-specta` | generated TS bindings |
+| Crypto | `aes-gcm`, `argon2`, `rand`/`getrandom`, `zeroize`, `secrecy` | RustCrypto, audited |
+| Windows APIs | `windows` crate (DPAPI `CryptProtectData`, Credential Manager, Windows Hello later) | |
+| AdBlock | `adblock` (Brave's adblock-rust, MPL-2.0) | proven, used in Brave |
+| Import | `rusqlite` (Chrome/Firefox DBs, copied to temp first), `csv`, `serde_json` | |
+| URL | `url`, `publicsuffix`/`psl` | |
+| Frontend | `svelte` 5, `vite`, `typescript`, `@tauri-apps/api` | pnpm or npm (decision) |
+| Tests | `cargo test`, `insta`, `proptest`, `vitest`, `@playwright/test` or `tauri-driver` | |
+| Supply chain | `cargo-deny`, `cargo-audit`, `npm audit` | run in CI |

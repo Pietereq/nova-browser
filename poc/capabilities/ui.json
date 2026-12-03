@@ -1,0 +1,22 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "ui-only",
+  "description": "Commands for the browser chrome UI webview only. Content (tab) webviews get nothing.",
+  "windows": [],
+  "webviews": ["ui"],
+  "permissions": [
+    "core:event:default",
+    "allow-new-tab",
+    "allow-activate-tab",
+    "allow-close-tab",
+    "allow-navigate",
+    "allow-go-back",
+    "allow-go-forward",
+    "allow-reload",
+    "allow-list-tabs",
+    "allow-suspend-tab",
+    "allow-memory-snapshot",
+    "allow-list-extensions",
+    "allow-open-extension-popup"
+  ]
+}

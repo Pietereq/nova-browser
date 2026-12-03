@@ -1,0 +1,58 @@
+[
+  {
+    "crx_bytes": 9196791,
+    "id": "ddkjiahejlhfcafbddmgiahcphecmpfh",
+    "ms": 1642,
+    "name": "uBlock Origin Lite",
+    "ok": true,
+    "verify": {
+      "ecdsa_proofs": 1,
+      "id": "ddkjiahejlhfcafbddmgiahcphecmpfh",
+      "rsa_proofs": 2,
+      "valid_rsa_signatures": 2,
+      "zip_bytes": 9195471
+    }
+  },
+  {
+    "crx_bytes": 858730,
+    "id": "eimadpbcbfnmbkopoojfekhnkhdbieeh",
+    "ms": 405,
+    "name": "Dark Reader",
+    "ok": true,
+    "verify": {
+      "ecdsa_proofs": 1,
+      "id": "eimadpbcbfnmbkopoojfekhnkhdbieeh",
+      "rsa_proofs": 2,
+      "valid_rsa_signatures": 2,
+      "zip_bytes": 857410
+    }
+  },
+  {
+    "crx_bytes": 33753550,
+    "id": "nngceckbapebfimnlniiiahkandclblb",
+    "ms": 2807,
+    "name": "Bitwarden",
+    "ok": true,
+    "verify": {
+      "ecdsa_proofs": 1,
+      "id": "nngceckbapebfimnlniiiahkandclblb",
+      "rsa_proofs": 2,
+      "valid_rsa_signatures": 2,
+      "zip_bytes": 33752228
+    }
+  },
+  {
+    "crx_bytes": 670658,
+    "id": "fmkadmapgofadopljbjfkapdkoienihi",
+    "ms": 357,
+    "name": "React Developer Tools",
+    "ok": true,
+    "verify": {
+      "ecdsa_proofs": 1,
+      "id": "fmkadmapgofadopljbjfkapdkoienihi",
+      "rsa_proofs": 2,
+      "valid_rsa_signatures": 2,
+      "zip_bytes": 669337
+    }
+  }
+]

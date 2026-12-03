@@ -1,0 +1,14 @@
+:root { color-scheme: dark; --bg: #16161c; --panel: #202029; --fg: #e6e6ef; --muted: #8b8b9a; --accent: #7c6cff; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 13px "Segoe UI Variable", "Segoe UI", sans-serif; overflow: hidden; }
+#tabs { display: flex; gap: 4px; padding: 6px 8px 0; height: 40px; overflow-x: auto; }
+.tab { display: flex; align-items: center; gap: 6px; max-width: 200px; padding: 6px 10px; border-radius: 8px 8px 0 0; background: var(--panel); color: var(--muted); cursor: pointer; white-space: nowrap; }
+.tab.active { color: var(--fg); background: #2a2a36; }
+.tab.suspended { opacity: .5; font-style: italic; }
+.tab span { overflow: hidden; text-overflow: ellipsis; }
+.tab b { font-weight: 400; color: var(--muted); }
+#bar { display: flex; gap: 6px; align-items: center; padding: 8px; background: #2a2a36; height: 52px; }
+button, select, input { background: var(--panel); color: var(--fg); border: 1px solid #33333f; border-radius: 8px; padding: 6px 10px; font: inherit; }
+button:hover { border-color: var(--accent); }
+#addr { flex: 1; }
+#mem { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 220px; text-align: right; }

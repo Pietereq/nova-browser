@@ -1,0 +1,115 @@
+# NOVA Browser — Decision Log
+
+Format: each decision has an ID, status (`Proposed` / `Accepted` / `Rejected` / `Superseded`), context, options, choice, consequences.
+Nothing becomes `Accepted` without the project owner's approval.
+
+---
+
+## D-001 — Browser engine: WebView2 vs CEF (Chrome runtime)
+
+**Status:** Accepted (2026-12-03) — *WebView2 first, gated by a Stage 1 PoC with an explicit exit criterion.*
+
+### Comparison
+
+| Criterion | WebView2 (Evergreen) via Tauri 2 | CEF with Chrome style/runtime |
+|---|---|---|
+| **Extension compatibility** | Partial. `AddBrowserExtension` installs **unpacked** extensions per profile (Tauri: `browser_extensions_enabled` + `extensions_path`). MV3 service workers, content scripts and declarativeNetRequest are expected to work. **Missing/limited:** no toolbar/action UI (we must host popups ourselves by opening `chrome-extension://<id>/popup.html` in our own webview), no Chrome Web Store install flow, `chrome.tabs`/`chrome.windows` only see what the engine knows about — each of our tabs is an independent WebView, so tab-aware extensions may misbehave. *(all PoC)* | Much better. Chrome style uses Chrome's own extension system: Web Store install, action popups, `chrome.tabs` aware of Chrome-style browsers. Still not 100% (some UI pieces depend on Chrome's browser frame and Views). |
+| **RAM (app overhead)** | Low app overhead; engine processes shared with system runtime binaries (not memory — each app has its own processes). Comparable to Edge per tab. | Similar per-tab cost (same Chromium); slightly more baseline because no OS sharing of binaries/pages. |
+| **Installer size** | ~5–15 MB (runtime preinstalled on Windows 11) | ~120–200 MB installer, ~300+ MB on disk (Chromium bundled) |
+| **Engine control** | Only via WebView2 API surface. No command-line switches beyond allowed `AdditionalBrowserArguments`, no source patches. | Full: build flags, switches, can patch Chromium. |
+| **Updating Chromium** | **Automatic by Microsoft** (security fixes without our release). | **Our responsibility** — every Chromium security release (≈ every 1–2 weeks) requires rebuilding/shipping. Missing one = shipping known exploitable bugs. |
+| **Stability** | Mature, used by Office/Teams/Outlook. Runtime updates can occasionally change behaviour under us. | Mature (Spotify, Steam). Rust bindings (`cef-rs`) and Tauri CEF backend are young. |
+| **Rust/Tauri integration** | First-class (Tauri's default on Windows). Multi-webview API is `unstable` feature. | Tauri CEF backend is experimental; otherwise hand-written integration via `cef` crate — large effort. |
+| **Maintenance cost** | Low | High (update cadence, binary size, build infra, signing ~300 MB) |
+
+### PoC outcome (2026-12-03)
+Exit criterion met — uBO Lite, Dark Reader and Bitwarden (popup) work. See `docs/POC-REPORT.md`. Stage 1 accepted by owner (2026-12-03) — WebView2 confirmed.
+
+### Recommendation
+Start with **WebView2**. It fits every requirement except possibly *full* extension compatibility, and its
+automatic engine security updates are a major advantage for a single-developer project.
+
+**Exit criterion (proposed):** if the Stage 1 PoC shows that **uBlock Origin Lite** (or equivalent MV3 blocker),
+**Bitwarden**, and **one popup-centric extension** (e.g. Dark Reader) cannot be made to work acceptably, we stop
+and re-evaluate CEF before Stage 2. Because modules 3–7 and 9, 11, 13–15 are engine-agnostic crates, a later engine
+switch would mostly replace `nova-engine` + `engine_host`, not the whole app.
+
+---
+
+## D-002 — Extension strategy
+
+**Status:** Proposed — store install path (point 2) approved for evaluation in the Stage 1 PoC (2026-12-03). PoC: CRX3 download + signature/ID verification + install works; store pages' own install button does not; publisher key must be written to `manifest.json` to keep store IDs; WebView2 grants all permissions silently → our own consent screen is mandatory. Owner (2026-12-03): plan our own "Install in NOVA" button for Stage 9, with a review of Chrome Web Store / Edge Add-ons terms before release.
+
+1. Support **unpacked** and **.crx** installs (we unpack CRX ourselves, after verifying the CRX3 signature).
+2. "Install from store": Chrome Web Store / Edge Add-ons pages can be opened, and we intercept the download of
+   the CRX (`clients2.google.com/service/update2/crx` / Edge equivalent) → verify → unpack → `AddBrowserExtension`.
+   *(PoC — must verify it is technically and legally acceptable; no fake store.)*
+3. Toolbar: we render extension icons from `manifest.json` (`action.default_icon`) and open the popup page in a
+   small borderless webview anchored to the icon. *(PoC: whether `chrome.action` popup scripts behave when opened this way.)*
+4. Enable/disable/remove via `ICoreWebView2BrowserExtension::Enable/Remove`. Permissions are shown from the manifest
+   before install; host permission review UI.
+5. Updates: periodic check against `update_url` from manifest (Omaha protocol), re-verify signature.
+6. Compatibility matrix published in TESTING.md — only "verified working" extensions are claimed.
+
+**Honest limits to expect:** `chrome.tabs.*` semantics, `chrome.windows`, side panel API, extension-driven new tab
+page override, `chrome.identity`. We document per extension.
+
+---
+
+## D-003 — Hosting multiple webviews: Tauri multiwebview (`unstable`) vs raw wry/tao vs direct WebView2
+
+**Status:** Accepted (2026-12-03) — *Tauri `Window::add_child` for UI + content; drop to `webview2-com` for advanced APIs.*
+
+| Option | Pros | Cons |
+|---|---|---|
+| A. Tauri 2 `unstable` multiwebview | IPC, capabilities, bundler, updater for free | API marked unstable; known deadlock if created from sync commands (use async); some WebView2 APIs not exposed |
+| B. wry + tao directly | Full control, still Rust-friendly | Lose Tauri IPC/capabilities/bundler — rebuild them |
+| C. webview2-com directly for content, Tauri only for UI | Max control over content webviews (profiles, suspend, interception) | More unsafe/COM code to own |
+
+Proposal: **A, with C for specific features** — access the underlying `ICoreWebView2Controller` via
+`Webview::with_webview` for TrySuspend, MemoryUsageTargetLevel, profile APIs, WebResourceRequested.
+PoC validates that this escape hatch is enough.
+
+---
+
+## D-004 — Frontend: Svelte 5 + TypeScript + Vite
+
+**Status:** Proposed (per brief). Svelte 5 runes, no SvelteKit routing needed (SPA, static adapter optional).
+
+## D-005 — Storage: SQLite via rusqlite, one DB per profile, vault in separate file
+
+**Status:** Proposed. See ARCHITECTURE §6. Rationale: embedded, sync is fine on dedicated threads, FTS5 for history.
+
+## D-006 — Password import: CSV only (no decrypting other browsers' stores)
+
+**Status:** Proposed. See SECURITY §4. Chrome ≥127 uses App-Bound Encryption explicitly designed to stop
+other apps from reading passwords; decrypting it would mean bypassing a security control. Firefox `logins.json`
+is protected by NSS/primary password. Both browsers offer official CSV export → we use that with a safety flow.
+
+## D-007 — AdBlock: `adblock` crate (Brave) + network interception + cosmetic CSS
+
+**Status:** Proposed.
+- Network: WebView2 `WebResourceRequested` with filters → match in Rust (`adblock::Engine`, µs per request) → block.
+  *(PoC: measure interception overhead — it is a cross-process callback on the UI thread; must be fast.)*
+- Cosmetic: inject generic+site-specific hide CSS via `AddScriptToExecuteOnDocumentCreated` (CSS only, no DOM rewriting).
+- Lists: EasyList, EasyPrivacy, (optional) uBO filters, Peter Lowe's; compiled engine serialized to disk; update every 24 h (configurable).
+- Fallback if interception is too slow: lean on an MV3 blocker extension — decision after PoC.
+
+## D-008 — Package manager for frontend
+
+**Status:** Accepted (2026-12-03) — **pnpm**.
+
+## D-009 — Licence and repository hosting
+
+**Status:** Partially decided — local git repository created (2026-12-03), no remote; licence still open; owner decides (private repo? open-source licence? Note: `adblock` crate is MPL-2.0, compatible with most choices).
+
+## D-010 — Rust toolchain: MSVC
+
+**Status:** Accepted (2026-12-03). PoC built with `x86_64-pc-windows-gnu` and the linker reported
+`.rsrc merge failure: multiple non-default manifests`. Switch to `x86_64-pc-windows-msvc` (Visual Studio Build Tools), which Tauri and Microsoft target.
+
+## D-011 — Multiple browser profiles: patch Tauri to expose WebView2 profile names
+
+**Status:** Accepted (2026-12-03). wry already supports `ControllerOptions.ProfileName`; Tauri 2.13 does not expose it.
+We carry a minimal patch (`[patch.crates-io]`, forked crate) exposing it, and offer it upstream as a PR (only with owner's consent — publishing).
+Goal: one shared WebView2 environment (one browser process set) for the UI and all profiles, instead of a data folder per profile.
