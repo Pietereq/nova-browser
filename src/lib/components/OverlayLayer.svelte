@@ -1,0 +1,59 @@
+<script lang="ts">
+  // Everything drawn above the page (D-014). While an overlay is open the native page is hidden and its
+  // snapshot is painted in its place, so HTML can cover it.
+  import { shell } from "../shell.svelte";
+  import AddressBar from "./AddressBar.svelte";
+  import PageRow from "./PageRow.svelte";
+  import SettingsPanel from "./SettingsPanel.svelte";
+
+  let leaveTimer = 0;
+  function keydown(e: KeyboardEvent) {
+    if (e.key === "Escape" && shell.overlay) void shell.closeOverlay();
+  }
+</script>
+
+<svelte:window onkeydown={keydown} />
+
+{#if shell.snapshot}
+  <img
+    class="snap"
+    src={shell.snapshot}
+    alt=""
+    style:left="{shell.snapshotRect.x}px"
+    style:top="{shell.snapshotRect.y}px"
+    style:width="{shell.snapshotRect.width}px"
+    style:height="{shell.snapshotRect.height}px"
+  />
+{/if}
+
+{#if shell.overlay === "settings"}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="scrim" onclick={() => shell.closeOverlay()}></div>
+  <SettingsPanel />
+{:else if shell.overlay === "flyout"}
+  <div
+    class="flyout"
+    role="dialog"
+    aria-label="Pasek boczny"
+    tabindex="-1"
+    onmouseenter={() => clearTimeout(leaveTimer)}
+    onmouseleave={() => (leaveTimer = window.setTimeout(() => void shell.closeOverlay(), 220))}
+  >
+    <AddressBar />
+    <div class="label">Karty</div>
+    <PageRow />
+  </div>
+{/if}
+
+<style>
+  .snap { position: fixed; z-index: 40; pointer-events: none; }
+  .scrim { position: fixed; inset: 0; z-index: 41; background: var(--scrim); backdrop-filter: blur(2px); }
+  .flyout {
+    position: fixed; z-index: 42; top: 8px; bottom: 8px; left: calc(var(--rail) + 4px); width: 280px;
+    display: flex; flex-direction: column; gap: 6px; padding: 8px 6px;
+    background: var(--chrome); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow);
+    animation: fly var(--dur) var(--ease);
+  }
+  .label { color: var(--muted); font-size: 12px; padding: 6px 8px 0; }
+  @keyframes fly { from { opacity: 0; transform: translateX(-6px); } }
+</style>

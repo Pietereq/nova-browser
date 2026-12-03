@@ -1,3 +1,8 @@
+<script lang="ts" module>
+  // Layout switches unmount one instance and mount another; only the last one alive may clear the rects.
+  let live = 0;
+</script>
+
 <script lang="ts">
   // Window caption buttons. Mouse input never reaches them: Windows hit-tests these rectangles natively
   // (Snap Layouts on maximize) and Rust pushes hover/pressed/maximized state here. Keyboard activation
@@ -39,6 +44,7 @@
   let unlisten: (() => void) | undefined;
   let ro: ResizeObserver | undefined;
   onMount(async () => {
+    live++;
     unlisten = await api.onCaption((s) => (cap = s));
     ro = new ResizeObserver(report);
     if (box) ro.observe(box);
@@ -48,7 +54,7 @@
   onDestroy(() => {
     unlisten?.();
     ro?.disconnect();
-    void api.windowSetCaptionButtons(null).catch(() => undefined);
+    if (--live === 0) void api.windowSetCaptionButtons(null).catch(() => undefined);
   });
   $effect(() => {
     void vertical;

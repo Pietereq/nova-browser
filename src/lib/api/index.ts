@@ -5,6 +5,7 @@ import type { AppInfo } from "../bindings/AppInfo";
 import type { CaptionRects } from "../bindings/CaptionRects";
 import type { CaptionState } from "../bindings/CaptionState";
 import type { CssRect } from "../bindings/CssRect";
+import type { HistoryCommand } from "../bindings/HistoryCommand";
 import type { Profile } from "../bindings/Profile";
 import type { Settings } from "../bindings/Settings";
 import type { UiLogLevel } from "../bindings/UiLogLevel";
@@ -56,3 +57,7 @@ export const windowSetCaptionButtons = (rects: CaptionRects | null) => call<void
 
 export const onCaption = (handler: (s: CaptionState) => void): Promise<UnlistenFn> =>
   listen<CaptionState>("window://caption", (e) => handler(e.payload));
+
+export const viewHistory = (view: number, action: HistoryCommand) => call<void>("view_history", { view, action });
+/** JPEG snapshot of the page as a data URL, drawn under overlays while the native view is hidden (D-014). */
+export const viewCapture = (view: number) => call<string>("view_capture", { view });

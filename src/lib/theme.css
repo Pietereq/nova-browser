@@ -1,0 +1,61 @@
+/* NOVA design tokens: direction 1 "Hα" (D-013). Night-sky slate with the hydrogen-alpha accent. */
+:root {
+  --font: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-text: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --radius-tab: 7px;
+  --radius-field: 8px;
+  --radius-panel: 12px;
+  --rail: 52px;
+  --tab-h: 34px;
+  --caption-h: 32px;
+  --topbar-h: 40px;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --dur: 0.18s;
+  color-scheme: dark;
+  /* dark (default) */
+  --chrome: #18202b;
+  --chrome-2: #121821;
+  --surface: #232d3b;
+  --hover: #1f2834;
+  --line: #2b3646;
+  --text: #e6eaf0;
+  --muted: #8b97a9;
+  --accent: #ff6b81;
+  --accent-ink: #1a0d11;
+  --field: #1d2632;
+  --danger: #ff8a8a;
+  --scrim: rgb(8 11 16 / 0.5);
+  --shadow: 0 20px 50px rgb(0 0 0 / 0.45);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --chrome: #dfe5ec;
+  --chrome-2: #e9edf2;
+  --surface: #f8fafc;
+  --hover: #d5dce5;
+  --line: #c6cfda;
+  --text: #17202b;
+  --muted: #586477;
+  --accent: #cf3550;
+  --accent-ink: #fff;
+  --field: #eef2f6;
+  --danger: #b3261e;
+  --scrim: rgb(23 32 43 / 0.32);
+  --shadow: 0 20px 50px rgb(23 32 43 / 0.22);
+}
+:root[data-animations="false"] { --dur: 0s; }
+@media (prefers-reduced-motion: reduce) { :root { --dur: 0s; } }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { background: var(--chrome); color: var(--text); font: 13px/1.4 var(--font); user-select: none; }
+button, input, select { font: inherit; color: inherit; }
+button { background: none; border: 0; cursor: pointer; padding: 0; }
+input, select { user-select: text; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+svg.i { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.icon-btn {
+  width: 32px; height: 32px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); flex: none;
+}
+.icon-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.icon-btn:disabled { opacity: 0.35; cursor: default; }
