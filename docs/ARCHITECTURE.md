@@ -1,7 +1,45 @@
 # NOVA Browser — Architecture
 
-> Status: **Stage 0 draft — awaiting approval.** Nothing here is implemented yet.
-> Every claim about engine capabilities marked *(PoC)* must be verified in Stage 1 before it is relied upon.
+> Status: **Stage 2 (foundation) implemented.** Sections 0 and 2 describe what exists; sections 4–7 are still the
+> design for later stages. Where the original Stage 0 design was changed, section 0 says so and why.
+
+## 0. As built after Stage 2
+
+| Piece | Where | State |
+|---|---|---|
+| App shell, IPC commands, logging, data paths | `src-tauri` | done |
+| URL/navigation policy, `Secret<T>` | `crates/nova-security` | done, table-tested |
+| SQLite + versioned migrations | `crates/nova-storage` | done |
+| Settings (typed, merge-patch, recovery), profiles | `crates/nova-data` | done |
+| WebView2 host: own controllers, profiles, events | `crates/nova-engine` | done (no tabs yet) |
+| Svelte UI | `src/` | **test shell only**: the real UI is Stage 3 |
+
+**Changes from the Stage 0 design (all agreed):**
+- **Content views are our own WebView2 controllers (D-012)**, not Tauri webviews. Tauri injects its IPC bootstrap
+  into every webview it creates, so content cannot be made a Tauri webview safely. The Tauri window hosts only
+  the UI webview; `nova-engine` creates content controllers as children of the same HWND.
+- **One WebView2 environment for everything.** The UI webview gets it via `WebviewWindowBuilder::with_environment`,
+  content profiles are `ICoreWebView2ControllerOptions::ProfileName` values inside it (`nova-<uuid>`). Verified:
+  UI + 2 profiles = exactly one `msedgewebview2` browser process; cookies/localStorage isolated between profiles.
+- **Typed bindings via `ts-rs`** (not tauri-specta, which is still a release candidate). `cargo test` writes
+  `src/lib/bindings/*.ts`; `scripts/check.ps1` fails if they are stale.
+- **Data folder** is `%LOCALAPPDATA%\dev.novabrowser.app\` (Tauri identifier): `app.db`, `Logs\`, `WebView2\`
+  (one user-data folder; browser profiles live inside it). Per-profile `nova.db`/`vault.db` come with later stages.
+
+**Threading.** All WebView2 calls run on the UI (STA) thread. `EngineHost` lives in a thread-local there;
+async commands reach it through `bridge::call` (`run_on_main_thread` + channel, 15 s timeout → `engine` error).
+`create_environment` initialises COM (STA) itself because Tauri's `setup` runs before wry does.
+
+**Content-view hardening (verified by `--selftest`).**
+`IsWebMessageEnabled=false`, `AreHostObjectsAllowed=false`, no `__TAURI__`/`__TAURI_INTERNALS__`/`ipc` in pages,
+every top-level and frame navigation checked by `nova_security::check_navigation` (javascript:, file:, dangerous and
+unknown schemes cancelled; external protocols cancelled until a consent prompt exists), `window.open` suppressed
+and reported, a tripwire `WebMessageReceived` handler that drops and logs anything that ever arrives.
+Note: WebView2 still exposes an inert `window.chrome.webview` object to pages (fingerprinting surface, not a channel).
+
+**IPC surface (UI webview only, `capabilities/ui.json`):** `app_info`, `ui_ready`, `log_from_ui`, `settings_get`,
+`settings_update`, `profiles_list`, `profile_create|rename|delete`, `view_create|navigate|close|set_bounds|set_visible`.
+Errors are `AppError { code, message, field }`; storage/engine internals go to the log, never to the UI.
 
 ## 1. Goals and non-goals
 
@@ -150,6 +188,9 @@ Profile 1 ──< Workspace (name, icon, color, profile_id, last_active_tab, ord
 ## 6. Data storage model
 
 ### 6.1 Layout on disk
+> Planned layout. Built in Stage 2: `%LOCALAPPDATA%\dev.novabrowser.app\` with `app.db`, `Logs\` and a single
+> shared `WebView2\` folder (profiles are WebView2 ProfileNames inside it), see section 0.
+
 ```
 %LOCALAPPDATA%\NovaBrowser\
   app.db                         # global: profiles registry, window state, app settings
@@ -192,7 +233,7 @@ plus an append-only crash journal so a crash loses at most ~2 s.
 - **Svelte 5 (runes)** + Vite + TypeScript strict. No heavy UI framework; own small component library.
 - Stores mirror backend state: `tabsStore`, `workspacesStore`, … are fed by Tauri events; they are read-only
   from components — mutations go through a typed `api/` layer that calls Rust commands.
-- Typed bindings generated from Rust (`specta` + `tauri-specta`) → no drift between Rust and TS types.
+- Typed bindings generated from Rust (`ts-rs`, see section 0) → no drift between Rust and TS types.
 - Theming = CSS custom properties (design tokens). Animations: CSS transforms/opacity only, `prefers-reduced-motion`
   honoured, global "disable animations" switch.
 - Overlays (command palette, menus) that must appear **above web content**: because content webviews are native

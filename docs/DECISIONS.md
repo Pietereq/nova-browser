@@ -99,6 +99,12 @@ is protected by NSS/primary password. Both browsers offer official CSV export �
 
 **Status:** Accepted (2026-12-03) — **pnpm**.
 
+## D-008a — Dependency freshness
+
+**Status:** Accepted (2026-12-03, Stage 2). pnpm's minimum-release-age gate stays on. Packages published less than a
+day ago are not excluded from it; we pin the previous release instead (Svelte 5.59.2, vite-plugin-svelte 7.3.2).
+TypeScript is 6.0.3 because svelte-check 4.7.9 does not support TypeScript 7 yet.
+
 ## D-009 — Licence and repository hosting
 
 **Status:** Partially decided — local git repository created (2026-12-03), no remote; licence still open; owner decides (private repo? open-source licence? Note: `adblock` crate is MPL-2.0, compatible with most choices).
@@ -111,6 +117,29 @@ Done 2026-12-03: VS Build Tools 2026 (18.12) installed, repo pinned via `rust-to
 
 ## D-011 — Multiple browser profiles: patch Tauri to expose WebView2 profile names
 
-**Status:** Accepted (2026-12-03). wry already supports `ControllerOptions.ProfileName`; Tauri 2.13 does not expose it.
+**Status:** Superseded by D-012 (2026-12-03). wry already supports `ControllerOptions.ProfileName`; Tauri 2.13 does not expose it.
 We carry a minimal patch (`[patch.crates-io]`, forked crate) exposing it, and offer it upstream as a PR (only with owner's consent — publishing).
 Goal: one shared WebView2 environment (one browser process set) for the UI and all profiles, instead of a data folder per profile.
+
+## D-012 — Content webviews are our own WebView2 controllers (not Tauri webviews)
+
+**Status:** Accepted (2026-12-03), supersedes D-011 and the content part of D-003.
+
+**Context:** Tauri 2.13 unconditionally injects `isTauri`, `__TAURI_INTERNALS__` (incl. the webview label) and its IPC
+bootstrap into every webview it creates (`manager/webview.rs::prepare_pending_webview`). Web pages could detect NOVA and
+reach the IPC layer (commands were still denied by the ACL). Tauri also does not expose WebView2 profile names.
+
+**Decision:** Tauri hosts only the browser UI (one stable `WebviewWindow`, no `unstable` feature). Every tab is an
+`ICoreWebView2Controller` created by `nova-engine` directly as a child of the same window, from **one shared
+`ICoreWebView2Environment`** (also passed to the UI webview via `with_environment`). Profiles = WebView2 `ProfileName`.
+Content controllers run with `IsWebMessageEnabled=false` and `AreHostObjectsAllowed=false`: no channel from pages to the app.
+
+**Consequences:** + no Tauri code in pages; + one engine process set; + full WebView2 API; − we own controller lifecycle
+code (creation, bounds, focus, DPI, events) and must keep it on the UI thread.
+
+**Verified in Stage 2** (`nova-browser --selftest`, 3 runs, 13/13 each): no Tauri globals in pages; page `postMessage`
+never reaches the app (tripwire handler silent); `hostObjects` access throws `E_ACCESSDENIED`; UI + 2 profiles share one
+browser process; cookies and localStorage isolated between ProfileNames and shared within one. Open point: WebView2
+keeps an inert `window.chrome.webview` object in pages, which sites can use to detect WebView2 (fingerprinting, not a
+channel). Hiding it would need a document-created script; deferred to a later privacy decision.
+
