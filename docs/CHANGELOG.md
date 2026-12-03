@@ -5,10 +5,20 @@ All notable changes to this project are documented here. Format based on Keep a 
 ## [Unreleased]
 
 ### Added
+- Stage 4 (basic browser): tabs owned by Rust (`nova-tabs`: order, pinned first, opener-aware placement and close,
+  reopen closed tabs, at most 4 live views with least-recently-used discard), session restore with lazy loading
+  (`app.db` migration 0002), per-profile `nova.db` with history (FTS5 search, Polish diacritics folded) and flat
+  bookmarks, address-bar suggestions from bookmarks and history, favicons, links with `target=_blank` and
+  `window.open` open as tabs next to their opener, keyboard shortcuts in the UI and inside pages
+  (Ctrl+T/W/Shift+T/Tab/1-9/L/D/H, Alt+D, F6), tab context menu, drag to reorder, history and bookmarks panels,
+  pages follow the NOVA theme through `prefers-color-scheme`. Info notices clear themselves after 4 s.
 - Stage 3 (UI shell): Hα design (dark/light/system), frameless window with own caption buttons and Windows 11
   Snap Layouts, vertical and top-bar layouts switchable live, caption buttons above the page or in the sidebar,
   address bar with back/forward/reload/stop, collapsible + resizable sidebar, settings panel (appearance, profiles)
   shown above the page through a page snapshot (D-014). Self-test extended to 22 checks including 8 UI checks.
+
+### Changed
+- `view_*` IPC commands replaced by `tab_*`, `content_*`, `history_*`, `bookmark*` and `suggest` (32 commands).
 
 ### Fixed
 - Content views were covered by the UI webview (Stage 2): each view now has its own raised host window.

@@ -1,4 +1,4 @@
-# NOVA Browser — Testing Strategy
+# NOVA Browser â€” Testing Strategy
 
 ## Per-stage checklist (mandatory)
 1. **Build + static checks:** `powershell -File scripts/check.ps1` (fmt, clippy `-D warnings`, cargo test, stale-bindings
@@ -16,7 +16,7 @@
 | Frontend unit | `vitest` | stores, formatting, keyboard handling |
 | IPC integration | Rust tests calling command handlers with a mock app | validation, error mapping |
 | E2E | `tauri-driver` (WebDriver) | open tab, navigate, restore session, workspaces |
-| Security | dedicated suite (see SECURITY.md §5) | IPC isolation, vault tamper, log scrubbing |
+| Security | dedicated suite (see SECURITY.md Â§5) | IPC isolation, vault tamper, log scrubbing |
 | Benchmarks | own harness in `benches/` | see below |
 
 ## App self-test (`nova-browser.exe --selftest`, debug builds only)
@@ -53,6 +53,32 @@ Stage 3 UI checks (the UI is driven, results are read from native window state: 
 | Closing the overlay shows the page again in place | pass |
 | Light theme + captions back above the page | pass |
 
+Stage 4 tab checks (core state + native window state; captures in `test-results/stage4-ui/`). 31 checks in total.
+
+| Check | Stage 4 result (3 runs) |
+|---|---|
+| 6 tabs open, live views capped at 4, one visible host | pass |
+| Activating a discarded tab recreates it; exactly one page visible, in the slot | pass (failed once: test used a blocking wait inside async code; fixed in the test) |
+| `target=_blank` link opens a tab next to its opener, same profile | pass |
+| Pin moves to front; close + reopen closed tab | pass |
+| History visits recorded per profile and found by full-text search | pass |
+| Ctrl+D path bookmarks the active page | pass |
+| Page `prefers-color-scheme` follows the NOVA theme (light, dark) | pass |
+| Favicons received for loaded tabs | pass |
+| Session saved (blank tabs excluded) | pass |
+
+Unit tests added in Stage 4: `nova-tabs` 19 (placement, close/activation order, reopen, plan/discard, restore),
+`nova-data` history/bookmarks/session (FTS incl. Ĺ‚/Ăł folding, visit counts, blank tabs, favicon size cap),
+`browser.rs` 11 (effects for close/activate/new window/blocked/shortcuts), `shortcut_table` (engine), vitest
+`shortcuts.test.ts`.
+
+Stage 4 manual tests (not automated): keyboard shortcuts pressed inside a page (the table is unit-tested, the
+WebView2 accelerator path is not driven by the self-test), session restore after a real restart, drag to reorder,
+middle-click close, keyboard navigation of the tab list, OAuth-style popups that use `window.opener` (expected to fail).
+
+Memory, Stage 4 (7 tabs, at most 4 live views): 390.8 / 410.3 / 435.3 MB total, app process 11.2â€“11.4 MB. Same run,
+5 live views (engine section): 561â€“581 MB. Live sites change between runs; no medians yet.
+
 Known flake: in 1 of 4 Stage 3 runs "UI + 2 profiles = one browser process" saw `browser=2` (two of everything).
 Not reproduced in the next three runs; suspected cause is the process-tree sample picking up a still-exiting
 engine from the previous run. To be investigated with WebView2 `GetProcessInfos` in the benchmark harness.
@@ -68,14 +94,14 @@ Memory, private bytes, NOVA process + all `msedgewebview2` children (Windows 11,
 | 1 view | 281.4 MB | 283.9 MB | 291.8 MB |
 | 5 views, 1 visible | 683.6 MB | 583.3 MB | 591.9 MB |
 
-Stage 3 (same scenario, Hα UI loaded; 2 runs with memory output): UI only 193.6 / 195.7 MB, 1 view 285.3 / 286.7 MB,
-5 views 567.9 / 579.4 MB. App process 10.2–11.0 MB.
+Stage 3 (same scenario, HÎ± UI loaded; 2 runs with memory output): UI only 193.6 / 195.7 MB, 1 view 285.3 / 286.7 MB,
+5 views 567.9 / 579.4 MB. App process 10.2â€“11.0 MB.
 
-The app process itself is ~10 MB in all runs. For comparison only (different day, live sites change): Stage 1 PoC 766–779 MB,
+The app process itself is ~10 MB in all runs. For comparison only (different day, live sites change): Stage 1 PoC 766â€“779 MB,
 Chrome 158 580 MB for the same URLs. Proper 5-run medians come with the benchmark harness (Stage 12).
 
 ## Benchmark methodology (Stage 1 baseline, Stage 12 full)
-- Scenarios: 5 / 10 / 20 / 30 tabs from a fixed URL list (mix of static, news, SPA, video page) — list versioned in repo.
+- Scenarios: 5 / 10 / 20 / 30 tabs from a fixed URL list (mix of static, news, SPA, video page) â€” list versioned in repo.
 - Metrics: RAM (private working set) and CPU, **separated**: `nova.exe` vs all `msedgewebview2.exe` children
   (identified by process tree / WebView2 `GetProcessInfos`); cold & warm startup to first paint; new tab time;
   tab switch time; memory after suspend/discard.
@@ -85,9 +111,9 @@ Chrome 158 580 MB for the same URLs. Proper 5-run medians come with the benchmar
 ## Extension compatibility matrix (Stage 1 PoC, WebView2 158; re-verify in Stage 9)
 | Extension | Version | Install | Content scripts | Popup | Service worker | Notes |
 |---|---|---|---|---|---|---|
-| uBlock Origin Lite | 2026.x | ✅ | ✅ (DNR blocking + registered scripts) | ✅ | ✅ | permissions granted silently |
-| Dark Reader | 4.9.135 | ✅ | ✅ (manifest, ISOLATED + MAIN world) | ✅ | ✅ | |
-| Bitwarden | 2026.11.0 | ✅ | not verified (login flow needs account) | ✅ | ✅ | side panel untested |
-| React DevTools | current | ✅ | ✅ (chrome.scripting) | ✅ | ✅ | DevTools panel untested |
+| uBlock Origin Lite | 2026.x | âś… | âś… (DNR blocking + registered scripts) | âś… | âś… | permissions granted silently |
+| Dark Reader | 4.9.135 | âś… | âś… (manifest, ISOLATED + MAIN world) | âś… | âś… | |
+| Bitwarden | 2026.11.0 | âś… | not verified (login flow needs account) | âś… | âś… | side panel untested |
+| React DevTools | current | âś… | âś… (chrome.scripting) | âś… | âś… | DevTools panel untested |
 
 Source of truth: `poc/results/selftest.json`, `poc/results/selftest-ext-relaunch.json`.

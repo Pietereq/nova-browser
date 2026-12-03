@@ -3,7 +3,7 @@
 > Status: **Stage 2 (foundation) implemented.** Sections 0 and 2 describe what exists; sections 4–7 are still the
 > design for later stages. Where the original Stage 0 design was changed, section 0 says so and why.
 
-## 0. As built after Stage 3
+## 0. As built after Stage 4
 
 | Piece | Where | State |
 |---|---|---|
@@ -11,9 +11,12 @@
 | URL/navigation policy, `Secret<T>` | `crates/nova-security` | done, table-tested |
 | SQLite + versioned migrations | `crates/nova-storage` | done |
 | Settings (typed, merge-patch, recovery), profiles | `crates/nova-data` | done |
-| WebView2 host: own controllers, profiles, events | `crates/nova-engine` | done (no tabs yet) |
+| WebView2 host: own controllers, profiles, events, favicons, page shortcuts | `crates/nova-engine` | done |
+| Tab model (pure, no engine) | `crates/nova-tabs` | done (Stage 4), 19 tests |
+| History, bookmarks, session | `crates/nova-data` | done (Stage 4) |
+| Browser state: tabs ↔ engine views, effects | `src-tauri/src/browser.rs` | done (Stage 4) |
 | Window chrome: frameless, custom caption buttons + Snap Layouts | `src-tauri/src/window_chrome.rs` | done (Stage 3) |
-| Svelte UI shell (Hα, two layouts, overlays, settings) | `src/` | done for one page; tabs are Stage 4 |
+| Svelte UI shell (Hα, two layouts, overlays, settings, tabs, history, bookmarks) | `src/` | done |
 
 **Changes from the Stage 0 design (all agreed):**
 - **Content views are our own WebView2 controllers (D-012)**, not Tauri webviews. Tauri injects its IPC bootstrap
@@ -53,9 +56,30 @@ Note: WebView2 still exposes an inert `window.chrome.webview` object to pages (f
 - **Layouts (D-013).** `appearance.layout` = `vertical` | `topBar`, `appearance.captionPlacement` = `abovePage` |
   `sidebar` (vertical only), `sidebar.width` 180–480, `sidebar.collapsed`. All switch live, no restart.
 
+**Stage 4 additions.**
+- **Rust owns tab state.** `BrowserState` (in `AppCore`) holds a `nova_tabs::TabStrip` and the runtime state of each
+  view (loading, back/forward, crashed). Commands and engine events change it and return `Effect`s that run on the
+  UI thread (`browser::run_effects`); every change publishes a full `BrowserSnapshot` on `browser://tabs`. The UI only
+  renders snapshots. `TabStrip::plan` decides which views exist: the active one is shown, at most
+  `MAX_LIVE_VIEWS = 4` live views, the least recently used beyond that are closed (discarded) and recreated from their
+  URL on activation. A discarded tab loses its back/forward list (WebView2 cannot serialise it).
+- **Session** lives in `app.db` (`session_tabs`, migration 0002, cascades on profile delete), not in a per-profile file
+  as planned in §6, because one window can mix profiles. Saved every 1.5 s when dirty and on exit; restored lazily
+  (only the active tab gets a view). Blank tabs are not saved; favicons up to 32 KB are.
+- **Per-profile `Profiles/<uuid>/nova.db`** (`PROFILE_MIGRATIONS`): `history_urls` + `history_visits`, `history_fts`
+  (FTS5, `unicode61 remove_diacritics 2`, ł/Ł folded in triggers because unicode61 does not decompose it),
+  `bookmarks` (flat, url unique; folders later). Only http(s) URLs are recorded.
+- **New windows** (`target=_blank`, `window.open`) become tabs after their opener in the same profile, in the
+  foreground when user-initiated. They are opened without an `opener` relationship (OAuth popups that post back to
+  `window.opener` will not work yet).
+- **Shortcuts inside pages** come from WebView2 `AcceleratorKeyPressed` (`nova_engine::shortcut_for`); the same table
+  exists in TS for when the UI has focus. Address bar / bookmark / history shortcuts move focus to the UI webview.
+- **Page colour scheme** follows the NOVA theme via `ICoreWebView2Profile::SetPreferredColorScheme`.
+
 **IPC surface (UI webview only, `capabilities/ui.json`):** `app_info`, `ui_ready`, `log_from_ui`, `settings_get`,
-`settings_update`, `profiles_list`, `profile_create|rename|delete`, `view_create|navigate|close|set_bounds|set_visible`,
-`view_history` (back/forward/reload/stop), `view_capture`, `window_set_caption_buttons`, plus the window permissions
+`settings_update`, `profiles_list`, `profile_create|rename|delete`, `browser_state`, `content_set_rect|set_overlay|capture`,
+`tab_new|navigate|activate|close|move|set_pinned|set_profile|history|shortcut`, `history_search|list|delete|clear`,
+`bookmarks_list`, `bookmark_toggle_active|remove|rename`, `suggest`, `window_set_caption_buttons`, plus the window permissions
 `start-dragging`, `minimize`, `toggle-maximize`, `close` (keyboard activation of the caption buttons).
 Errors are `AppError { code, message, field }`; storage/engine internals go to the log, never to the UI.
 
