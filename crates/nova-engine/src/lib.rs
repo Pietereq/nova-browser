@@ -44,6 +44,54 @@ pub enum HistoryAction {
     Stop,
 }
 
+/// Preferred colour scheme reported to pages (`prefers-color-scheme`), per WebView2 profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ColorScheme {
+    #[default]
+    Auto,
+    Light,
+    Dark,
+}
+
+/// Browser shortcuts the app handles itself. Keys WebView2 already handles in pages (reload, back/forward,
+/// find, zoom, print, DevTools) are not listed and keep their native behaviour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shortcut {
+    NewTab,
+    CloseTab,
+    ReopenClosedTab,
+    NextTab,
+    PreviousTab,
+    /// Ctrl+1..8 select that tab, Ctrl+9 the last one.
+    SelectTab(u8),
+    LastTab,
+    FocusAddress,
+    Bookmark,
+    History,
+}
+
+/// Maps a key press to a shortcut. `vk` is a Windows virtual-key code. Pure, so it is unit-tested.
+pub fn shortcut_for(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Shortcut> {
+    const VK_TAB: u32 = 0x09;
+    const VK_F6: u32 = 0x75;
+    let key = char::from_u32(vk).filter(|c| c.is_ascii_alphanumeric());
+    match (ctrl, shift, alt, vk, key) {
+        (true, false, false, _, Some('T')) => Some(Shortcut::NewTab),
+        (true, true, false, _, Some('T')) => Some(Shortcut::ReopenClosedTab),
+        (true, false, false, _, Some('W')) => Some(Shortcut::CloseTab),
+        (true, false, false, VK_TAB, _) => Some(Shortcut::NextTab),
+        (true, true, false, VK_TAB, _) => Some(Shortcut::PreviousTab),
+        (true, false, false, _, Some(c @ '1'..='8')) => Some(Shortcut::SelectTab(c as u8 - b'0')),
+        (true, false, false, _, Some('9')) => Some(Shortcut::LastTab),
+        (true, false, false, _, Some('L')) | (false, false, true, _, Some('D')) | (false, false, false, VK_F6, _) => {
+            Some(Shortcut::FocusAddress)
+        }
+        (true, false, false, _, Some('D')) => Some(Shortcut::Bookmark),
+        (true, false, false, _, Some('H')) => Some(Shortcut::History),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum EngineEvent {
     /// The controller exists; pending bounds/visibility/URL were applied.
@@ -83,10 +131,21 @@ pub enum EngineEvent {
         url: String,
         reason: &'static str,
     },
-    /// `window.open` / target=_blank. Suppressed; the app decides what to do (tabs arrive in Stage 4).
+    /// `window.open` / target=_blank. No popup window is created; the app opens a tab instead.
     NewWindowRequested {
         view: ViewId,
         url: String,
+        user_initiated: bool,
+    },
+    /// The page's favicon changed. `png` is empty when the page has none.
+    FaviconChanged {
+        view: ViewId,
+        png: Vec<u8>,
+    },
+    /// A browser shortcut was pressed while the page had keyboard focus (already marked handled).
+    Shortcut {
+        view: ViewId,
+        shortcut: Shortcut,
     },
     ProcessFailed {
         view: ViewId,
@@ -125,3 +184,31 @@ impl From<webview2_com::Error> for EngineError {
 }
 
 pub type Result<T> = std::result::Result<T, EngineError>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shortcut_table() {
+        let k = |c: char| c as u32;
+        assert_eq!(shortcut_for(k('T'), true, false, false), Some(Shortcut::NewTab));
+        assert_eq!(shortcut_for(k('T'), true, true, false), Some(Shortcut::ReopenClosedTab));
+        assert_eq!(shortcut_for(k('W'), true, false, false), Some(Shortcut::CloseTab));
+        assert_eq!(shortcut_for(0x09, true, false, false), Some(Shortcut::NextTab));
+        assert_eq!(shortcut_for(0x09, true, true, false), Some(Shortcut::PreviousTab));
+        assert_eq!(shortcut_for(k('1'), true, false, false), Some(Shortcut::SelectTab(1)));
+        assert_eq!(shortcut_for(k('8'), true, false, false), Some(Shortcut::SelectTab(8)));
+        assert_eq!(shortcut_for(k('9'), true, false, false), Some(Shortcut::LastTab));
+        assert_eq!(shortcut_for(k('L'), true, false, false), Some(Shortcut::FocusAddress));
+        assert_eq!(shortcut_for(k('D'), false, false, true), Some(Shortcut::FocusAddress));
+        assert_eq!(shortcut_for(0x75, false, false, false), Some(Shortcut::FocusAddress));
+        assert_eq!(shortcut_for(k('D'), true, false, false), Some(Shortcut::Bookmark));
+        assert_eq!(shortcut_for(k('H'), true, false, false), Some(Shortcut::History));
+        // Left to WebView2 / the page.
+        assert_eq!(shortcut_for(k('R'), true, false, false), None);
+        assert_eq!(shortcut_for(k('F'), true, false, false), None);
+        assert_eq!(shortcut_for(k('T'), false, false, false), None);
+        assert_eq!(shortcut_for(k('W'), true, false, true), None);
+    }
+}

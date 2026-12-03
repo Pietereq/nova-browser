@@ -17,10 +17,11 @@ use windows::Win32::System::Com::{
     CoInitializeEx, IStream, COINIT_APARTMENTTHREADED, STATFLAG_NONAME, STATSTG, STREAM_SEEK_SET,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::util::take_pwstr;
-use crate::{Bounds, EngineError, EngineEvent, HistoryAction, ProfileSpec, Result, ViewId};
+use crate::{shortcut_for, Bounds, ColorScheme, EngineError, EngineEvent, HistoryAction, ProfileSpec, Result, ViewId};
 
 pub struct EnvironmentConfig<'a> {
     /// WebView2 user data folder; all profiles live inside it.
@@ -87,6 +88,7 @@ struct Inner {
     views: HashMap<ViewId, View>,
     next_id: ViewId,
     sink: Rc<dyn Fn(EngineEvent)>,
+    color_scheme: ColorScheme,
 }
 
 /// Owns all content views of one parent window. `!Send`: lives on the UI thread.
@@ -163,7 +165,14 @@ fn inner_rect(b: Bounds) -> RECT {
 impl EngineHost {
     pub fn new(env: ICoreWebView2Environment, parent: HWND, sink: impl Fn(EngineEvent) + 'static) -> Self {
         Self {
-            inner: Rc::new(RefCell::new(Inner { env, parent, views: HashMap::new(), next_id: 1, sink: Rc::new(sink) })),
+            inner: Rc::new(RefCell::new(Inner {
+                env,
+                parent,
+                views: HashMap::new(),
+                next_id: 1,
+                sink: Rc::new(sink),
+                color_scheme: ColorScheme::Auto,
+            })),
         }
     }
 
@@ -230,7 +239,8 @@ impl EngineHost {
                 }
                 return Ok(());
             };
-            if let Err(e) = configure(&controller, id, sink.clone()) {
+            let scheme = inner_rc.borrow().color_scheme;
+            if let Err(e) = configure(&controller, id, sink.clone(), scheme) {
                 tracing::error!(view = id, error = %e, "configuring content view failed");
             }
             // SAFETY: valid controller, UI thread.
@@ -312,8 +322,32 @@ impl EngineHost {
             raise(host);
         }
         // SAFETY: valid controller, UI thread.
-        self.with_controller(id, |c| unsafe { c.SetIsVisible(visible) })?.transpose()?;
+        self.with_controller(id, |c| unsafe {
+            c.SetIsVisible(visible)?;
+            set_memory_target(c, visible);
+            Ok::<_, windows::core::Error>(())
+        })?
+        .transpose()?;
         Ok(())
+    }
+
+    /// Sets `prefers-color-scheme` for every profile in use now and for views created later.
+    pub fn set_color_scheme(&self, scheme: ColorScheme) {
+        let controllers: Vec<ICoreWebView2Controller> = {
+            let mut inner = self.inner.borrow_mut();
+            inner.color_scheme = scheme;
+            inner
+                .views
+                .values()
+                .filter_map(|v| match &v.state {
+                    ViewState::Ready(c) => Some(c.clone()),
+                    ViewState::Creating => None,
+                })
+                .collect()
+        };
+        for c in controllers {
+            apply_color_scheme(&c, scheme);
+        }
     }
 
     /// Native window hosting a view (diagnostics and tests).
@@ -465,7 +499,44 @@ impl Drop for EngineHost {
 }
 
 /// Hardens a fresh controller and wires its events to the sink.
-fn configure(controller: &ICoreWebView2Controller, id: ViewId, sink: Rc<dyn Fn(EngineEvent)>) -> Result<()> {
+/// Hidden views ask WebView2 to keep memory low (ICoreWebView2_19, best effort).
+fn set_memory_target(c: &ICoreWebView2Controller, visible: bool) {
+    let level = if visible {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+    } else {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+    };
+    // SAFETY: valid controller, UI thread.
+    unsafe {
+        if let Ok(core) = c.CoreWebView2().and_then(|w| w.cast::<ICoreWebView2_19>()) {
+            let _ = core.SetMemoryUsageTargetLevel(level);
+        }
+    }
+}
+
+fn apply_color_scheme(c: &ICoreWebView2Controller, scheme: ColorScheme) {
+    let value = match scheme {
+        ColorScheme::Auto => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_AUTO,
+        ColorScheme::Light => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT,
+        ColorScheme::Dark => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
+    };
+    // SAFETY: valid controller, UI thread.
+    unsafe {
+        if let Ok(profile) = c.CoreWebView2().and_then(|w| w.cast::<ICoreWebView2_13>()).and_then(|w| w.Profile()) {
+            if let Err(e) = profile.SetPreferredColorScheme(value) {
+                tracing::warn!(error = %e.message(), "setting preferred colour scheme failed");
+            }
+        }
+    }
+}
+
+fn configure(
+    controller: &ICoreWebView2Controller,
+    id: ViewId,
+    sink: Rc<dyn Fn(EngineEvent)>,
+    scheme: ColorScheme,
+) -> Result<()> {
+    apply_color_scheme(controller, scheme);
     // SAFETY: COM calls on the UI thread on a just-created controller; handlers only capture
     // `id` and `sink` (no borrow of the host), so re-entrancy cannot double-borrow the RefCell.
     unsafe {
@@ -581,8 +652,10 @@ fn configure(controller: &ICoreWebView2Controller, id: ViewId, sink: Rc<dyn Fn(E
                 let Some(args) = args else { return Ok(()) };
                 let mut p = PWSTR::null();
                 args.Uri(&mut p)?;
-                args.SetHandled(true)?; // no unmanaged popup windows
-                s(EngineEvent::NewWindowRequested { view: id, url: take_pwstr(p) });
+                let mut user = BOOL(0);
+                let _ = args.IsUserInitiated(&mut user);
+                args.SetHandled(true)?; // no unmanaged popup windows; the app opens a tab
+                s(EngineEvent::NewWindowRequested { view: id, url: take_pwstr(p), user_initiated: user.as_bool() });
                 Ok(())
             })),
             &mut token,
@@ -605,6 +678,53 @@ fn configure(controller: &ICoreWebView2Controller, id: ViewId, sink: Rc<dyn Fn(E
                 &mut token,
             )?;
         }
+
+        // Favicons (ICoreWebView2_15, best effort): fetched as PNG whenever the page's icon changes.
+        if let Ok(core15) = core.cast::<ICoreWebView2_15>() {
+            let s = sink.clone();
+            core15.add_FaviconChanged(
+                &FaviconChangedEventHandler::create(Box::new(move |wv, _| {
+                    let Some(wv) = wv.and_then(|w| w.cast::<ICoreWebView2_15>().ok()) else { return Ok(()) };
+                    let s = s.clone();
+                    let done = GetFaviconCompletedHandler::create(Box::new(move |hr, stream| {
+                        let png = match (hr, stream) {
+                            // SAFETY: the stream is owned by this callback and not written elsewhere.
+                            (Ok(()), Some(st)) => read_stream(&st).unwrap_or_default(),
+                            _ => vec![],
+                        };
+                        s(EngineEvent::FaviconChanged { view: id, png });
+                        Ok(())
+                    }));
+                    wv.GetFavicon(COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG, &done)?;
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+        }
+
+        // App shortcuts must work while the page has focus. Only the keys in `shortcut_for` are taken;
+        // everything else (including WebView2's own reload/back/find/zoom keys) passes through untouched.
+        let s = sink.clone();
+        controller.add_AcceleratorKeyPressed(
+            &AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut kind = COREWEBVIEW2_KEY_EVENT_KIND(0);
+                args.KeyEventKind(&mut kind)?;
+                if kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN {
+                    return Ok(());
+                }
+                let mut vk = 0u32;
+                args.VirtualKey(&mut vk)?;
+                let down = |k: u16| GetKeyState(k as i32) < 0;
+                let (ctrl, shift, alt) = (down(0x11), down(0x10), down(0x12));
+                if let Some(shortcut) = shortcut_for(vk, ctrl, shift, alt) {
+                    args.SetHandled(true)?;
+                    s(EngineEvent::Shortcut { view: id, shortcut });
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
 
         let s = sink;
         core.add_ProcessFailed(
