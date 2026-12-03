@@ -20,7 +20,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::util::take_pwstr;
-use crate::{Bounds, EngineError, EngineEvent, ProfileSpec, Result, ViewId};
+use crate::{Bounds, EngineError, EngineEvent, HistoryAction, ProfileSpec, Result, ViewId};
 
 pub struct EnvironmentConfig<'a> {
     /// WebView2 user data folder; all profiles live inside it.
@@ -339,6 +339,24 @@ impl EngineHost {
         Ok(())
     }
 
+    /// Back / forward / reload / stop. A no-op while the view is still being created.
+    pub fn history(&self, id: ViewId, action: HistoryAction) -> Result<()> {
+        self.with_controller(id, |c| {
+            // SAFETY: valid controller, UI thread.
+            unsafe {
+                let core = c.CoreWebView2()?;
+                match action {
+                    HistoryAction::Back => core.GoBack(),
+                    HistoryAction::Forward => core.GoForward(),
+                    HistoryAction::Reload => core.Reload(),
+                    HistoryAction::Stop => core.Stop(),
+                }
+            }
+        })?
+        .transpose()?;
+        Ok(())
+    }
+
     /// Must be called when the parent window moves, so popups (selects, menus) open at the right place.
     pub fn notify_parent_moved(&self) {
         for v in self.inner.borrow().views.values() {
@@ -496,6 +514,24 @@ fn configure(controller: &ICoreWebView2Controller, id: ViewId, sink: Rc<dyn Fn(E
                     let _ = a2.HttpStatusCode(&mut status);
                 }
                 s(EngineEvent::NavigationCompleted { view: id, success: ok.as_bool(), http_status: status });
+                Ok(())
+            })),
+            &mut token,
+        )?;
+
+        let s = sink.clone();
+        core.add_HistoryChanged(
+            &HistoryChangedEventHandler::create(Box::new(move |wv, _| {
+                if let Some(wv) = wv {
+                    let (mut back, mut fwd) = (BOOL::default(), BOOL::default());
+                    wv.CanGoBack(&mut back)?;
+                    wv.CanGoForward(&mut fwd)?;
+                    s(EngineEvent::HistoryChanged {
+                        view: id,
+                        can_go_back: back.as_bool(),
+                        can_go_forward: fwd.as_bool(),
+                    });
+                }
                 Ok(())
             })),
             &mut token,

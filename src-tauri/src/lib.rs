@@ -43,6 +43,8 @@ pub fn run() {
             commands::view_set_bounds,
             commands::view_set_visible,
             commands::window_set_caption_buttons,
+            commands::view_history,
+            commands::view_capture,
         ])
         .setup(move |app| {
             // The self-test uses a throwaway data folder so it never touches real user data.

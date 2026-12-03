@@ -28,6 +28,8 @@ uuid.workspace = true
 tauri = { version = "2.13", features = [] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tracing-appender = "0.2"
+# Page snapshots for overlays travel to the UI as data URLs (already in the lockfile via Tauri).
+base64 = "0.23"
 
 [target.'cfg(windows)'.dependencies]
 webview2-com.workspace = true

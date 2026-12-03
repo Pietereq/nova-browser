@@ -21,6 +21,8 @@
     "allow-view-set-bounds",
     "allow-view-set-visible",
     "allow-window-set-caption-buttons",
+    "allow-view-history",
+    "allow-view-capture",
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize",
     "core:window:allow-minimize",

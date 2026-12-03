@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-view-capture"
+description = "Enables the view_capture command without any pre-configured scope."
+commands.allow = ["view_capture"]
+
+[[permission]]
+identifier = "deny-view-capture"
+description = "Denies the view_capture command without any pre-configured scope."
+commands.deny = ["view_capture"]

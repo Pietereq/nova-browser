@@ -17,6 +17,8 @@ fn main() {
         "view_set_bounds",
         "view_set_visible",
         "window_set_caption_buttons",
+        "view_history",
+        "view_capture",
     ]));
     // Custom manifest: Common Controls v6 + Windows 10/11 supportedOS (see the file for why).
     let attributes = attributes.windows_attributes(

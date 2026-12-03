@@ -36,6 +36,28 @@ pub enum Theme {
     System,
 }
 
+/// Main window layout (D-013).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum Layout {
+    /// Navigation, address bar and tabs in the sidebar.
+    Vertical,
+    /// Tabs in the sidebar, navigation and address bar in a top bar.
+    TopBar,
+}
+
+/// Where the window's caption buttons sit in the vertical layout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum CaptionPlacement {
+    /// A 32 px strip above the page (Windows convention).
+    AbovePage,
+    /// The top row of the sidebar (page keeps full height).
+    Sidebar,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]
 #[ts(export)]
@@ -44,6 +66,8 @@ pub struct Appearance {
     /// `#rrggbb`
     pub accent_color: String,
     pub animations: bool,
+    pub layout: Layout,
+    pub caption_placement: CaptionPlacement,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -96,7 +120,13 @@ impl Default for Settings {
 }
 impl Default for Appearance {
     fn default() -> Self {
-        Self { theme: Theme::Dark, accent_color: "#7c6cff".into(), animations: true }
+        Self {
+            theme: Theme::Dark,
+            accent_color: "#ff6b81".into(),
+            animations: true,
+            layout: Layout::Vertical,
+            caption_placement: CaptionPlacement::AbovePage,
+        }
     }
 }
 impl Default for SidebarSettings {
@@ -257,7 +287,7 @@ mod tests {
             update(&db, &Settings::default(), &json!({"appearance": {"theme": "light"}, "sidebar": {"width": 300}}))
                 .unwrap();
         assert_eq!(s.appearance.theme, Theme::Light);
-        assert_eq!(s.appearance.accent_color, "#7c6cff"); // untouched sibling kept
+        assert_eq!(s.appearance.accent_color, Appearance::default().accent_color); // untouched sibling kept
         assert_eq!(s.sidebar.width, 300);
         assert_eq!(load(&db).unwrap().settings, s);
     }
@@ -311,5 +341,31 @@ mod tests {
         assert_eq!(l.settings, Settings::default());
         let raw: String = db.conn().query_row("SELECT value_json FROM settings", [], |r| r.get(0)).unwrap();
         assert_eq!(raw, "{broken");
+    }
+
+    #[test]
+    fn stage2_document_loads_with_new_layout_defaults() {
+        let db = db();
+        let stage2 = r##"{"schemaVersion":1,"appearance":{"theme":"light","accentColor":"#7c6cff","animations":false},"sidebar":{"width":300,"collapsed":true}}"##;
+        db.conn()
+            .execute(
+                "INSERT INTO settings(key, value_json, updated_at) VALUES ('app', ?1, 0)",
+                nova_storage::rusqlite::params![stage2],
+            )
+            .unwrap();
+        let loaded = load(&db).unwrap();
+        assert!(!loaded.recovered);
+        let a = &loaded.settings.appearance;
+        assert_eq!((a.theme, a.animations), (Theme::Light, false));
+        assert_eq!((a.layout, a.caption_placement), (Layout::Vertical, CaptionPlacement::AbovePage));
+        assert_eq!(loaded.settings.sidebar.width, 300);
+        let s = update(
+            &db,
+            &loaded.settings,
+            &serde_json::json!({"appearance": {"layout": "topBar", "captionPlacement": "sidebar"}}),
+        )
+        .unwrap();
+        assert_eq!((s.appearance.layout, s.appearance.caption_placement), (Layout::TopBar, CaptionPlacement::Sidebar));
+        assert!(update(&db, &s, &serde_json::json!({"appearance": {"layout": "diagonal"}})).is_err());
     }
 }

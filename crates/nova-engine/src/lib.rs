@@ -36,6 +36,14 @@ pub struct ProfileSpec {
     pub in_private: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryAction {
+    Back,
+    Forward,
+    Reload,
+    Stop,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum EngineEvent {
     /// The controller exists; pending bounds/visibility/URL were applied.
@@ -54,6 +62,12 @@ pub enum EngineEvent {
         view: ViewId,
         success: bool,
         http_status: i32,
+    },
+    /// Back/forward availability changed.
+    HistoryChanged {
+        view: ViewId,
+        can_go_back: bool,
+        can_go_forward: bool,
     },
     SourceChanged {
         view: ViewId,

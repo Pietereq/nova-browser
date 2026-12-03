@@ -32,6 +32,7 @@ pub enum ViewEvent {
     Loading { view: ViewId, url: String },
     Loaded { view: ViewId, success: bool, http_status: i32 },
     UrlChanged { view: ViewId, url: String },
+    History { view: ViewId, can_go_back: bool, can_go_forward: bool },
     TitleChanged { view: ViewId, title: String },
     Blocked { view: ViewId, url: String, reason: String },
     NewWindowRequested { view: ViewId, url: String },
@@ -48,6 +49,9 @@ impl From<&EngineEvent> for ViewEvent {
                 Self::Loaded { view, success, http_status }
             }
             EngineEvent::SourceChanged { view, url } => Self::UrlChanged { view, url },
+            EngineEvent::HistoryChanged { view, can_go_back, can_go_forward } => {
+                Self::History { view, can_go_back, can_go_forward }
+            }
             EngineEvent::TitleChanged { view, title } => Self::TitleChanged { view, title },
             EngineEvent::NavigationBlocked { view, url, reason } => Self::Blocked { view, url, reason: reason.into() },
             EngineEvent::NewWindowRequested { view, url } => Self::NewWindowRequested { view, url },

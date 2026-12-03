@@ -141,6 +141,46 @@ pub async fn window_set_caption_buttons(app: AppHandle, rects: Option<CaptionRec
         .map_err(|_| AppError::new(ErrorCode::Internal, "window did not respond"))?
 }
 
+#[derive(Debug, Clone, Copy, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum HistoryCommand {
+    Back,
+    Forward,
+    Reload,
+    Stop,
+}
+
+#[tauri::command]
+pub async fn view_history(app: AppHandle, view: ViewId, action: HistoryCommand) -> AppResult<()> {
+    use nova_engine::HistoryAction as A;
+    let action = match action {
+        HistoryCommand::Back => A::Back,
+        HistoryCommand::Forward => A::Forward,
+        HistoryCommand::Reload => A::Reload,
+        HistoryCommand::Stop => A::Stop,
+    };
+    Ok(bridge::call(&app, move |h| h.history(view, action)).await??)
+}
+
+/// JPEG snapshot of a view's visible area as a `data:` URL, drawn under UI overlays (D-014).
+#[tauri::command]
+pub async fn view_capture(app: AppHandle, view: ViewId) -> AppResult<String> {
+    use base64::Engine as _;
+    let (tx, rx) = std::sync::mpsc::channel();
+    bridge::call(&app, move |h| {
+        h.capture_preview(view, false, move |r| {
+            let _ = tx.send(r);
+        })
+    })
+    .await??;
+    let bytes = tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(std::time::Duration::from_secs(5)))
+        .await
+        .map_err(|e| AppError::internal("join", e))?
+        .map_err(|_| AppError::new(ErrorCode::Engine, "The page snapshot timed out."))??;
+    Ok(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
 #[tauri::command]
 pub async fn view_set_visible(app: AppHandle, view: ViewId, visible: bool) -> AppResult<()> {
     Ok(bridge::call(&app, move |h| h.set_visible(view, visible)).await??)

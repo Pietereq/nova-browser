@@ -3,4 +3,4 @@
 /**
  * Engine events as the UI sees them.
  */
-export type ViewEvent = { "kind": "ready", view: number, } | { "kind": "createFailed", view: number, } | { "kind": "loading", view: number, url: string, } | { "kind": "loaded", view: number, success: boolean, httpStatus: number, } | { "kind": "urlChanged", view: number, url: string, } | { "kind": "titleChanged", view: number, title: string, } | { "kind": "blocked", view: number, url: string, reason: string, } | { "kind": "newWindowRequested", view: number, url: string, } | { "kind": "crashed", view: number, };
+export type ViewEvent = { "kind": "ready", view: number, } | { "kind": "createFailed", view: number, } | { "kind": "loading", view: number, url: string, } | { "kind": "loaded", view: number, success: boolean, httpStatus: number, } | { "kind": "urlChanged", view: number, url: string, } | { "kind": "history", view: number, canGoBack: boolean, canGoForward: boolean, } | { "kind": "titleChanged", view: number, title: string, } | { "kind": "blocked", view: number, url: string, reason: string, } | { "kind": "newWindowRequested", view: number, url: string, } | { "kind": "crashed", view: number, };
