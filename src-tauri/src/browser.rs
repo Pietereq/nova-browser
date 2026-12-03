@@ -3,12 +3,16 @@
 //! [`BrowserState`] turns engine events and user commands into [`Effect`]s without touching the engine, so the
 //! rules are unit-tested. [`run_effects`] executes them on the UI thread: it reconciles engine views with the
 //! tab plan, writes history, and sends the tab list to the UI.
+//!
+//! Workspaces (D-017): the window shows one workspace; every workspace has exactly one profile, and new tabs
+//! get the profile of their workspace (links: of their opener, which is the same).
 
 use std::collections::HashMap;
 
 use base64::Engine as _;
+use nova_data::workspaces::Workspace;
 use nova_engine::{EngineEvent, EngineHost, HistoryAction, Shortcut, ViewId};
-use nova_tabs::{Op, Placement, TabId, TabStrip};
+use nova_tabs::{GroupId, Op, Placement, TabId, TabStrip, WorkspaceId};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use ts_rs::TS;
@@ -38,7 +42,9 @@ struct Runtime {
 pub struct TabInfo {
     #[ts(type = "number")]
     pub id: TabId,
+    pub workspace_id: Uuid,
     pub profile_id: Uuid,
+    pub group_id: Option<Uuid>,
     pub url: String,
     pub title: String,
     pub favicon: Option<String>,
@@ -54,10 +60,26 @@ pub struct TabInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
+pub struct GroupInfo {
+    pub id: Uuid,
+    pub workspace_id: Uuid,
+    pub name: String,
+    pub color: String,
+    pub collapsed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct BrowserSnapshot {
+    /// Tabs of every workspace, in window order (the UI lists the current workspace's, tab search uses all).
     pub tabs: Vec<TabInfo>,
+    /// Active tab of the current workspace.
     #[ts(type = "number | null")]
     pub active_id: Option<TabId>,
+    pub current_workspace: Uuid,
+    pub workspaces: Vec<Workspace>,
+    pub groups: Vec<GroupInfo>,
     pub can_reopen: bool,
     /// The active tab's page is bookmarked in its profile.
     pub active_bookmarked: bool,
@@ -71,6 +93,7 @@ pub enum UiAction {
     FocusAddress,
     Bookmark,
     History,
+    SearchTabs,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -107,6 +130,7 @@ pub enum TabShortcut {
     PreviousTab,
     SelectTab { number: u8 },
     LastTab,
+    SelectWorkspace { number: u8 },
 }
 
 impl From<TabShortcut> for Shortcut {
@@ -119,6 +143,7 @@ impl From<TabShortcut> for Shortcut {
             TabShortcut::PreviousTab => Shortcut::PreviousTab,
             TabShortcut::SelectTab { number } => Shortcut::SelectTab(number),
             TabShortcut::LastTab => Shortcut::LastTab,
+            TabShortcut::SelectWorkspace { number } => Shortcut::Workspace(number),
         }
     }
 }
@@ -155,8 +180,19 @@ pub enum Effect {
     FocusPage,
 }
 
+/// Why a workspace operation was refused (mapped to a user message by the command layer).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    NoSuchTab,
+    NoSuchWorkspace,
+    NoSuchGroup,
+    LastWorkspace,
+}
+
 pub struct BrowserState {
     pub strip: TabStrip,
+    /// Workspaces in switcher order (kept in sync with `app.db` by `AppCore`).
+    pub workspaces: Vec<Workspace>,
     runtime: HashMap<TabId, Runtime>,
     /// Content rectangle reported by the UI; no views are shown before the first one.
     pub content: Option<CssRect>,
@@ -170,8 +206,17 @@ fn favicon_data_url(png: &[u8]) -> Option<String> {
 }
 
 impl BrowserState {
-    pub fn new(strip: TabStrip) -> Self {
-        Self { strip, runtime: HashMap::new(), content: None, overlay: false }
+    pub fn new(strip: TabStrip, workspaces: Vec<Workspace>) -> Self {
+        Self { strip, workspaces, runtime: HashMap::new(), content: None, overlay: false }
+    }
+
+    pub fn workspace(&self, id: WorkspaceId) -> Option<&Workspace> {
+        self.workspaces.iter().find(|w| w.id == id)
+    }
+
+    /// Profile of the current workspace (new tabs use it).
+    pub fn current_profile(&self) -> Option<Uuid> {
+        self.workspace(self.strip.current()).map(|w| w.profile_id)
     }
 
     pub fn snapshot(&self) -> BrowserSnapshot {
@@ -187,7 +232,9 @@ impl BrowserState {
                 };
                 TabInfo {
                     id: t.id,
+                    workspace_id: t.workspace,
                     profile_id: t.profile,
+                    group_id: t.group,
                     url: t.url.clone(),
                     title: t.title.clone(),
                     favicon: t.favicon.clone(),
@@ -200,24 +247,48 @@ impl BrowserState {
                 }
             })
             .collect();
+        let groups = self
+            .strip
+            .groups()
+            .iter()
+            .map(|g| GroupInfo {
+                id: g.id,
+                workspace_id: g.workspace,
+                name: g.name.clone(),
+                color: g.color.clone(),
+                collapsed: g.collapsed,
+            })
+            .collect();
         BrowserSnapshot {
             tabs,
             active_id: self.strip.active(),
+            current_workspace: self.strip.current(),
+            workspaces: self.workspaces.clone(),
+            groups,
             can_reopen: self.strip.can_reopen(),
             active_bookmarked: false,
         }
     }
 
-    /// Opens a tab. `url` empty = blank tab (address bar focused by the UI).
-    pub fn open(&mut self, profile: Uuid, url: &str, opener: Option<TabId>, background: bool) -> (TabId, Vec<Effect>) {
-        let placement = opener.map(Placement::AfterOpener).unwrap_or(Placement::End);
+    /// Opens a tab in the current workspace (or next to `opener`, in its workspace). `url` empty = blank tab
+    /// (address bar focused by the UI).
+    pub fn open(&mut self, url: &str, opener: Option<TabId>, background: bool) -> (Option<TabId>, Vec<Effect>) {
+        let profile = match opener.and_then(|o| self.strip.get(o)) {
+            Some(o) => Some(o.profile),
+            None => self.current_profile(),
+        };
+        let Some(profile) = profile else { return (None, vec![]) };
+        let placement = match opener.filter(|o| self.strip.get(*o).is_some()) {
+            Some(o) => Placement::AfterOpener(o),
+            None => Placement::End,
+        };
         let id = self.strip.open(profile, url, placement, !background);
         let mut fx = vec![Effect::Sync];
         if url.is_empty() && !background {
             fx.push(Effect::Emit(BrowserEvent::Ui { action: UiAction::FocusAddress }));
             fx.push(Effect::FocusUi);
         }
-        (id, fx)
+        (Some(id), fx)
     }
 
     /// Loads `url` (already resolved and checked) in a tab.
@@ -249,6 +320,7 @@ impl BrowserState {
         }
     }
 
+    /// Activates a tab (a tab of another workspace switches to it: tab search).
     pub fn activate(&mut self, tab: TabId) -> Vec<Effect> {
         if self.strip.activate(tab) {
             vec![Effect::Sync]
@@ -257,30 +329,161 @@ impl BrowserState {
         }
     }
 
-    /// Closes a tab. The window always keeps one tab: closing the last opens a blank one in its profile.
-    pub fn close(&mut self, tab: TabId) -> Vec<Effect> {
-        let Some(profile) = self.strip.get(tab).map(|t| t.profile) else { return vec![] };
-        self.strip.close(tab);
-        self.runtime.remove(&tab);
-        if self.strip.tabs().is_empty() {
-            return self.open(profile, "", None, false).1;
+    /// The current workspace always shows a tab: when it has none left, a blank one opens.
+    fn ensure_current_has_tab(&mut self, fx: &mut Vec<Effect>) {
+        if self.strip.visible().is_empty() {
+            fx.extend(self.open("", None, false).1);
         }
-        vec![Effect::Sync]
     }
 
-    /// A blank tab (no page yet) can still change its profile.
-    pub fn set_profile(&mut self, tab: TabId, profile: Uuid) -> Result<Vec<Effect>, &'static str> {
-        let t = self.strip.get_mut(tab).ok_or("no such tab")?;
-        if t.view.is_some() || !t.url.is_empty() {
-            return Err("only a blank tab can change its profile");
+    /// Closes a tab. The current workspace always keeps one tab: closing the last opens a blank one.
+    pub fn close(&mut self, tab: TabId) -> Vec<Effect> {
+        if self.strip.get(tab).is_none() {
+            return vec![];
         }
-        t.profile = profile;
-        Ok(vec![Effect::Publish])
+        self.strip.close(tab);
+        self.runtime.remove(&tab);
+        let mut fx = vec![Effect::Sync];
+        self.ensure_current_has_tab(&mut fx);
+        fx
+    }
+
+    /// Moves a tab inside its workspace, optionally into a group.
+    pub fn move_tab(&mut self, tab: TabId, index: usize, group: Option<GroupId>) -> Vec<Effect> {
+        if self.strip.move_to(tab, index, group) {
+            vec![Effect::Publish]
+        } else {
+            vec![]
+        }
+    }
+
+    // ---- workspaces ----
+
+    pub fn switch_workspace(&mut self, ws: WorkspaceId) -> Result<Vec<Effect>, Refused> {
+        if self.workspace(ws).is_none() {
+            return Err(Refused::NoSuchWorkspace);
+        }
+        let mut fx = vec![Effect::Sync];
+        self.strip.switch_workspace(ws);
+        self.ensure_current_has_tab(&mut fx);
+        Ok(fx)
+    }
+
+    /// Moves a tab to another workspace. Same profile: the page moves as it is. Another profile: the page is
+    /// opened again in the target workspace (its cookies and logins stay behind) and the tab closes here.
+    /// Returns the effects and whether the page was reopened.
+    pub fn move_to_workspace(&mut self, tab: TabId, ws: WorkspaceId) -> Result<(Vec<Effect>, bool), Refused> {
+        let target = self.workspace(ws).map(|w| w.profile_id).ok_or(Refused::NoSuchWorkspace)?;
+        let t = self.strip.get(tab).cloned().ok_or(Refused::NoSuchTab)?;
+        if t.workspace == ws {
+            return Ok((vec![], false));
+        }
+        let reopened = t.profile != target;
+        if reopened {
+            self.strip.close(tab);
+            self.runtime.remove(&tab);
+            if !t.url.is_empty() {
+                self.strip.open(target, &t.url, Placement::EndOf(ws), false);
+            }
+        } else {
+            self.strip.move_to_workspace(tab, ws);
+        }
+        let mut fx = vec![Effect::Sync];
+        self.ensure_current_has_tab(&mut fx);
+        Ok((fx, reopened))
+    }
+
+    /// Removes a workspace from the window (the caller deletes it from the database). The current one is left
+    /// first for its neighbour in the switcher.
+    pub fn remove_workspace(&mut self, ws: WorkspaceId) -> Result<Vec<Effect>, Refused> {
+        let i = self.workspaces.iter().position(|w| w.id == ws).ok_or(Refused::NoSuchWorkspace)?;
+        if self.workspaces.len() <= 1 {
+            return Err(Refused::LastWorkspace);
+        }
+        let mut fx = vec![];
+        if self.strip.current() == ws {
+            let next = self.workspaces.get(i + 1).or_else(|| self.workspaces.get(i.wrapping_sub(1))).map(|w| w.id);
+            if let Some(n) = next {
+                fx = self.switch_workspace(n)?;
+            }
+        }
+        let gone: Vec<TabId> = self.strip.workspace_tabs(ws).iter().map(|t| t.id).collect();
+        for t in gone {
+            self.runtime.remove(&t);
+        }
+        self.strip.remove_workspace(ws);
+        self.workspaces.remove(i);
+        fx.push(Effect::Sync);
+        Ok(fx)
+    }
+
+    // ---- groups ----
+
+    pub fn create_group(&mut self, tabs: &[TabId], name: &str, color: &str) -> Result<(GroupId, Vec<Effect>), Refused> {
+        let id = self.strip.create_group(tabs, name, color).ok_or(Refused::NoSuchTab)?;
+        Ok((id, vec![Effect::Publish]))
+    }
+
+    pub fn update_group(
+        &mut self,
+        id: GroupId,
+        name: Option<&str>,
+        color: Option<&str>,
+        collapsed: Option<bool>,
+    ) -> Result<Vec<Effect>, Refused> {
+        if self.strip.update_group(id, name, color, collapsed) {
+            // Collapsing may move activation out of the group.
+            Ok(vec![Effect::Sync])
+        } else {
+            Err(Refused::NoSuchGroup)
+        }
+    }
+
+    pub fn set_tab_group(&mut self, tab: TabId, group: Option<GroupId>) -> Result<Vec<Effect>, Refused> {
+        if self.strip.set_tab_group(tab, group) {
+            Ok(vec![Effect::Publish])
+        } else {
+            Err(Refused::NoSuchGroup)
+        }
+    }
+
+    pub fn ungroup(&mut self, id: GroupId) -> Result<Vec<Effect>, Refused> {
+        if self.strip.ungroup(id) {
+            Ok(vec![Effect::Publish])
+        } else {
+            Err(Refused::NoSuchGroup)
+        }
+    }
+
+    pub fn close_group(&mut self, id: GroupId) -> Result<Vec<Effect>, Refused> {
+        let members: Vec<TabId> = self.strip.tabs().iter().filter(|t| t.group == Some(id)).map(|t| t.id).collect();
+        if members.is_empty() {
+            return Err(Refused::NoSuchGroup);
+        }
+        self.strip.close_group(id);
+        for m in members {
+            self.runtime.remove(&m);
+        }
+        let mut fx = vec![Effect::Sync];
+        self.ensure_current_has_tab(&mut fx);
+        Ok(fx)
+    }
+
+    /// "Zacznij od pustej" after a crash: closes every tab of every workspace (they can be reopened from the
+    /// closed-tab stack) and leaves one blank tab in the current workspace.
+    pub fn start_fresh(&mut self) -> Vec<Effect> {
+        let all: Vec<TabId> = self.strip.tabs().iter().map(|t| t.id).collect();
+        for t in all {
+            self.strip.close(t);
+        }
+        self.runtime.clear();
+        let mut fx = vec![Effect::Sync];
+        self.ensure_current_has_tab(&mut fx);
+        fx
     }
 
     /// Handles a shortcut. `from_page`: pressed while a page had focus (focus follows the new active tab).
     pub fn shortcut(&mut self, s: Shortcut, from_page: bool) -> Vec<Effect> {
-        let profile = self.strip.active_tab().map(|t| t.profile);
         let switched = |fx: Option<TabId>| -> Vec<Effect> {
             match (fx, from_page) {
                 (Some(_), true) => vec![Effect::Sync, Effect::FocusPage],
@@ -290,10 +493,7 @@ impl BrowserState {
         };
         let ui = |action| vec![Effect::Emit(BrowserEvent::Ui { action }), Effect::FocusUi];
         match s {
-            Shortcut::NewTab => match profile {
-                Some(p) => self.open(p, "", None, false).1,
-                None => vec![],
-            },
+            Shortcut::NewTab => self.open("", None, false).1,
             Shortcut::CloseTab => match self.strip.active() {
                 Some(t) => {
                     let mut fx = self.close(t);
@@ -309,9 +509,24 @@ impl BrowserState {
             Shortcut::PreviousTab => switched(self.strip.cycle(false)),
             Shortcut::SelectTab(n) => switched(self.strip.select_number(n as usize)),
             Shortcut::LastTab => switched(self.strip.select_last()),
+            Shortcut::Workspace(n) => {
+                let Some(ws) = (n as usize).checked_sub(1).and_then(|i| self.workspaces.get(i)).map(|w| w.id) else {
+                    return vec![];
+                };
+                if ws == self.strip.current() {
+                    return vec![];
+                }
+                let mut fx = self.switch_workspace(ws).unwrap_or_default();
+                let blank = self.strip.active_tab().is_none_or(|t| t.url.is_empty());
+                if from_page && !blank {
+                    fx.push(Effect::FocusPage);
+                }
+                fx
+            }
             Shortcut::FocusAddress => ui(UiAction::FocusAddress),
             Shortcut::Bookmark => ui(UiAction::Bookmark),
             Shortcut::History => ui(UiAction::History),
+            Shortcut::SearchTabs => ui(UiAction::SearchTabs),
         }
     }
 
@@ -387,12 +602,12 @@ impl BrowserState {
                 vec![Effect::Emit(BrowserEvent::Blocked { tab: id, reason: (*reason).to_string() })]
             }
             EngineEvent::NewWindowRequested { url, user_initiated, .. } => {
-                // A link or window.open becomes a tab next to its opener, in the opener's profile (logins
-                // never cross profiles). Pages cannot steal focus without a user gesture: those open behind.
+                // A link or window.open becomes a tab next to its opener, in the opener's workspace and profile
+                // (logins never cross profiles). Pages cannot steal focus without a user gesture: those open behind.
                 if nova_security::check_navigation(url) != nova_security::NavigationDecision::Allow {
                     return vec![Effect::Emit(BrowserEvent::Blocked { tab: id, reason: "new-window".into() })];
                 }
-                self.open(profile, url, Some(id), !*user_initiated).1
+                self.open(url, Some(id), !*user_initiated).1
             }
             EngineEvent::Shortcut { shortcut, .. } => self.shortcut(*shortcut, true),
             EngineEvent::ProcessFailed { .. } => {
@@ -552,10 +767,37 @@ mod tests {
         Uuid::from_u128(7)
     }
 
+    fn p2() -> Uuid {
+        Uuid::from_u128(8)
+    }
+
+    fn ws(id: u128, profile: Uuid, name: &str) -> Workspace {
+        Workspace {
+            id: Uuid::from_u128(id),
+            profile_id: profile,
+            name: name.into(),
+            color: "#ff6b81".into(),
+            icon: name[..1].into(),
+            position: id as i64,
+            created_at: 0,
+        }
+    }
+
+    fn w1() -> Uuid {
+        Uuid::from_u128(1)
+    }
+    fn w2() -> Uuid {
+        Uuid::from_u128(2)
+    }
+    fn w3() -> Uuid {
+        Uuid::from_u128(3)
+    }
+
+    /// Workspaces: Osobisty (p), Projekt (p), Praca (p2).
     fn state_with_live_tab() -> (BrowserState, TabId) {
-        let mut strip = TabStrip::new();
+        let mut strip = TabStrip::new(w1());
         let t = strip.open(p(), "https://a.example/", Placement::End, true);
-        let mut b = BrowserState::new(strip);
+        let mut b = BrowserState::new(strip, vec![ws(1, p(), "Osobisty"), ws(2, p(), "Projekt"), ws(3, p2(), "Praca")]);
         b.strip.created(t, 100, true);
         (b, t)
     }
@@ -662,17 +904,21 @@ mod tests {
             b.shortcut(Shortcut::FocusAddress, true),
             vec![Effect::Emit(BrowserEvent::Ui { action: UiAction::FocusAddress }), Effect::FocusUi]
         );
+        assert_eq!(
+            b.shortcut(Shortcut::SearchTabs, true),
+            vec![Effect::Emit(BrowserEvent::Ui { action: UiAction::SearchTabs }), Effect::FocusUi]
+        );
         let fx = b.shortcut(Shortcut::NewTab, true);
         assert!(fx.contains(&Effect::FocusUi));
         assert!(b.strip.active_tab().unwrap().url.is_empty());
-        assert_eq!(b.strip.active_tab().unwrap().profile, p(), "new tab uses the current tab's profile");
+        assert_eq!(b.strip.active_tab().unwrap().profile, p(), "new tab uses the workspace's profile");
     }
 
     #[test]
     fn navigate_blank_vs_live_tab() {
-        let mut strip = TabStrip::new();
+        let mut strip = TabStrip::new(w1());
         let blank = strip.open(p(), "", Placement::End, true);
-        let mut b = BrowserState::new(strip);
+        let mut b = BrowserState::new(strip, vec![ws(1, p(), "Osobisty")]);
         assert_eq!(b.navigate(blank, "https://a.example/"), vec![Effect::Sync]);
         assert_eq!(b.strip.get(blank).unwrap().url, "https://a.example/");
         b.strip.created(blank, 5, true);
@@ -684,15 +930,6 @@ mod tests {
     }
 
     #[test]
-    fn only_blank_tabs_change_profile() {
-        let (mut b, live) = state_with_live_tab();
-        assert!(b.set_profile(live, Uuid::from_u128(8)).is_err());
-        let (blank, _) = b.open(p(), "", None, false);
-        assert!(b.set_profile(blank, Uuid::from_u128(8)).is_ok());
-        assert_eq!(b.strip.get(blank).unwrap().profile, Uuid::from_u128(8));
-    }
-
-    #[test]
     fn discarded_tab_shows_no_live_state_and_reload_recreates() {
         let (mut b, t) = state_with_live_tab();
         b.on_engine_event(&EngineEvent::HistoryChanged { view: 100, can_go_back: true, can_go_forward: true });
@@ -701,5 +938,102 @@ mod tests {
         assert!(!s.tabs[0].live && !s.tabs[0].can_go_back);
         assert_eq!(b.history(t, HistoryAction::Reload), vec![Effect::Sync]);
         assert!(b.history(t, HistoryAction::Back).is_empty());
+    }
+
+    // ---- workspaces (D-017) ----
+
+    #[test]
+    fn switching_to_an_empty_workspace_opens_a_blank_tab_in_its_profile() {
+        let (mut b, t) = state_with_live_tab();
+        let fx = b.switch_workspace(w3()).unwrap();
+        assert!(fx.contains(&Effect::FocusUi), "blank tab: address bar takes focus");
+        let active = b.strip.active_tab().unwrap();
+        assert_eq!((active.workspace, active.profile, active.url.as_str()), (w3(), p2(), ""));
+        b.switch_workspace(w1()).unwrap();
+        assert_eq!(b.strip.active(), Some(t), "back where the user was");
+        assert_eq!(b.switch_workspace(Uuid::from_u128(99)), Err(Refused::NoSuchWorkspace));
+        let s = b.snapshot();
+        assert_eq!((s.current_workspace, s.workspaces.len(), s.tabs.len()), (w1(), 3, 2));
+    }
+
+    #[test]
+    fn workspace_shortcut_uses_switcher_order() {
+        let (mut b, _) = state_with_live_tab();
+        assert!(b.shortcut(Shortcut::Workspace(1), true).is_empty(), "already there");
+        assert!(b.shortcut(Shortcut::Workspace(9), true).is_empty(), "no 9th workspace");
+        let fx = b.shortcut(Shortcut::Workspace(2), true);
+        assert!(fx.contains(&Effect::Sync));
+        assert!(!fx.contains(&Effect::FocusPage), "blank tab: focus stays in the UI");
+        assert_eq!(b.strip.current(), w2());
+    }
+
+    #[test]
+    fn moving_a_tab_within_a_profile_keeps_the_page() {
+        let (mut b, t) = state_with_live_tab();
+        let other = b.strip.open(p(), "https://b.example/", Placement::End, false);
+        let (fx, reopened) = b.move_to_workspace(t, w2()).unwrap();
+        assert!(!reopened);
+        assert!(fx.contains(&Effect::Sync));
+        let moved = b.strip.get(t).unwrap();
+        assert_eq!((moved.workspace, moved.view), (w2(), Some(100)));
+        assert_eq!(b.strip.active(), Some(other), "source workspace keeps a tab");
+    }
+
+    #[test]
+    fn moving_a_tab_to_another_profile_reopens_the_page_there() {
+        let (mut b, t) = state_with_live_tab();
+        let (fx, reopened) = b.move_to_workspace(t, w3()).unwrap();
+        assert!(reopened);
+        assert!(b.strip.get(t).is_none(), "the original tab (and its view) is closed");
+        let there = b.strip.workspace_tabs(w3());
+        assert_eq!((there.len(), there[0].profile, there[0].url.as_str()), (1, p2(), "https://a.example/"));
+        assert_eq!(there[0].view, None, "loads when the user opens that workspace");
+        let here = b.strip.visible();
+        assert!(here.len() == 1 && here[0].url.is_empty(), "the emptied workspace gets a blank tab");
+        assert!(fx.contains(&Effect::FocusUi));
+        assert_eq!(b.move_to_workspace(999, w2()), Err(Refused::NoSuchTab));
+    }
+
+    #[test]
+    fn removing_the_current_workspace_switches_to_its_neighbour() {
+        let (mut b, t) = state_with_live_tab();
+        b.switch_workspace(w2()).unwrap();
+        b.switch_workspace(w1()).unwrap();
+        b.remove_workspace(w1()).unwrap();
+        assert_eq!(b.strip.current(), w2());
+        assert!(b.strip.get(t).is_none());
+        assert_eq!(b.workspaces.len(), 2);
+        assert!(b.strip.plan(MAX_LIVE_VIEWS, false).contains(&Op::Close(100)));
+        b.remove_workspace(w3()).unwrap();
+        assert_eq!(b.remove_workspace(w2()), Err(Refused::LastWorkspace));
+    }
+
+    #[test]
+    fn groups_through_browser_state() {
+        let (mut b, t) = state_with_live_tab();
+        let u = b.strip.open(p(), "https://b.example/", Placement::End, false);
+        let (g, _) = b.create_group(&[t, u], "Zakupy", "#3fb68b").unwrap();
+        let s = b.snapshot();
+        assert_eq!(s.groups.len(), 1);
+        assert!(s.tabs.iter().all(|x| x.group_id == Some(g)));
+        b.update_group(g, Some("Dom"), None, Some(false)).unwrap();
+        assert_eq!(b.snapshot().groups[0].name, "Dom");
+        b.set_tab_group(u, None).unwrap();
+        let fx = b.close_group(g).unwrap();
+        assert!(fx.contains(&Effect::Sync));
+        assert_eq!(b.strip.tabs().len(), 1);
+        assert_eq!(b.update_group(g, None, None, None), Err(Refused::NoSuchGroup));
+    }
+
+    #[test]
+    fn start_fresh_closes_everything_but_allows_reopen() {
+        let (mut b, _) = state_with_live_tab();
+        b.strip.open(p2(), "https://w.example/", Placement::EndOf(w3()), false);
+        let fx = b.start_fresh();
+        assert!(fx.contains(&Effect::FocusUi));
+        assert_eq!(b.strip.tabs().len(), 1);
+        assert!(b.strip.tabs()[0].url.is_empty());
+        assert!(b.strip.can_reopen());
+        assert!(b.strip.plan(MAX_LIVE_VIEWS, false).contains(&Op::Close(100)));
     }
 }

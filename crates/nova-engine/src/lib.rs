@@ -68,6 +68,10 @@ pub enum Shortcut {
     FocusAddress,
     Bookmark,
     History,
+    /// Ctrl+Alt+1..9 (left Alt only; AltGr types characters): switch to that workspace.
+    Workspace(u8),
+    /// Ctrl+Shift+A: search open tabs of all workspaces.
+    SearchTabs,
 }
 
 /// Maps a key press to a shortcut. `vk` is a Windows virtual-key code. Pure, so it is unit-tested.
@@ -88,6 +92,8 @@ pub fn shortcut_for(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Short
         }
         (true, false, false, _, Some('D')) => Some(Shortcut::Bookmark),
         (true, false, false, _, Some('H')) => Some(Shortcut::History),
+        (true, false, true, _, Some(c @ '1'..='9')) => Some(Shortcut::Workspace(c as u8 - b'0')),
+        (true, true, false, _, Some('A')) => Some(Shortcut::SearchTabs),
         _ => None,
     }
 }
@@ -205,6 +211,10 @@ mod tests {
         assert_eq!(shortcut_for(0x75, false, false, false), Some(Shortcut::FocusAddress));
         assert_eq!(shortcut_for(k('D'), true, false, false), Some(Shortcut::Bookmark));
         assert_eq!(shortcut_for(k('H'), true, false, false), Some(Shortcut::History));
+        assert_eq!(shortcut_for(k('1'), true, false, true), Some(Shortcut::Workspace(1)));
+        assert_eq!(shortcut_for(k('9'), true, false, true), Some(Shortcut::Workspace(9)));
+        assert_eq!(shortcut_for(k('0'), true, false, true), None);
+        assert_eq!(shortcut_for(k('A'), true, true, false), Some(Shortcut::SearchTabs));
         // Left to WebView2 / the page.
         assert_eq!(shortcut_for(k('R'), true, false, false), None);
         assert_eq!(shortcut_for(k('F'), true, false, false), None);

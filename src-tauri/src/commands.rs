@@ -5,6 +5,7 @@ use nova_data::bookmarks::{self, Bookmark};
 use nova_data::history::{self, HistoryEntry};
 use nova_data::profiles::Profile;
 use nova_data::settings::{Settings, Theme};
+use nova_data::workspaces::Workspace;
 use nova_engine::ColorScheme;
 use nova_tabs::TabId;
 use serde::{Deserialize, Serialize};
@@ -13,7 +14,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::bridge;
-use crate::browser::{self, BrowserSnapshot, Effect, TabShortcut};
+use crate::browser::{self, BrowserSnapshot, Effect, Refused, TabShortcut};
 use crate::core::{AppCore, AppInfo, CssRect};
 use crate::error::{AppError, AppResult, ErrorCode};
 use crate::logging::sanitize_ui_message;
@@ -43,6 +44,7 @@ pub async fn app_info(core: State<'_, AppCore>) -> AppResult<AppInfo> {
         data_dir: core.paths.root.display().to_string(),
         log_dir: core.paths.logs.display().to_string(),
         settings_recovered: core.settings_recovered,
+        crash_recovered: core.crash_recovered,
     })
 }
 
@@ -165,6 +167,35 @@ fn no_tab() -> AppError {
     AppError::new(ErrorCode::NotFound, "This tab no longer exists.")
 }
 
+/// User-facing error for a refused workspace or group operation.
+pub fn refused(r: Refused) -> AppError {
+    match r {
+        Refused::NoSuchTab => no_tab(),
+        Refused::NoSuchWorkspace => AppError::new(ErrorCode::NotFound, "This workspace no longer exists."),
+        Refused::NoSuchGroup => AppError::new(ErrorCode::NotFound, "This tab group no longer exists."),
+        Refused::LastWorkspace => AppError::new(ErrorCode::Conflict, "The last workspace cannot be deleted."),
+    }
+}
+
+const MAX_GROUP_NAME: usize = 40;
+
+/// Group names may be empty (an unnamed group shows only its colour).
+fn group_name(name: &str) -> AppResult<String> {
+    let n = name.trim();
+    if n.chars().count() > MAX_GROUP_NAME || n.chars().any(char::is_control) {
+        return Err(AppError::new(ErrorCode::Validation, "Group names are up to 40 characters.").with_field("name"));
+    }
+    Ok(n.to_string())
+}
+
+fn group_color(color: &str) -> AppResult<String> {
+    let ok = color.len() == 7 && color.starts_with('#') && color[1..].chars().all(|c| c.is_ascii_hexdigit());
+    if !ok {
+        return Err(AppError::new(ErrorCode::Validation, "Expected a colour like #3fb68b.").with_field("color"));
+    }
+    Ok(color.to_string())
+}
+
 #[tauri::command]
 pub async fn browser_state(core: State<'_, AppCore>) -> AppResult<BrowserSnapshot> {
     Ok(core.browser().snapshot())
@@ -204,21 +235,20 @@ pub async fn content_capture(app: AppHandle, core: State<'_, AppCore>) -> AppRes
     Ok(Some(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))))
 }
 
-/// Opens a tab: `input` = address-bar text (empty → blank tab), in `profile_id` (default profile if none).
+/// Opens a tab in the current workspace (its profile): `input` = address-bar text (empty → blank tab).
 #[tauri::command]
 pub async fn tab_new(
     app: AppHandle,
     core: State<'_, AppCore>,
     input: Option<String>,
-    profile_id: Option<Uuid>,
     background: bool,
 ) -> AppResult<TabId> {
     let url = match input.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(i) => core.resolve_input(i)?,
         None => String::new(),
     };
-    let profile = core.profile_id(profile_id)?;
-    let (id, fx) = core.browser().open(profile, &url, None, background);
+    let (id, fx) = core.browser().open(&url, None, background);
+    let id = id.ok_or_else(|| refused(Refused::NoSuchWorkspace))?;
     exec(&app, fx).await?;
     Ok(id)
 }
@@ -247,11 +277,18 @@ pub async fn tab_close(app: AppHandle, core: State<'_, AppCore>, tab: TabId) -> 
 }
 
 #[tauri::command]
-pub async fn tab_move(app: AppHandle, core: State<'_, AppCore>, tab: TabId, index: usize) -> AppResult<()> {
-    if !core.browser().strip.move_to(tab, index) {
+pub async fn tab_move(
+    app: AppHandle,
+    core: State<'_, AppCore>,
+    tab: TabId,
+    index: usize,
+    group: Option<Uuid>,
+) -> AppResult<()> {
+    let fx = core.browser().move_tab(tab, index, group);
+    if fx.is_empty() {
         return Err(no_tab());
     }
-    exec(&app, vec![Effect::Publish]).await
+    exec(&app, fx).await
 }
 
 #[tauri::command]
@@ -260,14 +297,6 @@ pub async fn tab_set_pinned(app: AppHandle, core: State<'_, AppCore>, tab: TabId
         return Err(no_tab());
     }
     exec(&app, vec![Effect::Publish]).await
-}
-
-/// Changes the profile of a blank tab (before its first page).
-#[tauri::command]
-pub async fn tab_set_profile(app: AppHandle, core: State<'_, AppCore>, tab: TabId, profile_id: Uuid) -> AppResult<()> {
-    let profile = core.profile_id(Some(profile_id))?;
-    let fx = core.browser().set_profile(tab, profile).map_err(|m| AppError::new(ErrorCode::Conflict, m))?;
-    exec(&app, fx).await
 }
 
 #[tauri::command]
@@ -292,6 +321,115 @@ pub async fn tab_history(
 #[tauri::command]
 pub async fn tab_shortcut(app: AppHandle, core: State<'_, AppCore>, shortcut: TabShortcut) -> AppResult<()> {
     let fx = core.browser().shortcut(shortcut.into(), false);
+    exec(&app, fx).await
+}
+
+// ---- workspaces and groups (D-017) ----
+
+#[tauri::command]
+pub async fn workspace_create(
+    core: State<'_, AppCore>,
+    name: String,
+    profile_id: Uuid,
+    color: Option<String>,
+    icon: Option<String>,
+) -> AppResult<Workspace> {
+    let w = core.create_workspace(&profile_id, &name, color.as_deref(), icon.as_deref())?;
+    core.mark_session_dirty();
+    Ok(w)
+}
+
+#[tauri::command]
+pub async fn workspace_update(
+    app: AppHandle,
+    core: State<'_, AppCore>,
+    id: Uuid,
+    name: Option<String>,
+    color: Option<String>,
+    icon: Option<String>,
+) -> AppResult<Workspace> {
+    let w = core.update_workspace(&id, name.as_deref(), color.as_deref(), icon.as_deref())?;
+    exec(&app, vec![Effect::Publish]).await?;
+    Ok(w)
+}
+
+/// Deletes a workspace and closes its tabs (the UI confirms first).
+#[tauri::command]
+pub async fn workspace_delete(app: AppHandle, core: State<'_, AppCore>, id: Uuid) -> AppResult<()> {
+    let fx = core.delete_workspace(&id)?;
+    exec(&app, fx).await
+}
+
+#[tauri::command]
+pub async fn workspace_switch(app: AppHandle, core: State<'_, AppCore>, id: Uuid) -> AppResult<()> {
+    let fx = core.browser().switch_workspace(id).map_err(refused)?;
+    exec(&app, fx).await
+}
+
+/// Moves a tab to another workspace. Returns true when the page had to be reopened (other profile).
+#[tauri::command]
+pub async fn tab_move_to_workspace(
+    app: AppHandle,
+    core: State<'_, AppCore>,
+    tab: TabId,
+    workspace: Uuid,
+) -> AppResult<bool> {
+    let (fx, reopened) = core.browser().move_to_workspace(tab, workspace).map_err(refused)?;
+    exec(&app, fx).await?;
+    Ok(reopened)
+}
+
+#[tauri::command]
+pub async fn group_create(
+    app: AppHandle,
+    core: State<'_, AppCore>,
+    tabs: Vec<TabId>,
+    name: String,
+    color: String,
+) -> AppResult<Uuid> {
+    let (name, color) = (group_name(&name)?, group_color(&color)?);
+    let (id, fx) = core.browser().create_group(&tabs, &name, &color).map_err(refused)?;
+    exec(&app, fx).await?;
+    Ok(id)
+}
+
+#[tauri::command]
+pub async fn group_update(
+    app: AppHandle,
+    core: State<'_, AppCore>,
+    id: Uuid,
+    name: Option<String>,
+    color: Option<String>,
+    collapsed: Option<bool>,
+) -> AppResult<()> {
+    let name = name.as_deref().map(group_name).transpose()?;
+    let color = color.as_deref().map(group_color).transpose()?;
+    let fx = core.browser().update_group(id, name.as_deref(), color.as_deref(), collapsed).map_err(refused)?;
+    exec(&app, fx).await
+}
+
+#[tauri::command]
+pub async fn tab_set_group(app: AppHandle, core: State<'_, AppCore>, tab: TabId, group: Option<Uuid>) -> AppResult<()> {
+    let fx = core.browser().set_tab_group(tab, group).map_err(refused)?;
+    exec(&app, fx).await
+}
+
+#[tauri::command]
+pub async fn group_ungroup(app: AppHandle, core: State<'_, AppCore>, id: Uuid) -> AppResult<()> {
+    let fx = core.browser().ungroup(id).map_err(refused)?;
+    exec(&app, fx).await
+}
+
+#[tauri::command]
+pub async fn group_close(app: AppHandle, core: State<'_, AppCore>, id: Uuid) -> AppResult<()> {
+    let fx = core.browser().close_group(id).map_err(refused)?;
+    exec(&app, fx).await
+}
+
+/// After a crash: close the restored tabs (reopenable) and start with one blank tab.
+#[tauri::command]
+pub async fn session_start_fresh(app: AppHandle, core: State<'_, AppCore>) -> AppResult<()> {
+    let fx = core.browser().start_fresh();
     exec(&app, fx).await
 }
 

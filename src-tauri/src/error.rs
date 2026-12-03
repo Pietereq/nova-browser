@@ -33,6 +33,12 @@ impl AppError {
         Self { code, message: message.into(), field: None }
     }
 
+    /// Names the input field a validation error is about.
+    pub fn with_field(mut self, field: &str) -> Self {
+        self.field = Some(field.to_string());
+        self
+    }
+
     pub fn internal(context: &str, detail: impl std::fmt::Display) -> Self {
         tracing::error!(context, error = %detail, "internal error");
         Self::new(ErrorCode::Internal, "Something went wrong. Details are in the log.")

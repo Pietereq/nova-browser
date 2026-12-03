@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tab-move-to-workspace"
+description = "Enables the tab_move_to_workspace command without any pre-configured scope."
+commands.allow = ["tab_move_to_workspace"]
+
+[[permission]]
+identifier = "deny-tab-move-to-workspace"
+description = "Denies the tab_move_to_workspace command without any pre-configured scope."
+commands.deny = ["tab_move_to_workspace"]

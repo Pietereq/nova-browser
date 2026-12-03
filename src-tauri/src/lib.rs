@@ -49,7 +49,6 @@ pub fn run() {
             commands::tab_close,
             commands::tab_move,
             commands::tab_set_pinned,
-            commands::tab_set_profile,
             commands::tab_history,
             commands::tab_shortcut,
             commands::history_search,
@@ -61,6 +60,17 @@ pub fn run() {
             commands::bookmark_remove,
             commands::bookmark_rename,
             commands::suggest,
+            commands::workspace_create,
+            commands::workspace_update,
+            commands::workspace_delete,
+            commands::workspace_switch,
+            commands::tab_move_to_workspace,
+            commands::group_create,
+            commands::group_update,
+            commands::tab_set_group,
+            commands::group_ungroup,
+            commands::group_close,
+            commands::session_start_fresh,
         ])
         .setup(move |app| {
             // The self-test uses a throwaway data folder so it never touches real user data.
@@ -128,7 +138,8 @@ pub fn run() {
 
     app.run(|_app, event| {
         if let RunEvent::Exit = event {
-            _app.state::<AppCore>().save_session_if_dirty();
+            // Final session save + clean-exit flag (crash recovery, D-017).
+            _app.state::<AppCore>().shutdown();
             bridge::shutdown_on_main();
             tracing::info!("NOVA exited");
         }

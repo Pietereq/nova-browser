@@ -725,7 +725,9 @@ fn configure(
                 args.VirtualKey(&mut vk)?;
                 let down = |k: u16| GetKeyState(k as i32) < 0;
                 let (ctrl, shift, alt) = (down(0x11), down(0x10), down(0x12));
-                if let Some(shortcut) = shortcut_for(vk, ctrl, shift, alt) {
+                // AltGr (right Alt, reported as Ctrl+Alt) types characters such as ą or @: never a shortcut.
+                let alt_gr = down(0xA5);
+                if let Some(shortcut) = shortcut_for(vk, ctrl, shift, alt).filter(|_| !alt_gr) {
                     args.SetHandled(true)?;
                     s(EngineEvent::Shortcut { view: id, shortcut });
                 }

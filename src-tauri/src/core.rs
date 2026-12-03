@@ -6,8 +6,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use nova_data::profiles::{self, Profile};
-use nova_data::session;
+use nova_data::session::{self, Session};
 use nova_data::settings::{self, Settings};
+use nova_data::workspaces::{self, Workspace};
 use nova_engine::ProfileSpec;
 use nova_storage::{Database, APP_MIGRATIONS, PROFILE_MIGRATIONS};
 use nova_tabs::{Placement, TabStrip};
@@ -29,6 +30,8 @@ pub struct AppInfo {
     pub log_dir: String,
     /// True when stored settings were unreadable and defaults are in use.
     pub settings_recovered: bool,
+    /// The previous run did not end normally and its tabs were restored (D-017).
+    pub crash_recovered: bool,
 }
 
 /// A rectangle in CSS pixels of the UI webview (converted to physical pixels before reaching the engine).
@@ -70,6 +73,8 @@ pub struct AppCore {
     ui_ready: AtomicBool,
     pub paths: AppPaths,
     pub settings_recovered: bool,
+    /// The previous run crashed (or was killed) and its session was restored.
+    pub crash_recovered: bool,
 }
 
 impl AppCore {
@@ -87,25 +92,38 @@ impl AppCore {
     fn with_db(db: Database, paths: AppPaths, in_memory: bool) -> AppResult<Self> {
         let default = profiles::ensure_default(&db)?;
         let loaded = settings::load(&db)?;
-        // Restore the last session lazily (D-015). A damaged session is logged and replaced, never fatal.
-        let (saved, active) = session::load(&db).unwrap_or_else(|e| {
-            tracing::warn!(error = %e, "saved session unreadable; starting with a new tab");
-            (vec![], None)
+        // Workspaces first: Stage 4 sessions are assigned to workspaces before they are loaded (D-017).
+        let all = workspaces::ensure(&db, &default.id)?;
+        let clean = session::begin_run(&db).unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "clean-exit flag unreadable");
+            true
         });
-        let mut strip = TabStrip::restore(saved, active);
-        if strip.tabs().is_empty() {
-            strip.open(default.id, "", Placement::End, true);
+        // Restore the last session lazily (D-015). A damaged session is logged and replaced, never fatal.
+        let saved = session::load(&db).unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "saved session unreadable; starting with a new tab");
+            Session::default()
+        });
+        let crash_recovered = !clean && !saved.tabs.is_empty();
+        if crash_recovered {
+            tracing::warn!(tabs = saved.tabs.len(), "previous run did not exit cleanly; session restored");
+        }
+        let current = saved.current.filter(|c| all.iter().any(|w| w.id == *c)).unwrap_or(all[0].id);
+        let profile = all.iter().find(|w| w.id == current).map_or(default.id, |w| w.profile_id);
+        let mut strip = TabStrip::restore(current, saved.tabs, saved.groups, saved.closed);
+        if strip.visible().is_empty() {
+            strip.open(profile, "", Placement::End, true);
         }
         Ok(Self {
             db,
             settings: RwLock::new(loaded.settings),
-            browser: Mutex::new(BrowserState::new(strip)),
+            browser: Mutex::new(BrowserState::new(strip, all)),
             profile_dbs: Mutex::new(HashMap::new()),
             in_memory,
             session_dirty: AtomicBool::new(false),
             ui_ready: AtomicBool::new(false),
             paths,
             settings_recovered: loaded.recovered,
+            crash_recovered,
         })
     }
 
@@ -136,8 +154,18 @@ impl AppCore {
         if self.browser().strip.has_profile(*id) {
             return Err(AppError::new(ErrorCode::Conflict, "Close this profile's tabs before deleting it."));
         }
+        if self.browser().workspaces.iter().all(|w| w.profile_id == *id) {
+            return Err(AppError::new(ErrorCode::Conflict, "The last workspace's profile cannot be deleted."));
+        }
         let p = profiles::delete(&self.db, id)?;
         self.profile_dbs.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+        // Its workspaces were deleted by the database (cascade); they had no tabs, but may have closed tabs.
+        let mut b = self.browser();
+        let gone: Vec<Uuid> = b.workspaces.iter().filter(|w| w.profile_id == *id).map(|w| w.id).collect();
+        for w in gone {
+            b.strip.remove_workspace(w);
+        }
+        b.workspaces.retain(|w| w.profile_id != *id);
         Ok(p)
     }
 
@@ -147,14 +175,6 @@ impl AppCore {
 
     pub fn default_profile(&self) -> AppResult<Uuid> {
         Ok(profiles::ensure_default(&self.db)?.id)
-    }
-
-    /// Checks that a profile exists (`None` → default profile).
-    pub fn profile_id(&self, id: Option<Uuid>) -> AppResult<Uuid> {
-        match id {
-            Some(id) => Ok(profiles::get(&self.db, &id)?.id),
-            None => self.default_profile(),
-        }
     }
 
     pub fn engine_spec(id: &Uuid) -> ProfileSpec {
@@ -188,11 +208,63 @@ impl AppCore {
         if !self.session_dirty.swap(false, Ordering::SeqCst) {
             return;
         }
-        let (tabs, active) = self.browser().strip.session();
-        if let Err(e) = session::save(&self.db, &tabs, active) {
+        let s = {
+            let b = self.browser();
+            let (tabs, groups, closed) = b.strip.session();
+            Session { tabs, groups, closed, current: Some(b.strip.current()) }
+        };
+        if let Err(e) = session::save(&self.db, &s) {
             self.session_dirty.store(true, Ordering::SeqCst);
             tracing::error!(error = %e, "saving the session failed");
         }
+    }
+
+    /// Final save on a normal exit, then the clean-exit flag (a missing flag at the next start means a crash).
+    pub fn shutdown(&self) {
+        self.mark_session_dirty();
+        self.save_session_if_dirty();
+        if let Err(e) = session::mark_clean_exit(&self.db) {
+            tracing::error!(error = %e, "could not record the clean exit");
+        }
+    }
+
+    // ---- workspaces (D-017) ----
+
+    pub fn create_workspace(
+        &self,
+        profile: &Uuid,
+        name: &str,
+        color: Option<&str>,
+        icon: Option<&str>,
+    ) -> AppResult<Workspace> {
+        let w = workspaces::create(&self.db, profile, name, color, icon)?;
+        self.browser().workspaces.push(w.clone());
+        Ok(w)
+    }
+
+    pub fn update_workspace(
+        &self,
+        id: &Uuid,
+        name: Option<&str>,
+        color: Option<&str>,
+        icon: Option<&str>,
+    ) -> AppResult<Workspace> {
+        let w = workspaces::update(&self.db, id, name, color, icon)?;
+        if let Some(slot) = self.browser().workspaces.iter_mut().find(|x| x.id == *id) {
+            *slot = w.clone();
+        }
+        Ok(w)
+    }
+
+    /// Deletes a workspace and closes its tabs. Returns the browser effects to run.
+    pub fn delete_workspace(&self, id: &Uuid) -> AppResult<Vec<crate::browser::Effect>> {
+        let mut b = self.browser();
+        let fx = b.remove_workspace(*id).map_err(crate::commands::refused)?;
+        workspaces::delete(&self.db, id)?;
+        drop(b);
+        self.mark_session_dirty();
+        self.save_session_if_dirty();
+        Ok(fx)
     }
 
     /// Resolves address-bar text using the configured search engine.
@@ -247,7 +319,8 @@ mod tests {
     fn cannot_delete_profile_with_open_tabs() {
         let core = AppCore::in_memory();
         let p = core.create_profile("Work", None).unwrap();
-        let tab = core.browser().strip.open(p.id, "https://a/", Placement::End, true);
+        let ws = core.create_workspace(&p.id, "Work", None, None).unwrap();
+        let tab = core.browser().strip.open(p.id, "https://a/", Placement::EndOf(ws.id), true);
         assert_eq!(core.delete_profile(&p.id).unwrap_err().code, ErrorCode::Conflict);
         core.browser().strip.close(tab);
         core.delete_profile(&p.id).unwrap();
@@ -256,11 +329,10 @@ mod tests {
     #[test]
     fn profile_ids_and_engine_spec() {
         let core = AppCore::in_memory();
-        let id = core.profile_id(None).unwrap();
+        let id = core.default_profile().unwrap();
         let spec = AppCore::engine_spec(&id);
         assert_eq!(spec.engine_name, format!("nova-{}", id.simple()));
         assert!(!spec.in_private);
-        assert_eq!(core.profile_id(Some(Uuid::new_v4())).unwrap_err().code, ErrorCode::NotFound);
         assert_eq!(core.profile_db(Uuid::new_v4()).err().unwrap().code, ErrorCode::NotFound);
         assert!(Arc::ptr_eq(&core.profile_db(id).unwrap(), &core.profile_db(id).unwrap()), "opened once");
     }
@@ -274,9 +346,51 @@ mod tests {
         core.browser().strip.open(p, "https://a.example/", Placement::End, true);
         core.mark_session_dirty();
         core.save_session_if_dirty();
-        let (saved, active) = session::load(&core.db).unwrap();
-        assert_eq!(saved.len(), 1, "blank tab not saved");
-        assert_eq!(active, Some(0));
+        let saved = session::load(&core.db).unwrap();
+        assert_eq!(saved.tabs.len(), 1, "blank tab not saved");
+        assert!(saved.tabs[0].active);
+        assert_eq!(saved.current, Some(core.browser().strip.current()));
+    }
+
+    #[test]
+    fn crash_is_detected_from_a_missing_clean_exit() {
+        let dir = std::env::temp_dir().join(format!("nova-core-crash-{}", std::process::id()));
+        let paths = AppPaths::new(&dir);
+        paths.ensure().unwrap();
+        {
+            let core = AppCore::open(paths.clone()).unwrap();
+            assert!(!core.crash_recovered, "first run");
+            let p = core.default_profile().unwrap();
+            core.browser().strip.open(p, "https://a.example/", Placement::End, true);
+            core.mark_session_dirty();
+            core.save_session_if_dirty();
+            // Dropped without shutdown(): like a killed process.
+        }
+        {
+            let core = AppCore::open(paths.clone()).unwrap();
+            assert!(core.crash_recovered);
+            assert!(core.browser().strip.tabs().iter().any(|t| t.url == "https://a.example/"), "tabs restored");
+            core.shutdown();
+        }
+        let core = AppCore::open(paths).unwrap();
+        assert!(!core.crash_recovered, "normal exit");
+        drop(core);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn workspaces_are_created_updated_and_deleted_with_their_tabs() {
+        let core = AppCore::in_memory();
+        assert_eq!(core.browser().workspaces.len(), 1, "Osobisty");
+        let p = core.default_profile().unwrap();
+        let w = core.create_workspace(&p, "Projekt", None, Some("P")).unwrap();
+        core.browser().strip.open(p, "https://x/", Placement::EndOf(w.id), false);
+        core.update_workspace(&w.id, Some("Projekt 2"), None, None).unwrap();
+        assert_eq!(core.browser().workspaces[1].name, "Projekt 2");
+        core.delete_workspace(&w.id).unwrap();
+        assert!(core.browser().strip.tabs().iter().all(|t| t.url != "https://x/"));
+        let last = core.browser().workspaces[0].id;
+        assert_eq!(core.delete_workspace(&last).unwrap_err().code, ErrorCode::Conflict);
     }
 
     #[test]

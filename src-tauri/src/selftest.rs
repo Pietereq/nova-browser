@@ -568,10 +568,12 @@ async fn tab_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
     core.mark_session_dirty();
     core.save_session_if_dirty();
     let (tabs, _) = strip_info();
-    let saved = nova_data::session::load(core.db_for_tests()).map(|(t, a)| (t.len(), a)).unwrap_or((0, None));
+    let saved = nova_data::session::load(core.db_for_tests())
+        .map(|s| (s.tabs.len(), s.tabs.iter().any(|t| t.active)))
+        .unwrap_or((0, false));
     r.step(
         "session: open tabs saved (blank tabs excluded)",
-        Some(saved.0 == tabs.iter().filter(|t| !t.2.is_empty()).count() && saved.1.is_some()),
+        Some(saved.0 == tabs.iter().filter(|t| !t.2.is_empty()).count() && saved.1),
         json!({"saved": saved.0, "open": tabs.len()}),
     );
 

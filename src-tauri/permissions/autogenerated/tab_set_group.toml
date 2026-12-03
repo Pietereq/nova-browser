@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tab-set-group"
+description = "Enables the tab_set_group command without any pre-configured scope."
+commands.allow = ["tab_set_group"]
+
+[[permission]]
+identifier = "deny-tab-set-group"
+description = "Denies the tab_set_group command without any pre-configured scope."
+commands.deny = ["tab_set_group"]

@@ -86,6 +86,8 @@ pub enum Placement {
     AfterOpener(TabId),
     /// At the end of the current workspace (Ctrl+T, "new tab" button).
     End,
+    /// At the end of a given workspace (a page moved to a workspace of another profile).
+    EndOf(WorkspaceId),
 }
 
 /// Engine work needed to match the model. Executed in order by the app on the UI thread.
@@ -337,9 +339,13 @@ impl TabStrip {
         let id = self.alloc();
         let opener = match placement {
             Placement::AfterOpener(o) => self.get(o).cloned(),
-            Placement::End => None,
+            Placement::End | Placement::EndOf(_) => None,
         };
-        let ws = opener.as_ref().map_or(self.current, |o| o.workspace);
+        let ws = match (&opener, placement) {
+            (Some(o), _) => o.workspace,
+            (None, Placement::EndOf(ws)) => ws,
+            (None, _) => self.current,
+        };
         let group = opener.as_ref().and_then(|o| o.group);
         let at = match &opener {
             None => self.tabs.iter().rposition(|t| t.workspace == ws).map_or(self.tabs.len(), |i| i + 1),

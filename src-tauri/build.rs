@@ -22,7 +22,6 @@ fn main() {
         "tab_close",
         "tab_move",
         "tab_set_pinned",
-        "tab_set_profile",
         "tab_history",
         "tab_shortcut",
         "history_search",
@@ -34,6 +33,17 @@ fn main() {
         "bookmark_remove",
         "bookmark_rename",
         "suggest",
+        "workspace_create",
+        "workspace_update",
+        "workspace_delete",
+        "workspace_switch",
+        "tab_move_to_workspace",
+        "group_create",
+        "group_update",
+        "tab_set_group",
+        "group_ungroup",
+        "group_close",
+        "session_start_fresh",
     ]));
     // Custom manifest: Common Controls v6 + Windows 10/11 supportedOS (see the file for why).
     let attributes = attributes.windows_attributes(

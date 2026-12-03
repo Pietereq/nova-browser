@@ -507,3 +507,15 @@ fn restore_drops_unknown_groups_and_keeps_groups_contiguous() {
     assert_eq!(urls, vec!["https://a/", "https://c/", "https://b/", "https://d/"]);
     assert_eq!(s.tabs()[3].group, None);
 }
+
+#[test]
+fn open_at_the_end_of_another_workspace_stays_in_the_background() {
+    let (mut s, a) = strip(2);
+    let b = s.open(p(), "https://b/", Placement::EndOf(w2()), true);
+    assert_eq!(s.current(), w(), "the user stays in the current workspace");
+    assert_eq!(s.active(), Some(a[1]));
+    assert_eq!(s.active_in(w2()), Some(b), "first tab of the target becomes its active tab");
+    let c = s.open(p(), "https://c/", Placement::EndOf(w2()), true);
+    assert_eq!(in_ws(&s, w2()), vec![b, c]);
+    assert_eq!(s.active_in(w2()), Some(b), "background workspaces keep their active tab");
+}
