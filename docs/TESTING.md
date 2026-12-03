@@ -53,7 +53,7 @@ Stage 3 UI checks (the UI is driven, results are read from native window state: 
 | Closing the overlay shows the page again in place | pass |
 | Light theme + captions back above the page | pass |
 
-Stage 4 tab checks (core state + native window state; captures in `test-results/stage4-ui/`). 31 checks in total.
+Stage 4 tab checks (core state + native window state; captures in `test-results/stage4-ui/`). 32 checks in total.
 
 | Check | Stage 4 result (3 runs) |
 |---|---|
@@ -66,6 +66,7 @@ Stage 4 tab checks (core state + native window state; captures in `test-results/
 | Page `prefers-color-scheme` follows the NOVA theme (light, dark) | pass |
 | Favicons received for loaded tabs | pass |
 | Session saved (blank tabs excluded) | pass |
+| Mica backdrop follows the setting: stored value + `DWMWA_SYSTEMBACKDROP_TYPE` (solid → 1, mica → 2) on the main window | pass (added with D-016, 1 run) |
 
 Unit tests added in Stage 4: `nova-tabs` 19 (placement, close/activation order, reopen, plan/discard, restore),
 `nova-data` history/bookmarks/session (FTS incl. Ĺ‚/Ăł folding, visit counts, blank tabs, favicon size cap),
