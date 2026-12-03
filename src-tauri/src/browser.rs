@@ -380,11 +380,8 @@ impl BrowserState {
         }
         let reopened = t.profile != target;
         if reopened {
-            self.strip.close(tab);
+            self.strip.reopen_in(tab, ws, target);
             self.runtime.remove(&tab);
-            if !t.url.is_empty() {
-                self.strip.open(target, &t.url, Placement::EndOf(ws), false);
-            }
         } else {
             self.strip.move_to_workspace(tab, ws);
         }
@@ -990,6 +987,7 @@ mod tests {
         assert_eq!(there[0].view, None, "loads when the user opens that workspace");
         let here = b.strip.visible();
         assert!(here.len() == 1 && here[0].url.is_empty(), "the emptied workspace gets a blank tab");
+        assert!(!b.strip.can_reopen(), "a moved tab is not offered as a closed tab");
         assert!(fx.contains(&Effect::FocusUi));
         assert_eq!(b.move_to_workspace(999, w2()), Err(Refused::NoSuchTab));
     }

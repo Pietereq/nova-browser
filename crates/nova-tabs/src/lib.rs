@@ -430,6 +430,27 @@ impl TabStrip {
 
     /// Closes a tab. Its view (if any) is closed at the next plan. Returns the new active tab of the current workspace.
     pub fn close(&mut self, id: TabId) -> Option<TabId> {
+        self.close_inner(id, true)
+    }
+
+    /// Moves a tab to a workspace of another profile: the tab is closed (not put on the closed stack, it was moved,
+    /// not closed) and its page opened at the end of `ws` in `profile`, keeping title and favicon until it loads.
+    /// Returns the new tab (none for a blank tab).
+    pub fn reopen_in(&mut self, id: TabId, ws: WorkspaceId, profile: Uuid) -> Option<TabId> {
+        let (url, title, favicon) = self.get(id).map(|t| (t.url.clone(), t.title.clone(), t.favicon.clone()))?;
+        self.close_inner(id, false);
+        if url.is_empty() {
+            return None;
+        }
+        let new = self.open(profile, &url, Placement::EndOf(ws), false);
+        if let Some(t) = self.get_mut(new) {
+            t.title = title;
+            t.favicon = favicon;
+        }
+        Some(new)
+    }
+
+    fn close_inner(&mut self, id: TabId, remember: bool) -> Option<TabId> {
         let Some(ws) = self.get(id).map(|t| t.workspace) else { return self.active() };
         let index = self.index_of(id).unwrap_or(0);
         let next = if self.actives.get(&ws) == Some(&id) { Some(self.neighbour_after_removal(id)) } else { None };
@@ -441,7 +462,7 @@ impl TabStrip {
                 self.shown = None;
             }
         }
-        if !tab.url.is_empty() {
+        if remember && !tab.url.is_empty() {
             self.closed.push_back(ClosedTab {
                 workspace: tab.workspace,
                 profile: tab.profile,
