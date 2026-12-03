@@ -1,0 +1,19 @@
+[package]
+name = "nova-engine"
+description = "WebView2 environment and content-view host for NOVA Browser (Windows only)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-security.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+webview2-com.workspace = true
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_System_Com", "Win32_Globalization"] }
+
+[lints]
+workspace = true
