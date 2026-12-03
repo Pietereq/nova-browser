@@ -170,3 +170,19 @@ again before the snapshot is removed. Measured: overlay on screen after ~40 ms, 
 **Consequences:** + one window, no second webview, no window-sync code; − the page is frozen and not interactive under an
 overlay; − protected (DRM) video likely captures black (to verify). The transparent-window variant (B) stays documented
 as the fallback if a live page under a non-modal overlay is ever required.
+
+## D-015 — Stage 4 scope and behaviour
+
+**Status:** Accepted (2026-12-03).
+
+- **One stage, one report:** tabs, pinned tabs, favicons, shortcuts, lazy loading, session restore, history (SQLite
+  FTS5) and bookmarks are delivered together (owner chose this over a 4a/4b split).
+- **Session restore:** on start, tabs come back with title and favicon but no live view; the page loads when the tab is
+  first activated (lazy). Only the active tab and recently used tabs keep live views.
+- **Tab state lives in Rust** (order, pinned, active, per-window); the UI renders it from events.
+- **Shortcuts work while a page has focus** via WebView2 `AcceleratorKeyPressed` on content controllers (no script
+  injection into pages).
+- **Page colour scheme follows the NOVA theme** (`ICoreWebView2Profile::PreferredColorScheme`; "system" → Auto).
+- **History and bookmarks are per profile** (Stage 2 isolation).
+- **Mica:** trial of a translucent window backdrop with captures; kept only if the owner accepts it.
+- **cargo-audit** installed with owner consent and added to `scripts/check.ps1` (already wired when present).
