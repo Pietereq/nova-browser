@@ -270,6 +270,7 @@ pub async fn run(app: AppHandle) {
 
     let _ = bridge::call(&app, |h| h.close_all()).await;
     ui_checks(&app, &events, &mut r, main_hwnd, scale).await;
+    tab_checks(&app, &mut r, main_hwnd).await;
 
     finish(&app, r, started).await;
 }
@@ -377,6 +378,215 @@ async fn ui_checks(app: &AppHandle, events: &Events, r: &mut Report, main_hwnd: 
     let (ok, d) = host_ok(expect(260.0, 32.0));
     r.step("ui: light theme + captions back above the page", Some(ok), d);
     shot("7-light-vertical");
+}
+
+/// Polls `cond` every 50 ms until it holds or `ms` pass.
+async fn until(ms: u64, mut cond: impl FnMut() -> bool) -> bool {
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_millis(ms) {
+        if cond() {
+            return true;
+        }
+        sleep(50).await;
+    }
+    cond()
+}
+
+/// JS in a page, owned string (`run_js` takes a static one).
+async fn run_js_owned(app: &AppHandle, view: ViewId, js: String) -> String {
+    let js: &'static str = Box::leak(js.into_boxed_str());
+    run_js(app, view, js).await
+}
+
+/// Stage 4: tabs, lazy views, links to new tabs, history, bookmarks, page colour scheme, favicons, session.
+async fn tab_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
+    use crate::browser::MAX_LIVE_VIEWS;
+    let core = app.state::<AppCore>();
+    let strip_info = || {
+        let b = core.browser();
+        let tabs: Vec<(u64, Option<ViewId>, String, String, bool, bool)> = b
+            .strip
+            .tabs()
+            .iter()
+            .map(|t| (t.id, t.view, t.url.clone(), t.title.clone(), t.favicon.is_some(), t.pinned))
+            .collect();
+        (tabs, b.strip.active())
+    };
+    let visible_hosts =
+        || diag::child_windows(main_hwnd).iter().filter(|c| c.class == "NovaContentHost" && c.visible).count();
+    let active_view = || core.browser().strip.active_tab().and_then(|t| t.view);
+
+    // Open five more tabs from the UI (like the "+" button / Ctrl+T then typing).
+    let urls = [
+        "https://en.wikipedia.org/wiki/Web_browser",
+        "https://example.org/",
+        "https://developer.mozilla.org/en-US/",
+        "https://news.ycombinator.com/",
+        "https://www.iana.org/help/example-domains",
+    ];
+    for u in urls {
+        ui_eval(app, &format!("window.__novaShell.openInNewTab('{u}')"));
+        let want = u.to_string();
+        until(15_000, || {
+            core.browser().strip.active_tab().is_some_and(|t| t.url.starts_with(&want[..12]) && t.view.is_some())
+        })
+        .await;
+        sleep(1500).await;
+    }
+    let (tabs, _) = strip_info();
+    let live = tabs.iter().filter(|t| t.1.is_some()).count();
+    r.step(
+        "tabs: 6 tabs open, live views capped (lazy/discard)",
+        Some(tabs.len() == 6 && live <= MAX_LIVE_VIEWS && visible_hosts() == 1),
+        json!({"tabs": tabs.len(), "live_views": live, "max": MAX_LIVE_VIEWS, "visible_hosts": visible_hosts()}),
+    );
+
+    // Switch to the first tab (discarded) → it reloads, only it is visible.
+    let first = tabs[0].0;
+    ui_eval(app, &format!("window.__novaShell.activate({first})"));
+    let ok = until(15_000, || core.browser().strip.active() == Some(first) && active_view().is_some()).await;
+    sleep(800).await;
+    let shown = match active_view() {
+        Some(v) => bridge::call(app, move |h| h.host_window(v).map(|w| w.0 as isize)).await.ok().flatten(),
+        None => None,
+    };
+    let top_visible =
+        diag::child_windows(main_hwnd).iter().find(|c| c.class == "NovaContentHost" && c.visible).map(|c| c.rect);
+    r.step(
+        "tabs: activating a discarded tab recreates it; exactly one page visible",
+        Some(ok && visible_hosts() == 1 && shown.is_some()),
+        json!({"activated": ok, "active": core.browser().strip.active(), "first": first, "host": shown, "visible_hosts": visible_hosts(), "visible_rect": format!("{top_visible:?}")}),
+    );
+
+    // A link with target=_blank opens a tab right after its opener, in the same profile.
+    let opener = core.browser().strip.active_tab().map(|t| (t.id, t.profile, t.view));
+    if let Some((oid, oprofile, Some(v))) = opener {
+        let before = core.browser().strip.tabs().len();
+        let _ = run_js(app, v, "(() => { const a = document.createElement('a'); a.href = 'https://example.com/?from=link'; a.target = '_blank'; document.body.appendChild(a); a.click(); return 'clicked'; })()").await;
+        let ok = until(10_000, || core.browser().strip.tabs().len() == before + 1).await;
+        let b = core.browser();
+        let i = b.strip.index_of(oid).unwrap_or(0);
+        let next = b.strip.tabs().get(i + 1).cloned();
+        drop(b);
+        r.step(
+            "tabs: target=_blank link opens a tab next to its opener (same profile)",
+            Some(ok && next.as_ref().is_some_and(|t| t.url.contains("from=link") && t.profile == oprofile)),
+            json!({"new_tab": next.map(|t| t.url)}),
+        );
+    } else {
+        r.step(
+            "tabs: target=_blank link opens a tab next to its opener (same profile)",
+            Some(false),
+            json!({"error": "no live active tab"}),
+        );
+    }
+
+    // Pin, reorder, close and reopen through the same paths the UI uses.
+    let (tabs, _) = strip_info();
+    let last = tabs.last().map(|t| t.0).unwrap_or(0);
+    ui_eval(app, &format!("window.__novaShell.setPinned({last}, true)"));
+    let pinned_first =
+        until(3000, || core.browser().strip.tabs().first().is_some_and(|t| t.id == last && t.pinned)).await;
+    let n = core.browser().strip.tabs().len();
+    ui_eval(app, "window.__novaShell.tabShortcut({kind: 'closeTab'})");
+    let closed = until(3000, || core.browser().strip.tabs().len() == n - 1).await;
+    ui_eval(app, "window.__novaShell.reopenClosed()");
+    let reopened = until(5000, || core.browser().strip.tabs().len() == n).await;
+    r.step(
+        "tabs: pin moves to front; close + reopen closed tab",
+        Some(pinned_first && closed && reopened),
+        json!({"pinned_first": pinned_first, "closed": closed, "reopened": reopened}),
+    );
+
+    // History: visited pages are in the profile's database and searchable.
+    sleep(1500).await; // writes run on a background thread
+    let profile = core.default_profile().unwrap_or_default();
+    let found = core
+        .profile_db(profile)
+        .ok()
+        .map(|db| {
+            (
+                nova_data::history::get(&db, "https://example.org/").ok().flatten().is_some(),
+                nova_data::history::search(&db, "wikipedia browser", 5).map(|v| v.len()).unwrap_or(0),
+            )
+        })
+        .unwrap_or_default();
+    r.step(
+        "history: visits recorded per profile and found by full-text search",
+        Some(found.0 && found.1 > 0),
+        json!({"example_org": found.0, "search_hits": found.1}),
+    );
+
+    // Bookmark the active page through the UI path.
+    let url = core.browser().strip.active_tab().map(|t| t.url.clone()).unwrap_or_default();
+    ui_eval(app, "window.__novaShell.toggleBookmark()");
+    let bm = until(3000, || {
+        core.profile_db(profile).ok().and_then(|db| nova_data::bookmarks::find(&db, &url).ok().flatten()).is_some()
+    })
+    .await;
+    r.step("bookmarks: Ctrl+D path bookmarks the active page", Some(bm && !url.is_empty()), json!({"url": url}));
+
+    // Pages follow the NOVA theme (D-015).
+    let probe = "matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'";
+    let mut seen = vec![];
+    for theme in ["light", "dark"] {
+        ui_eval(app, &format!("window.__novaShell.updateSettings({{appearance: {{theme: '{theme}'}}}})"));
+        sleep(800).await;
+        if let Some(v) = active_view() {
+            seen.push(run_js_owned(app, v, probe.to_string()).await);
+        }
+    }
+    r.step(
+        "pages: prefers-color-scheme follows the NOVA theme",
+        Some(seen == [r#""light""#, r#""dark""#]),
+        json!({"page_saw": seen}),
+    );
+
+    // Favicons arrive for pages that have one (Wikipedia, MDN).
+    let fav = until(10_000, || core.browser().strip.tabs().iter().any(|t| t.favicon.is_some())).await;
+    let with_icon: Vec<String> =
+        core.browser().strip.tabs().iter().filter(|t| t.favicon.is_some()).map(|t| t.url.clone()).collect();
+    r.step("tabs: favicons received", Some(fav), json!({"tabs_with_favicon": with_icon}));
+
+    // Session: saved to app.db (restore on next start is lazy; unit-tested in nova-tabs / core).
+    core.mark_session_dirty();
+    core.save_session_if_dirty();
+    let (tabs, _) = strip_info();
+    let saved = nova_data::session::load(core.db_for_tests()).map(|(t, a)| (t.len(), a)).unwrap_or((0, None));
+    r.step(
+        "session: open tabs saved (blank tabs excluded)",
+        Some(saved.0 == tabs.iter().filter(|t| !t.2.is_empty()).count() && saved.1.is_some()),
+        json!({"saved": saved.0, "open": tabs.len()}),
+    );
+
+    // Window captures of the new UI (NOVA's own window only) for visual review.
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("test-results").join("stage4-ui");
+    let _ = std::fs::create_dir_all(&dir);
+    let shot = |n: &str| diag::capture_window(main_hwnd, &dir.join(format!("{n}.png"))).unwrap_or_else(|e| e);
+    sleep(500).await;
+    let mut shots = vec![shot("1-tabs")];
+    for (js, name) in [
+        ("window.__novaShell.openOverlay('history')", "2-history"),
+        ("window.__novaShell.openOverlay('bookmarks')", "3-bookmarks"),
+        ("window.__novaShell.openMenu(window.__novaShell.tabs[2].id, 120, 160)", "4-tab-menu"),
+        ("window.__novaShell.updateSuggestions('wiki', {x: 8, y: 82, width: 248, height: 36})", "5-suggestions"),
+    ] {
+        ui_eval(app, js);
+        sleep(900).await;
+        shots.push(shot(name));
+        ui_eval(app, "window.__novaShell.closeOverlay()");
+        sleep(500).await;
+    }
+    ui_eval(app, "window.__novaShell.updateSettings({appearance: {layout: 'topBar'}, sidebar: {collapsed: false}})");
+    sleep(800).await;
+    shots.push(shot("6-tabs-topbar"));
+    r.step("ui: Stage 4 window captures", None, json!(shots));
+
+    let mem = {
+        sleep(3000).await;
+        diag::snapshot()
+    };
+    r.step(&format!("memory: {} tabs, ≤{MAX_LIVE_VIEWS} live views", tabs.len()), None, mem_json(&mem));
 }
 
 async fn finish(app: &AppHandle, r: Report, started: Instant) {
