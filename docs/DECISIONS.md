@@ -157,3 +157,15 @@ channel). Hiding it would need a document-created script; deferred to a later pr
 - **Process:** static HTML mockup with 2–3 visual directions first (`design/stage3-mockup/`), owner picks, then build.
 - **Visual direction: 1. Hα** (night-sky slate, hydrogen-alpha accent `#ff6b81` dark / `#cf3550` light, Segoe UI Variable
   Display, glowing active-tab marker). Caption-button placement in the vertical layout still open.
+
+## D-014 — Overlays above web content: snapshot (variant C)
+
+**Status:** Accepted (2026-12-03), after the spike in `docs/SPIKE-OVERLAYS.md`.
+
+Modal UI that must cover the page (command palette, menus, dialogs, the collapsed-sidebar flyout) is drawn in the main
+UI webview over a `CapturePreview` snapshot of the page; the native view is hidden while the overlay is open and shown
+again before the snapshot is removed. Measured: overlay on screen after ~40 ms, no extra process.
+
+**Consequences:** + one window, no second webview, no window-sync code; − the page is frozen and not interactive under an
+overlay; − protected (DRM) video likely captures black (to verify). The transparent-window variant (B) stays documented
+as the fallback if a live page under a non-modal overlay is ever required.
