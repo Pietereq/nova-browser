@@ -3,7 +3,7 @@
 > Status: **Stage 2 (foundation) implemented.** Sections 0 and 2 describe what exists; sections 4–7 are still the
 > design for later stages. Where the original Stage 0 design was changed, section 0 says so and why.
 
-## 0. As built after Stage 4
+## 0. As built after Stage 5a
 
 | Piece | Where | State |
 |---|---|---|
@@ -12,8 +12,8 @@
 | SQLite + versioned migrations | `crates/nova-storage` | done |
 | Settings (typed, merge-patch, recovery), profiles | `crates/nova-data` | done |
 | WebView2 host: own controllers, profiles, events, favicons, page shortcuts | `crates/nova-engine` | done |
-| Tab model (pure, no engine) | `crates/nova-tabs` | done (Stage 4), 19 tests |
-| History, bookmarks, session | `crates/nova-data` | done (Stage 4) |
+| Tab model (pure, no engine): workspaces, groups, closed stack | `crates/nova-tabs` | done (Stage 5a), 35 tests |
+| History, bookmarks, session, workspaces, clean-exit flag | `crates/nova-data` | done (Stage 5a) |
 | Browser state: tabs ↔ engine views, effects | `src-tauri/src/browser.rs` | done (Stage 4) |
 | Window chrome: frameless, custom caption buttons + Snap Layouts | `src-tauri/src/window_chrome.rs` | done (Stage 3) |
 | Svelte UI shell (Hα, two layouts, overlays, settings, tabs, history, bookmarks) | `src/` | done |
@@ -78,10 +78,34 @@ Note: WebView2 still exposes an inert `window.chrome.webview` object to pages (f
 - **Window backdrop (D-016).** The main window is transparent; `window_chrome::apply_backdrop` sets Mica (variant by
   theme) or none from `appearance.backdrop`, at start and when the setting or theme changes (UI thread).
 
+**Stage 5a additions (D-017).**
+- **Workspaces** (`workspaces` table, `app.db` migration 0003): named sets of tabs in one window, each bound to exactly
+  one profile for its lifetime. All tabs live in one `TabStrip`; each tab carries its workspace, group and profile.
+  The strip keeps the current workspace and one active tab per workspace; index-based operations (move, Ctrl+1..9,
+  Ctrl+Tab) work inside the current workspace. `plan()` shows only the current workspace's active tab; the
+  least-recently-used discard spans all workspaces (still `MAX_LIVE_VIEWS = 4`).
+- **Moving a tab to a workspace of another profile** closes it there and reopens its URL in the target profile
+  (cookies and logins do not travel); the UI shows a notice. Same-profile moves keep the live view.
+- **Deleting a workspace** closes its tabs without putting them on the closed-tab stack (deviation noted in the
+  Stage 5a report); the last workspace and the profile of the last workspaces cannot be deleted.
+- **Tab groups** (`tab_groups`): name, colour, collapsed; per workspace. `normalize()` keeps pinned tabs first and
+  group members contiguous; a pinned tab leaves its group. Collapsing the active tab's group moves activation to the
+  next tab after the group (else the one before); a group that is the only content stays open.
+- **Closed tabs persist** (`closed_tabs`, 25 per window) and reopen into their own workspace.
+- **Crash recovery.** `app_state.clean_exit` is set to `0` when a run begins and to `1` after the final session save
+  on `RunEvent::Exit`. A run that finds `0` reports `crashRecovered` in `app_info`; the session is restored lazily
+  as usual and the UI shows a notice with "Zacznij od pustej" (`session_start_fresh`).
+- **Stage 4 upgrade:** session rows without a workspace move to a workspace of their profile (the default profile's
+  is "Osobisty"; others are named after the profile).
+- **Shortcuts:** Ctrl+Alt+1..9 select a workspace (switcher order), Ctrl+Shift+A opens tab search (all workspaces).
+  No shortcut fires while AltGr is held (Polish layout: AltGr = Ctrl+Alt produces ą, ś, ...).
+
 **IPC surface (UI webview only, `capabilities/ui.json`):** `app_info`, `ui_ready`, `log_from_ui`, `settings_get`,
 `settings_update`, `profiles_list`, `profile_create|rename|delete`, `browser_state`, `content_set_rect|set_overlay|capture`,
-`tab_new|navigate|activate|close|move|set_pinned|set_profile|history|shortcut`, `history_search|list|delete|clear`,
-`bookmarks_list`, `bookmark_toggle_active|remove|rename`, `suggest`, `window_set_caption_buttons`, plus the window permissions
+`tab_new|navigate|activate|close|move|set_pinned|history|shortcut`, `history_search|list|delete|clear`,
+`bookmarks_list`, `bookmark_toggle_active|remove|rename`, `suggest`, `workspace_create|update|delete|switch`,
+`tab_move_to_workspace`, `group_create|update|ungroup|close`, `tab_set_group`, `session_start_fresh`,
+`window_set_caption_buttons`, plus the window permissions
 `start-dragging`, `minimize`, `toggle-maximize`, `close` (keyboard activation of the caption buttons).
 Errors are `AppError { code, message, field }`; storage/engine internals go to the log, never to the UI.
 
