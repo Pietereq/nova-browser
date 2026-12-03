@@ -4,4 +4,8 @@ export type AppInfo = { version: string, webview2Version: string, dataDir: strin
 /**
  * True when stored settings were unreadable and defaults are in use.
  */
-settingsRecovered: boolean, };
+settingsRecovered: boolean, 
+/**
+ * The previous run did not end normally and its tabs were restored (D-017).
+ */
+crashRecovered: boolean, };

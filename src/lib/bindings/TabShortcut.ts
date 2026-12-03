@@ -3,4 +3,4 @@
 /**
  * Tab shortcuts the UI forwards when they are pressed while the UI (not a page) has focus.
  */
-export type TabShortcut = { "kind": "newTab" } | { "kind": "closeTab" } | { "kind": "reopenClosedTab" } | { "kind": "nextTab" } | { "kind": "previousTab" } | { "kind": "selectTab", number: number, } | { "kind": "lastTab" };
+export type TabShortcut = { "kind": "newTab" } | { "kind": "closeTab" } | { "kind": "reopenClosedTab" } | { "kind": "nextTab" } | { "kind": "previousTab" } | { "kind": "selectTab", number: number, } | { "kind": "lastTab" } | { "kind": "selectWorkspace", number: number, };
