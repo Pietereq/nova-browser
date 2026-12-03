@@ -71,7 +71,11 @@ pub async fn settings_get(core: State<'_, AppCore>) -> AppResult<Settings> {
 
 /// Pages follow the NOVA theme (D-015); "system" lets WebView2 follow Windows.
 pub fn color_scheme(s: &Settings) -> ColorScheme {
-    match s.appearance.theme {
+    color_scheme_of(s.appearance.theme)
+}
+
+fn color_scheme_of(theme: Theme) -> ColorScheme {
+    match theme {
         Theme::Light => ColorScheme::Light,
         Theme::Dark => ColorScheme::Dark,
         Theme::System => ColorScheme::Auto,
@@ -84,11 +88,21 @@ pub async fn settings_update(
     core: State<'_, AppCore>,
     patch: serde_json::Value,
 ) -> AppResult<Settings> {
-    let before = color_scheme(&core.settings());
+    let old = core.settings().appearance;
     let s = core.update_settings(&patch)?;
-    let after = color_scheme(&s);
+    let (before, after) = (color_scheme_of(old.theme), color_scheme(&s));
     if before != after {
         bridge::call(&app, move |h| h.set_color_scheme(after)).await?;
+    }
+    if (old.backdrop, old.theme) != (s.appearance.backdrop, s.appearance.theme) {
+        if let Some(window) = app.get_webview_window("main") {
+            let appearance = s.appearance.clone();
+            let w = window.clone();
+            // Window effects touch the HWND: run on the UI thread.
+            window
+                .run_on_main_thread(move || crate::window_chrome::apply_backdrop(&w, &appearance))
+                .map_err(|e| AppError::internal("apply window backdrop", e))?;
+        }
     }
     Ok(s)
 }

@@ -58,6 +58,17 @@ pub enum CaptionPlacement {
     Sidebar,
 }
 
+/// Window background behind the browser chrome (pages are always opaque).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum Backdrop {
+    /// Windows 11 Mica: a tint of the desktop wallpaper shows through the sidebar.
+    Mica,
+    /// Plain theme colour.
+    Solid,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]
 #[ts(export)]
@@ -68,6 +79,7 @@ pub struct Appearance {
     pub animations: bool,
     pub layout: Layout,
     pub caption_placement: CaptionPlacement,
+    pub backdrop: Backdrop,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -126,6 +138,7 @@ impl Default for Appearance {
             animations: true,
             layout: Layout::Vertical,
             caption_placement: CaptionPlacement::AbovePage,
+            backdrop: Backdrop::Mica,
         }
     }
 }
@@ -367,5 +380,23 @@ mod tests {
         .unwrap();
         assert_eq!((s.appearance.layout, s.appearance.caption_placement), (Layout::TopBar, CaptionPlacement::Sidebar));
         assert!(update(&db, &s, &serde_json::json!({"appearance": {"layout": "diagonal"}})).is_err());
+    }
+
+    #[test]
+    fn backdrop_defaults_to_mica_and_switches() {
+        let db = db();
+        // A Stage 3 document has no backdrop field: the default fills it.
+        let old = serde_json::json!({"schemaVersion": 1, "appearance": {"theme": "dark"}}).to_string();
+        db.conn()
+            .execute(
+                "INSERT INTO settings(key, value_json, updated_at) VALUES ('app', ?1, 0)",
+                nova_storage::rusqlite::params![old],
+            )
+            .unwrap();
+        let loaded = load(&db).unwrap().settings;
+        assert_eq!(loaded.appearance.backdrop, Backdrop::Mica);
+        let s = update(&db, &loaded, &serde_json::json!({"appearance": {"backdrop": "solid"}})).unwrap();
+        assert_eq!(s.appearance.backdrop, Backdrop::Solid);
+        assert!(update(&db, &s, &serde_json::json!({"appearance": {"backdrop": "acrylic"}})).is_err());
     }
 }

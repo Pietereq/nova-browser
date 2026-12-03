@@ -75,6 +75,8 @@ Note: WebView2 still exposes an inert `window.chrome.webview` object to pages (f
 - **Shortcuts inside pages** come from WebView2 `AcceleratorKeyPressed` (`nova_engine::shortcut_for`); the same table
   exists in TS for when the UI has focus. Address bar / bookmark / history shortcuts move focus to the UI webview.
 - **Page colour scheme** follows the NOVA theme via `ICoreWebView2Profile::SetPreferredColorScheme`.
+- **Window backdrop (D-016).** The main window is transparent; `window_chrome::apply_backdrop` sets Mica (variant by
+  theme) or none from `appearance.backdrop`, at start and when the setting or theme changes (UI thread).
 
 **IPC surface (UI webview only, `capabilities/ui.json`):** `app_info`, `ui_ready`, `log_from_ui`, `settings_get`,
 `settings_update`, `profiles_list`, `profile_create|rename|delete`, `browser_state`, `content_set_rect|set_overlay|capture`,

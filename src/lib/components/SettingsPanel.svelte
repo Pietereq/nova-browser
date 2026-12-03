@@ -11,6 +11,7 @@
 
   const themes: [Theme, string][] = [["dark", "Ciemny"], ["light", "Jasny"], ["system", "Systemowy"]];
   const layouts: [Layout, string][] = [["vertical", "Pionowy"], ["topBar", "Sidebar + górny pasek"]];
+  const backdrops = [["mica", "Mica"], ["solid", "Jednolite"]] as const;
   const caps: [CaptionPlacement, string][] = [["abovePage", "Nad stroną"], ["sidebar", "W sidebarze"]];
 
   async function add(e: SubmitEvent) {
@@ -35,6 +36,14 @@
           {/each}
         </div>
       </div>
+      <div class="row"><span>Tło okna</span>
+        <div class="seg" role="radiogroup" aria-label="Tło okna">
+          {#each backdrops as [v, l] (v)}
+            <button role="radio" aria-checked={shell.backdrop === v} onclick={() => shell.updateSettings({ appearance: { backdrop: v } })}>{l}</button>
+          {/each}
+        </div>
+      </div>
+      <p class="hint">Mica przepuszcza przez pasek boczny delikatny odcień tapety pulpitu (Windows 11). Strony zawsze mają własne tło.</p>
       <div class="row"><span>Układ</span>
         <div class="seg" role="radiogroup" aria-label="Układ">
           {#each layouts as [v, l] (v)}

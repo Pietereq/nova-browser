@@ -19,6 +19,7 @@
 
   $effect(() => {
     document.documentElement.dataset.theme = shell.theme;
+    document.documentElement.dataset.backdrop = shell.backdrop;
     document.documentElement.dataset.animations = String(shell.settings?.appearance.animations ?? true);
   });
 

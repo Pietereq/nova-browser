@@ -55,6 +55,7 @@ class Shell {
     return t === "system" ? (this.systemDark ? "dark" : "light") : t;
   });
   layout = $derived(this.settings?.appearance.layout ?? "vertical");
+  backdrop = $derived(this.settings?.appearance.backdrop ?? "solid");
   captionPlacement = $derived(this.settings?.appearance.captionPlacement ?? "abovePage");
   collapsed = $derived(this.settings?.sidebar.collapsed ?? false);
   sidebarWidth = $derived(this.settings?.sidebar.width ?? 260);

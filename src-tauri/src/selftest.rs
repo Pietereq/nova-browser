@@ -542,6 +542,22 @@ async fn tab_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
         json!({"page_saw": seen}),
     );
 
+    // Window backdrop follows the setting (Mica kept after the D-015 trial). 2 = DWMSBT_MAINWINDOW (Mica).
+    let mut backdrops = vec![];
+    for b in ["solid", "mica"] {
+        ui_eval(app, &format!("window.__novaShell.updateSettings({{appearance: {{backdrop: '{b}'}}}})"));
+        let want_mica = b == "mica";
+        until(3000, || (diag::backdrop_type(main_hwnd) == Some(2)) == want_mica).await;
+        let stored = format!("{:?}", core.settings().appearance.backdrop).to_lowercase();
+        backdrops.push(json!({"setting": b, "stored": stored, "dwm": diag::backdrop_type(main_hwnd)}));
+    }
+    let ok = backdrops.len() == 2
+        && backdrops[0]["dwm"] != json!(2)
+        && backdrops[0]["stored"] == json!("solid")
+        && backdrops[1]["dwm"] == json!(2)
+        && backdrops[1]["stored"] == json!("mica");
+    r.step("window: Mica backdrop follows the setting (stored + DWM)", Some(ok), json!({"runs": backdrops}));
+
     // Favicons arrive for pages that have one (Wikipedia, MDN).
     let fav = until(10_000, || core.browser().strip.tabs().iter().any(|t| t.favicon.is_some())).await;
     let with_icon: Vec<String> =

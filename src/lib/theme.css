@@ -43,7 +43,7 @@
   --scrim: rgb(23 32 43 / 0.32);
   --shadow: 0 20px 50px rgb(23 32 43 / 0.22);
 }
-/* Mica trial: the window backdrop shows through the chrome; pages and panels stay opaque. */
+/* Mica (appearance.backdrop): the window backdrop shows through the chrome; pages and panels stay opaque. */
 :root[data-backdrop="mica"] body { background: color-mix(in srgb, var(--chrome) 45%, transparent); }
 :root[data-animations="false"] { --dur: 0s; }
 @media (prefers-reduced-motion: reduce) { :root { --dur: 0s; } }

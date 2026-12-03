@@ -326,3 +326,28 @@ pub fn set_buttons(rects: Option<CaptionRects>, scale: f64) -> crate::error::App
     }
     Ok(())
 }
+
+/// Window backdrop from the settings (D-015 trial, kept). The window is always created transparent; with
+/// `Solid` the UI paints the opaque theme colour, with `Mica` it paints a translucent tint over the backdrop.
+/// The Mica variant follows the NOVA theme (`System` lets Windows pick light or dark).
+pub fn apply_backdrop(window: &tauri::WebviewWindow, appearance: &nova_data::settings::Appearance) {
+    use nova_data::settings::{Backdrop, Theme};
+    use tauri::window::{Effect, EffectsBuilder};
+    let effects = match appearance.backdrop {
+        Backdrop::Solid => None,
+        Backdrop::Mica => Some(
+            EffectsBuilder::new()
+                .effect(match appearance.theme {
+                    Theme::Dark => Effect::MicaDark,
+                    Theme::Light => Effect::MicaLight,
+                    Theme::System => Effect::Mica,
+                })
+                .build(),
+        ),
+    };
+    // Errors are logged, not fatal: without Mica the window still works with the solid colour tint.
+    match window.set_effects(effects) {
+        Ok(()) => tracing::info!(backdrop = ?appearance.backdrop, theme = ?appearance.theme, "window backdrop applied"),
+        Err(e) => tracing::error!(error = %e, "window backdrop could not be applied"),
+    }
+}

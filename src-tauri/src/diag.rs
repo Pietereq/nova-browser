@@ -236,3 +236,21 @@ pub fn capture_window(hwnd_raw: isize, path: &std::path::Path) -> Result<String,
         other => Err(format!("PNG conversion failed: {other:?}")),
     }
 }
+
+/// `DWMWA_SYSTEMBACKDROP_TYPE` of a top-level window (1 = none, 2 = Mica, 4 = Mica Alt / tabbed).
+pub fn backdrop_type(hwnd_raw: isize) -> Option<i32> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_SYSTEMBACKDROP_TYPE};
+    let mut v: i32 = 0;
+    // SAFETY: `v` is a valid 4-byte out buffer for this attribute; an invalid HWND only returns an error.
+    unsafe {
+        DwmGetWindowAttribute(
+            HWND(hwnd_raw as _),
+            DWMWA_SYSTEMBACKDROP_TYPE,
+            (&mut v as *mut i32).cast(),
+            std::mem::size_of::<i32>() as u32,
+        )
+    }
+    .ok()
+    .map(|_| v)
+}

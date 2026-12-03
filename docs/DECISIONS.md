@@ -186,3 +186,13 @@ as the fallback if a live page under a non-modal overlay is ever required.
 - **History and bookmarks are per profile** (Stage 2 isolation).
 - **Mica:** trial of a translucent window backdrop with captures; kept only if the owner accepts it.
 - **cargo-audit** installed with owner consent and added to `scripts/check.ps1` (already wired when present).
+
+## D-016 — Mica backdrop kept (2026-12-04)
+**Decision (owner):** keep the Mica trial from D-015 as a setting, `appearance.backdrop` = `mica` (default) | `solid`.
+- The main window is always created transparent. With `mica` the UI paints a 45 % tint of the chrome colour over the
+  DWM backdrop; with `solid` it paints the opaque theme colour. Pages, panels and menus are always opaque.
+- The Mica variant follows the NOVA theme (dark → MicaDark, light → MicaLight, system → Windows decides) and
+  switches live, without restart, when the theme or the setting changes.
+- Window captures (`PrintWindow`) do not contain the DWM backdrop, so the self-test verifies it through
+  `DwmGetWindowAttribute(DWMWA_SYSTEMBACKDROP_TYPE)` on the main window instead of an image.
+- Consequence: a transparent top-level window; on Windows 10 (no Mica) the setting has no visible effect beyond the tint.

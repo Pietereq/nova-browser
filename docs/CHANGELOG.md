@@ -12,6 +12,7 @@ All notable changes to this project are documented here. Format based on Keep a 
   `window.open` open as tabs next to their opener, keyboard shortcuts in the UI and inside pages
   (Ctrl+T/W/Shift+T/Tab/1-9/L/D/H, Alt+D, F6), tab context menu, drag to reorder, history and bookmarks panels,
   pages follow the NOVA theme through `prefers-color-scheme`. Info notices clear themselves after 4 s.
+  Mica window backdrop (Windows 11), setting `appearance.backdrop` (Mica / solid), follows the theme live (D-016).
 - Stage 3 (UI shell): Hα design (dark/light/system), frameless window with own caption buttons and Windows 11
   Snap Layouts, vertical and top-bar layouts switchable live, caption buttons above the page or in the sidebar,
   address bar with back/forward/reload/stop, collapsible + resizable sidebar, settings panel (appearance, profiles)
