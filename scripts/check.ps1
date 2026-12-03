@@ -34,5 +34,6 @@ if (Get-Command cargo-audit -ErrorAction SilentlyContinue) {
 
 if ($SelfTest) {
     Invoke-Step 'app self-test' { & .\target\debug\nova-browser.exe --selftest }
+    Invoke-Step 'crash-recovery test (kill + restore)' { & powershell -NoProfile -File .\scripts\crash-test.ps1 }
 }
 Write-Host "`nAll checks passed." -ForegroundColor Green

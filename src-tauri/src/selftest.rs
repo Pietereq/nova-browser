@@ -1,5 +1,8 @@
 //! Debug-only automated self-test of the real app (`nova-browser --selftest`).
 //! Uses a throwaway data folder; writes `test-results/stage2-selftest.json`; exits the app.
+//!
+//! Crash recovery (D-017) needs a real process kill, so it runs in phases driven by `scripts/crash-test.ps1`:
+//! `--selftest-phase=crash-setup|crash-restore|clean-check --selftest-dir=<folder>`.
 
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -12,6 +15,51 @@ use tauri::{AppHandle, Manager};
 use crate::bridge;
 use crate::core::AppCore;
 use crate::diag;
+
+/// What the self-test run does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    /// The full in-process self-test.
+    Full,
+    /// Opens tabs in two workspaces with a group, saves the session, then waits to be killed.
+    CrashSetup,
+    /// After the kill: crash detected, tabs restored lazily, the notice's "start fresh" button works.
+    CrashRestore,
+    /// After the clean exit of `CrashRestore`: no crash reported.
+    CleanCheck,
+}
+
+#[derive(Debug, Clone)]
+pub struct Mode {
+    pub phase: Phase,
+    pub dir: Option<std::path::PathBuf>,
+}
+
+impl Mode {
+    pub fn from_args() -> Option<Mode> {
+        let mut phase = None;
+        let mut dir = None;
+        for a in std::env::args() {
+            if a == "--selftest" {
+                phase = Some(Phase::Full);
+            } else if let Some(p) = a.strip_prefix("--selftest-phase=") {
+                phase = match p {
+                    "crash-setup" => Some(Phase::CrashSetup),
+                    "crash-restore" => Some(Phase::CrashRestore),
+                    "clean-check" => Some(Phase::CleanCheck),
+                    _ => None,
+                };
+            } else if let Some(d) = a.strip_prefix("--selftest-dir=") {
+                dir = Some(std::path::PathBuf::from(d));
+            }
+        }
+        phase.map(|phase| Mode { phase, dir })
+    }
+
+    pub fn data_dir(&self) -> std::path::PathBuf {
+        self.dir.clone().unwrap_or_else(|| std::env::temp_dir().join(format!("nova-selftest-{}", std::process::id())))
+    }
+}
 
 struct Report(Vec<Value>);
 
@@ -97,7 +145,13 @@ async fn open(
     Some((view, t.elapsed().as_secs_f64() * 1000.0))
 }
 
-pub async fn run(app: AppHandle) {
+pub async fn run(app: AppHandle, mode: Mode) {
+    match mode.phase {
+        Phase::Full => {}
+        Phase::CrashSetup => return crash_setup(&app).await,
+        Phase::CrashRestore => return crash_restore(&app).await,
+        Phase::CleanCheck => return clean_check(&app).await,
+    }
     let mut r = Report(vec![]);
     let started = Instant::now();
     let events: Events = Arc::new(Mutex::new(vec![]));
@@ -138,7 +192,7 @@ pub async fn run(app: AppHandle) {
             Some(false),
             json!({"events": format!("{:?}", events.lock().unwrap())}),
         );
-        return finish(&app, r, started).await;
+        return finish(&app, r, started, "stage2-selftest.json").await;
     };
     r.step("engine: create content view + load example.com", Some(true), json!({"ms": round(ms)}));
     // Regression (found in Stage 3): the content host window must sit above the UI webview, or the page is
@@ -271,8 +325,9 @@ pub async fn run(app: AppHandle) {
     let _ = bridge::call(&app, |h| h.close_all()).await;
     ui_checks(&app, &events, &mut r, main_hwnd, scale).await;
     tab_checks(&app, &mut r, main_hwnd).await;
+    workspace_checks(&app, &mut r, main_hwnd).await;
 
-    finish(&app, r, started).await;
+    finish(&app, r, started, "stage2-selftest.json").await;
 }
 
 /// Runs JS in the UI webview (fire and forget). Results are verified through native window state.
@@ -586,7 +641,10 @@ async fn tab_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
     for (js, name) in [
         ("window.__novaShell.openOverlay('history')", "2-history"),
         ("window.__novaShell.openOverlay('bookmarks')", "3-bookmarks"),
-        ("window.__novaShell.openMenu(window.__novaShell.tabs[2].id, 120, 160)", "4-tab-menu"),
+        (
+            "window.__novaShell.openMenu({kind: 'tab', tab: window.__novaShell.tabs[2].id, x: 120, y: 160})",
+            "4-tab-menu",
+        ),
         ("window.__novaShell.updateSuggestions('wiki', {x: 8, y: 82, width: 248, height: 36})", "5-suggestions"),
     ] {
         ui_eval(app, js);
@@ -607,7 +665,7 @@ async fn tab_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
     r.step(&format!("memory: {} tabs, ≤{MAX_LIVE_VIEWS} live views", tabs.len()), None, mem_json(&mem));
 }
 
-async fn finish(app: &AppHandle, r: Report, started: Instant) {
+async fn finish(app: &AppHandle, r: Report, started: Instant, file: &str) {
     let _ = bridge::call(app, |h| h.close_all()).await;
     let pass = r.0.iter().filter(|s| s["result"] == "PASS").count();
     let fail = r.0.iter().filter(|s| s["result"] == "FAIL").count();
@@ -621,7 +679,324 @@ async fn finish(app: &AppHandle, r: Report, started: Instant) {
     });
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("test-results");
     let _ = std::fs::create_dir_all(&dir);
-    let _ = std::fs::write(dir.join("stage2-selftest.json"), serde_json::to_string_pretty(&out).unwrap_or_default());
+    let _ = std::fs::write(dir.join(file), serde_json::to_string_pretty(&out).unwrap_or_default());
     println!("SELFTEST DONE: {pass} pass, {fail} fail");
     app.exit(if fail == 0 { 0 } else { 1 });
+}
+
+/// Window captures for Stage 5a review (NOVA's own window only).
+fn shot5(main_hwnd: isize, name: &str) -> String {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("test-results").join("stage5a-ui");
+    let _ = std::fs::create_dir_all(&dir);
+    diag::capture_window(main_hwnd, &dir.join(format!("{name}.png"))).unwrap_or_else(|e| e)
+}
+
+/// Stage 5a: workspaces, groups, moving a tab to a workspace of another profile, tab search (D-017).
+async fn workspace_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
+    let core = app.state::<AppCore>();
+    let visible_hosts =
+        || diag::child_windows(main_hwnd).iter().filter(|c| c.class == "NovaContentHost" && c.visible).count();
+    ui_eval(app, "window.__novaShell.updateSettings({appearance: {layout: 'vertical', theme: 'dark'}, sidebar: {collapsed: false}})");
+    sleep(600).await;
+
+    let first_ws = core.browser().strip.current();
+    let first_active = core.browser().strip.active();
+    let first_count = core.browser().strip.workspace_tabs(first_ws).len();
+
+    // A workspace bound to a new profile, created through the UI path (it switches to the new workspace).
+    let profile = match core.create_profile("Praca (test)", None) {
+        Ok(p) => p.id,
+        Err(e) => {
+            r.step("workspaces: create a workspace with its own profile", Some(false), json!({"error": e.message}));
+            return;
+        }
+    };
+    ui_eval(app, &format!("window.__novaShell.createWorkspace('Praca', '{profile}', '#4aa3df', '')"));
+    let switched = until(5000, || core.browser().strip.current() != first_ws).await;
+    let ws2 = core.browser().strip.current();
+    let blank =
+        core.browser().strip.workspace_tabs(ws2).iter().map(|t| (t.url.is_empty(), t.profile)).collect::<Vec<_>>();
+    r.step(
+        "workspaces: new workspace (own profile) opens with one blank tab and becomes current",
+        Some(switched && blank == vec![(true, profile)]),
+        json!({"switched": switched, "tabs": format!("{blank:?}"), "workspaces": core.browser().workspaces.len()}),
+    );
+
+    // New tabs in this workspace use its profile.
+    ui_eval(app, "window.__novaShell.go('https://example.com/?ws=praca')");
+    let loaded = until(15_000, || {
+        core.browser().strip.active_tab().is_some_and(|t| t.url.contains("ws=praca") && t.view.is_some())
+    })
+    .await;
+    let tab_profile = core.browser().strip.active_tab().map(|t| t.profile);
+    r.step(
+        "workspaces: pages in the workspace use its profile",
+        Some(loaded && tab_profile == Some(profile)),
+        json!({"loaded": loaded, "profile_ok": tab_profile == Some(profile), "visible_hosts": visible_hosts()}),
+    );
+    sleep(500).await;
+    let mut shots = vec![shot5(main_hwnd, "1-second-workspace")];
+
+    // Ctrl+Alt+1 (same path as the shortcut from the UI) goes back; its active tab is shown again.
+    ui_eval(app, "window.__novaShell.tabShortcut({kind: 'selectWorkspace', number: 1})");
+    let back = until(5000, || core.browser().strip.current() == first_ws).await;
+    let shown = until(10_000, || {
+        core.browser().strip.active() == first_active
+            && core.browser().strip.active_tab().is_some_and(|t| t.view.is_some())
+    })
+    .await;
+    sleep(800).await;
+    r.step(
+        "workspaces: Ctrl+Alt+1 switches back; the workspace's active tab is shown, one page visible",
+        Some(back && shown && visible_hosts() == 1),
+        json!({"back": back, "active_restored": shown, "visible_hosts": visible_hosts()}),
+    );
+
+    // Move a page of the default profile to "Praca" (another profile): reopened there, with a notice.
+    let moving = core
+        .browser()
+        .strip
+        .workspace_tabs(first_ws)
+        .iter()
+        .find(|t| !t.pinned && !t.url.is_empty() && Some(t.id) != first_active)
+        .map(|t| (t.id, t.url.clone()));
+    if let Some((id, url)) = moving {
+        let closed_before = core.browser().strip.session().2.len();
+        ui_eval(app, &format!("window.__novaShell.moveTabToWorkspace({id}, '{ws2}')"));
+        // Another profile: the page is reopened as a new tab (new id) at the end of "Praca".
+        let moved = until(5000, || {
+            let b = core.browser();
+            b.strip.get(id).is_none() && b.strip.workspace_tabs(ws2).iter().any(|t| t.url == url)
+        })
+        .await;
+        let t =
+            core.browser().strip.workspace_tabs(ws2).iter().find(|t| t.url == url).map(|t| (t.profile, t.url.clone()));
+        let not_closed = core.browser().strip.session().2.len() == closed_before;
+        sleep(600).await;
+        shots.push(shot5(main_hwnd, "2-moved-to-other-profile-notice"));
+        r.step(
+            "workspaces: tab moved to a workspace of another profile is reopened in that profile",
+            Some(moved && not_closed && t.as_ref().is_some_and(|(p, u)| *p == profile && *u == url)),
+            json!({"moved": moved, "not_on_closed_stack": not_closed, "url": url, "in_first": core.browser().strip.workspace_tabs(first_ws).len(), "before": first_count}),
+        );
+    } else {
+        r.step(
+            "workspaces: tab moved to a workspace of another profile is reopened in that profile",
+            Some(false),
+            json!({"error": "no tab to move"}),
+        );
+    }
+
+    // Groups: group two tabs, check they are contiguous, collapse (activation leaves the group), close the group.
+    let ids: Vec<u64> =
+        core.browser().strip.workspace_tabs(first_ws).iter().filter(|t| !t.pinned).map(|t| t.id).collect();
+    if ids.len() >= 3 {
+        let (a, c) = (ids[0], ids[2]);
+        ui_eval(app, &format!("window.__novaShell.groupTab({a})"));
+        let grouped = until(3000, || core.browser().strip.get(a).is_some_and(|t| t.group.is_some())).await;
+        let g = core.browser().strip.get(a).and_then(|t| t.group);
+        if let Some(g) = g {
+            ui_eval(app, &format!("window.__novaShell.setTabGroup({c}, '{g}')"));
+            until(3000, || core.browser().strip.get(c).is_some_and(|t| t.group == Some(g))).await;
+            ui_eval(app, &format!("window.__novaShell.updateGroup('{g}', {{name: 'Do przeczytania'}})"));
+            sleep(400).await;
+        }
+        let order: Vec<Option<uuid::Uuid>> =
+            core.browser().strip.workspace_tabs(first_ws).iter().filter(|t| !t.pinned).map(|t| t.group).collect();
+        let members: Vec<usize> =
+            order.iter().enumerate().filter(|(_, x)| **x == g && g.is_some()).map(|(i, _)| i).collect();
+        let contiguous = members.len() == 2 && members[1] == members[0] + 1;
+        let named = g.and_then(|g| core.browser().strip.group(g).map(|x| x.name.clone()));
+        shots.push(shot5(main_hwnd, "3-group"));
+        r.step(
+            "groups: create from a tab, add another, rename; members stay together",
+            Some(grouped && contiguous && named.as_deref() == Some("Do przeczytania")),
+            json!({"grouped": grouped, "members_at": members, "name": named}),
+        );
+
+        if let Some(g) = g {
+            ui_eval(app, &format!("window.__novaShell.activate({a})"));
+            until(5000, || core.browser().strip.active() == Some(a)).await;
+            ui_eval(app, &format!("window.__novaShell.updateGroup('{g}', {{collapsed: true}})"));
+            let collapsed = until(3000, || core.browser().strip.group(g).is_some_and(|x| x.collapsed)).await;
+            let left = until(3000, || core.browser().strip.active_tab().is_some_and(|t| t.group != Some(g))).await;
+            sleep(600).await;
+            shots.push(shot5(main_hwnd, "4-group-collapsed"));
+            ui_eval(app, &format!("window.__novaShell.openMenu({{kind: 'group', group: '{g}', x: 120, y: 200}})"));
+            sleep(900).await;
+            shots.push(shot5(main_hwnd, "5-group-menu"));
+            ui_eval(app, "window.__novaShell.closeOverlay()");
+            sleep(500).await;
+            let before = core.browser().strip.workspace_tabs(first_ws).len();
+            ui_eval(app, &format!("window.__novaShell.closeGroup('{g}')"));
+            let closed = until(3000, || core.browser().strip.group(g).is_none()).await;
+            let after = core.browser().strip.workspace_tabs(first_ws).len();
+            r.step(
+                "groups: collapsing moves activation out of the group; closing the group closes its tabs",
+                Some(collapsed && left && closed && after + 2 == before),
+                json!({"collapsed": collapsed, "activation_left": left, "group_gone": closed, "tabs_before": before, "tabs_after": after}),
+            );
+        }
+    } else {
+        r.step(
+            "groups: create from a tab, add another, rename; members stay together",
+            Some(false),
+            json!({"error": "fewer than 3 tabs"}),
+        );
+    }
+
+    // Tab search lists tabs of every workspace; the tab menu offers groups and workspaces.
+    ui_eval(app, "window.__novaShell.uiAction('searchTabs')");
+    sleep(900).await;
+    shots.push(shot5(main_hwnd, "6-tab-search"));
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    sleep(500).await;
+    ui_eval(app, "window.__novaShell.openMenu({kind: 'tab', tab: window.__novaShell.unpinned[0].id, x: 120, y: 160})");
+    sleep(900).await;
+    shots.push(shot5(main_hwnd, "7-tab-menu"));
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    sleep(500).await;
+    ui_eval(app, &format!("window.__novaShell.openWorkspaceEditor({{mode: 'edit', id: '{ws2}'}})"));
+    sleep(900).await;
+    shots.push(shot5(main_hwnd, "8-workspace-editor"));
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    sleep(500).await;
+    ui_eval(app, "window.__novaShell.updateSettings({sidebar: {collapsed: true}})");
+    sleep(700).await;
+    shots.push(shot5(main_hwnd, "9-rail-workspaces"));
+    ui_eval(app, "window.__novaShell.updateSettings({sidebar: {collapsed: false}})");
+    sleep(500).await;
+
+    // Session: both workspaces and the current one are saved.
+    core.mark_session_dirty();
+    core.save_session_if_dirty();
+    let saved = nova_data::session::load(core.db_for_tests())
+        .map(|s| (s.tabs.iter().filter(|t| t.workspace == ws2).count(), s.current == Some(first_ws)))
+        .unwrap_or((0, false));
+    r.step(
+        "session: tabs of every workspace and the current workspace are saved",
+        Some(saved.0 >= 1 && saved.1),
+        json!({"saved_in_praca": saved.0, "current_ok": saved.1}),
+    );
+
+    // Deleting the workspace closes its tabs; deleting the last one is refused.
+    ui_eval(app, &format!("window.__novaShell.deleteWorkspace('{ws2}')"));
+    let gone = until(5000, || core.browser().workspace(ws2).is_none()).await;
+    let left_tabs = core.browser().strip.tabs().iter().filter(|t| t.workspace == ws2).count();
+    let last = core.delete_workspace(&first_ws).is_err();
+    r.step(
+        "workspaces: deleting a workspace closes its tabs; the last workspace cannot be deleted",
+        Some(gone && left_tabs == 0 && last),
+        json!({"deleted": gone, "tabs_left": left_tabs, "last_refused": last}),
+    );
+    r.step("ui: Stage 5a window captures", None, json!(shots));
+}
+
+async fn wait_ui(app: &AppHandle) -> bool {
+    let core = app.state::<AppCore>();
+    until(20_000, || core.is_ui_ready()).await
+}
+
+/// Crash phase 1: two workspaces with pages and a group, session saved, then wait for the kill.
+async fn crash_setup(app: &AppHandle) {
+    let mut r = Report(vec![]);
+    let started = Instant::now();
+    let core = app.state::<AppCore>();
+    let ui = wait_ui(app).await;
+    let first_ws = core.browser().strip.current();
+    for u in ["https://example.com/?crash=1", "https://example.org/?crash=2"] {
+        ui_eval(app, &format!("window.__novaShell.openInNewTab('{u}')"));
+        let want = u.to_string();
+        until(15_000, || core.browser().strip.active_tab().is_some_and(|t| t.url == want)).await;
+    }
+    // The initial blank tab is not saved; group the second page.
+    let second = core.browser().strip.active();
+    if let Some(id) = second {
+        ui_eval(app, &format!("window.__novaShell.groupTab({id})"));
+        until(3000, || core.browser().strip.get(id).is_some_and(|t| t.group.is_some())).await;
+    }
+    let def = core.default_profile().unwrap_or_default();
+    ui_eval(app, &format!("window.__novaShell.createWorkspace('Druga', '{def}', '#3fb68b', '2')"));
+    until(5000, || core.browser().strip.current() != first_ws).await;
+    ui_eval(app, "window.__novaShell.go('https://www.iana.org/help/example-domains')");
+    until(15_000, || core.browser().strip.active_tab().is_some_and(|t| t.url.contains("iana.org"))).await;
+    ui_eval(app, "window.__novaShell.tabShortcut({kind: 'selectWorkspace', number: 1})");
+    until(5000, || core.browser().strip.current() == first_ws).await;
+    sleep(500).await;
+    core.mark_session_dirty();
+    core.save_session_if_dirty();
+    let s = nova_data::session::load(core.db_for_tests()).unwrap_or_default();
+    let ok = ui && s.tabs.len() == 3 && s.groups.len() == 1 && s.current == Some(first_ws);
+    r.step(
+        "crash: setup saved 3 pages in 2 workspaces with 1 group",
+        Some(ok),
+        json!({"tabs": s.tabs.len(), "groups": s.groups.len(), "current_first": s.current == Some(first_ws)}),
+    );
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("test-results");
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(
+        dir.join("stage5a-crash-setup.json"),
+        serde_json::to_string_pretty(&json!({"duration_s": round(started.elapsed().as_secs_f64()), "steps": r.0}))
+            .unwrap_or_default(),
+    );
+    println!("CRASH SETUP READY: {}", if ok { "ok" } else { "FAIL" });
+    // Wait to be killed by the script (TerminateProcess: no RunEvent::Exit, no clean-exit flag).
+    loop {
+        sleep(1000).await;
+    }
+}
+
+/// Crash phase 2: crash detected, tabs restored lazily, notice shown, its button starts fresh.
+async fn crash_restore(app: &AppHandle) {
+    let mut r = Report(vec![]);
+    let started = Instant::now();
+    let core = app.state::<AppCore>();
+    let ui = wait_ui(app).await;
+    let main_hwnd = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize).unwrap_or(0);
+    r.step("crash: previous run detected as not closed cleanly", Some(ui && core.crash_recovered), json!({"ui": ui}));
+
+    sleep(2500).await;
+    let (tabs, groups, workspaces, live, current_first) = {
+        let b = core.browser();
+        let first = b.workspaces.first().map(|w| w.id);
+        (
+            b.strip.tabs().len(),
+            b.strip.groups().len(),
+            b.workspaces.len(),
+            b.strip.tabs().iter().filter(|t| t.view.is_some()).count(),
+            Some(b.strip.current()) == first,
+        )
+    };
+    r.step(
+        "crash: 3 tabs, 2 workspaces and the group restored; only the active tab loaded (lazy)",
+        Some(tabs == 3 && groups == 1 && workspaces == 2 && live == 1 && current_first),
+        json!({"tabs": tabs, "groups": groups, "workspaces": workspaces, "live_views": live, "current_first": current_first}),
+    );
+    let shot = shot5(main_hwnd, "10-crash-notice");
+
+    // The notice's button ("Zacznij od pustej") is in the DOM and works.
+    ui_eval(app, "document.querySelector('.notice .act')?.click()");
+    let fresh = until(5000, || {
+        let b = core.browser();
+        b.strip.tabs().len() == 1 && b.strip.tabs()[0].url.is_empty()
+    })
+    .await;
+    sleep(600).await;
+    let shot2 = shot5(main_hwnd, "11-after-start-fresh");
+    r.step(
+        "crash: notice button 'Zacznij od pustej' closes the restored tabs (one blank tab left)",
+        Some(fresh),
+        json!({"tabs": core.browser().strip.tabs().len(), "captures": [shot, shot2]}),
+    );
+    finish(app, r, started, "stage5a-crash-restore.json").await;
+}
+
+/// Crash phase 3: the previous (restore) run exited cleanly, so no crash is reported.
+async fn clean_check(app: &AppHandle) {
+    let mut r = Report(vec![]);
+    let started = Instant::now();
+    let core = app.state::<AppCore>();
+    let ui = wait_ui(app).await;
+    r.step("crash: clean exit is not reported as a crash", Some(ui && !core.crash_recovered), json!({"ui": ui}));
+    finish(app, r, started, "stage5a-clean-check.json").await;
 }

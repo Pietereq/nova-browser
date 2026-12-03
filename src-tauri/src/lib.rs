@@ -23,7 +23,9 @@ struct LogGuard(#[allow(dead_code)] Option<tracing_appender::non_blocking::Worke
 
 pub fn run() {
     #[cfg(debug_assertions)]
-    let selftest = std::env::args().any(|a| a == "--selftest");
+    let selftest_mode = selftest::Mode::from_args();
+    #[cfg(debug_assertions)]
+    let selftest = selftest_mode.is_some();
     #[cfg(not(debug_assertions))]
     let selftest = false;
 
@@ -73,11 +75,15 @@ pub fn run() {
             commands::session_start_fresh,
         ])
         .setup(move |app| {
-            // The self-test uses a throwaway data folder so it never touches real user data.
-            let root = if selftest {
-                std::env::temp_dir().join(format!("nova-selftest-{}", std::process::id()))
-            } else {
-                app.path().app_local_data_dir()?
+            // The self-test uses a throwaway data folder so it never touches real user data. The crash-recovery
+            // phases share one folder given by the outer script (scripts/crash-test.ps1).
+            #[cfg(debug_assertions)]
+            let test_dir = selftest_mode.as_ref().map(|m| m.data_dir());
+            #[cfg(not(debug_assertions))]
+            let test_dir: Option<std::path::PathBuf> = None;
+            let root = match test_dir {
+                Some(d) => d,
+                None => app.path().app_local_data_dir()?,
             };
             let paths = AppPaths::new(&root);
             paths.ensure()?;
@@ -127,9 +133,9 @@ pub fn run() {
             });
 
             #[cfg(debug_assertions)]
-            if selftest {
+            if let Some(mode) = selftest_mode.clone() {
                 let handle = app.handle().clone();
-                tauri::async_runtime::spawn(async move { selftest::run(handle).await });
+                tauri::async_runtime::spawn(async move { selftest::run(handle, mode).await });
             }
             Ok(())
         })
