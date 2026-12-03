@@ -5,6 +5,15 @@ All notable changes to this project are documented here. Format based on Keep a 
 ## [Unreleased]
 
 ### Added
+- Stage 3 (UI shell): Hα design (dark/light/system), frameless window with own caption buttons and Windows 11
+  Snap Layouts, vertical and top-bar layouts switchable live, caption buttons above the page or in the sidebar,
+  address bar with back/forward/reload/stop, collapsible + resizable sidebar, settings panel (appearance, profiles)
+  shown above the page through a page snapshot (D-014). Self-test extended to 22 checks including 8 UI checks.
+
+### Fixed
+- Content views were covered by the UI webview (Stage 2): each view now has its own raised host window.
+
+### Added (earlier stages)
 - Stage 2 (foundation): Cargo workspace with `nova-security` (navigation/URL policy, `Secret<T>`), `nova-storage`
   (SQLite WAL, versioned migrations), `nova-data` (typed settings with merge-patch and recovery, profiles) and
   `nova-engine` (own WebView2 controllers in one shared environment, profiles, navigation events). Tauri app with

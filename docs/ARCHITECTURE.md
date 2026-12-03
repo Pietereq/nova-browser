@@ -3,7 +3,7 @@
 > Status: **Stage 2 (foundation) implemented.** Sections 0 and 2 describe what exists; sections 4–7 are still the
 > design for later stages. Where the original Stage 0 design was changed, section 0 says so and why.
 
-## 0. As built after Stage 2
+## 0. As built after Stage 3
 
 | Piece | Where | State |
 |---|---|---|
@@ -12,7 +12,8 @@
 | SQLite + versioned migrations | `crates/nova-storage` | done |
 | Settings (typed, merge-patch, recovery), profiles | `crates/nova-data` | done |
 | WebView2 host: own controllers, profiles, events | `crates/nova-engine` | done (no tabs yet) |
-| Svelte UI | `src/` | **test shell only**: the real UI is Stage 3 |
+| Window chrome: frameless, custom caption buttons + Snap Layouts | `src-tauri/src/window_chrome.rs` | done (Stage 3) |
+| Svelte UI shell (Hα, two layouts, overlays, settings) | `src/` | done for one page; tabs are Stage 4 |
 
 **Changes from the Stage 0 design (all agreed):**
 - **Content views are our own WebView2 controllers (D-012)**, not Tauri webviews. Tauri injects its IPC bootstrap
@@ -37,8 +38,25 @@ unknown schemes cancelled; external protocols cancelled until a consent prompt e
 and reported, a tripwire `WebMessageReceived` handler that drops and logs anything that ever arrives.
 Note: WebView2 still exposes an inert `window.chrome.webview` object to pages (fingerprinting surface, not a channel).
 
+**Stage 3 additions.**
+- **Content host windows.** Each content controller lives in its own `NovaContentHost` child window that is raised
+  to `HWND_TOP` on create/show. Without it, wry's own child window ended up above the page (Stage 2 bug: the page
+  was invisible although every engine event worked). Guarded by a self-test check of the child z-order.
+- **Caption buttons (`window_chrome.rs`).** The top-level window is subclassed and answers `WM_NCHITTEST` with
+  `HTMINBUTTON` / `HTMAXBUTTON` / `HTCLOSE` for rectangles the UI reports (`window_set_caption_buttons`), so
+  Windows 11 shows Snap Layouts. A 1/255-alpha `NovaCaptionHit` child and the subclassed `WRY_WEBVIEW` return
+  `HTTRANSPARENT` there. Hover/pressed/maximized state goes back to the UI as `window://caption`. Needs ComCtl v6
+  (custom manifest, `windows-app-manifest.xml`).
+- **Overlays (D-014).** UI that must cover the page (settings, collapsed-rail flyout) uses a snapshot:
+  `view_capture` (CapturePreview JPEG → data URL) → `<img>` painted in the page rectangle → native view hidden.
+  Closing shows the view first, then drops the image. ~40 ms to open.
+- **Layouts (D-013).** `appearance.layout` = `vertical` | `topBar`, `appearance.captionPlacement` = `abovePage` |
+  `sidebar` (vertical only), `sidebar.width` 180–480, `sidebar.collapsed`. All switch live, no restart.
+
 **IPC surface (UI webview only, `capabilities/ui.json`):** `app_info`, `ui_ready`, `log_from_ui`, `settings_get`,
-`settings_update`, `profiles_list`, `profile_create|rename|delete`, `view_create|navigate|close|set_bounds|set_visible`.
+`settings_update`, `profiles_list`, `profile_create|rename|delete`, `view_create|navigate|close|set_bounds|set_visible`,
+`view_history` (back/forward/reload/stop), `view_capture`, `window_set_caption_buttons`, plus the window permissions
+`start-dragging`, `minimize`, `toggle-maximize`, `close` (keyboard activation of the caption buttons).
 Errors are `AppError { code, message, field }`; storage/engine internals go to the log, never to the UI.
 
 ## 1. Goals and non-goals
@@ -237,8 +255,10 @@ plus an append-only crash journal so a crash loses at most ~2 s.
 - Theming = CSS custom properties (design tokens). Animations: CSS transforms/opacity only, `prefers-reduced-motion`
   honoured, global "disable animations" switch.
 - Overlays (command palette, menus) that must appear **above web content**: because content webviews are native
-  child windows, HTML in the UI webview cannot draw over them. Options: (a) temporarily shrink/hide content webview,
-  (b) render overlays in a separate transparent top-level UI webview. Decided in Stage 3 after a spike. *(important UX constraint)*
+  child windows, HTML in the UI webview cannot draw over them. **Decided in Stage 3 (D-014): page snapshot + hide
+  the native view** (see section 0 and `docs/SPIKE-OVERLAYS.md`).
+- As built (Stage 3): one `Shell` state class (`src/lib/shell.svelte.ts`) instead of several stores; tabs arrive in
+  Stage 4 and will split it. Components in `src/lib/components/`, tokens in `src/lib/theme.css`.
 
 ## 8. Repository structure
 
