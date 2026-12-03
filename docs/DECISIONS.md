@@ -107,6 +107,7 @@ is protected by NSS/primary password. Both browsers offer official CSV export â†
 
 **Status:** Accepted (2026-12-03). PoC built with `x86_64-pc-windows-gnu` and the linker reported
 `.rsrc merge failure: multiple non-default manifests`. Switch to `x86_64-pc-windows-msvc` (Visual Studio Build Tools), which Tauri and Microsoft target.
+Done 2026-12-03: VS Build Tools 2026 (18.12) installed, repo pinned via `rust-toolchain.toml` (global default untouched). PoC rebuilt without the manifest warning; self-test 27/27 on MSVC.
 
 ## D-011 â€” Multiple browser profiles: patch Tauri to expose WebView2 profile names
 
