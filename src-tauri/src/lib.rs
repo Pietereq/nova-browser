@@ -102,8 +102,8 @@ pub fn run() {
             };
             let window = window.build()?;
             if mica {
-                // Applied after creation: the builder option failed silently here (backdrop type stayed 0),
-                // and it swallows the error. Verified with DwmGetWindowAttribute(DWMWA_SYSTEMBACKDROP_TYPE) = 2.
+                // Applied after creation so a failure is logged (the builder option discards the error).
+                // Verified on the "Tauri Window" HWND: DwmGetWindowAttribute(DWMWA_SYSTEMBACKDROP_TYPE) = 2.
                 use nova_data::settings::Theme;
                 use tauri::window::{Effect, EffectsBuilder};
                 let effect = match theme {
