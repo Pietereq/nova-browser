@@ -19,6 +19,12 @@
     "allow-view-navigate",
     "allow-view-close",
     "allow-view-set-bounds",
-    "allow-view-set-visible"
+    "allow-view-set-visible",
+    "allow-window-set-caption-buttons",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close"
   ]
 }

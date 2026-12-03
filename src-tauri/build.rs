@@ -16,6 +16,11 @@ fn main() {
         "view_close",
         "view_set_bounds",
         "view_set_visible",
+        "window_set_caption_buttons",
     ]));
+    // Custom manifest: Common Controls v6 + Windows 10/11 supportedOS (see the file for why).
+    let attributes = attributes.windows_attributes(
+        tauri_build::WindowsAttributes::new().app_manifest(include_str!("windows-app-manifest.xml")),
+    );
     tauri_build::try_build(attributes).expect("failed to run tauri-build");
 }

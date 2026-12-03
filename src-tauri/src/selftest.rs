@@ -141,6 +141,18 @@ pub async fn run(app: AppHandle) {
         return finish(&app, r, started).await;
     };
     r.step("engine: create content view + load example.com", Some(true), json!({"ms": round(ms)}));
+    // Regression (found in Stage 3): the content host window must sit above the UI webview, or the page is
+    // covered by the interface even though every engine event looks fine.
+    let main_hwnd = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize).unwrap_or(0);
+    let z = diag::child_zorder(main_hwnd);
+    r.step(
+        "engine: content view is above the UI webview (actually visible)",
+        Some({
+            let pos = |p: &str| z.iter().position(|c| c.starts_with(p));
+            matches!((pos("NovaContentHost vis=true"), pos("WRY_WEBVIEW")), (Some(c), Some(w)) if c < w)
+        }),
+        json!({"children_top_first": z}),
+    );
     let title = wait_for(&events, 5000, |e| matches!(e, EngineEvent::TitleChanged { view, .. } if *view == a)).await;
     r.step("engine: title event", Some(title.is_some()), json!({"event": format!("{title:?}")}));
 

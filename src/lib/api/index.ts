@@ -2,6 +2,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { AppInfo } from "../bindings/AppInfo";
+import type { CaptionRects } from "../bindings/CaptionRects";
+import type { CaptionState } from "../bindings/CaptionState";
 import type { CssRect } from "../bindings/CssRect";
 import type { Profile } from "../bindings/Profile";
 import type { Settings } from "../bindings/Settings";
@@ -48,3 +50,9 @@ export async function logToApp(level: UiLogLevel, message: string): Promise<void
 
 export const onViewEvent = (handler: (e: ViewEvent) => void): Promise<UnlistenFn> =>
   listen<ViewEvent>("view://event", (e) => handler(e.payload));
+
+/** Where the caption buttons are drawn, so Windows can treat them as real ones (Snap Layouts). */
+export const windowSetCaptionButtons = (rects: CaptionRects | null) => call<void>("window_set_caption_buttons", { rects });
+
+export const onCaption = (handler: (s: CaptionState) => void): Promise<UnlistenFn> =>
+  listen<CaptionState>("window://caption", (e) => handler(e.payload));

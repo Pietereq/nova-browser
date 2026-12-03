@@ -10,6 +10,7 @@ mod logging;
 mod paths;
 #[cfg(debug_assertions)]
 mod selftest;
+mod window_chrome;
 
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
@@ -41,6 +42,7 @@ pub fn run() {
             commands::view_close,
             commands::view_set_bounds,
             commands::view_set_visible,
+            commands::window_set_caption_buttons,
         ])
         .setup(move |app| {
             // The self-test uses a throwaway data folder so it never touches real user data.
@@ -69,9 +71,14 @@ pub fn run() {
                 .title("NOVA Browser")
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(800.0, 500.0)
+                .decorations(false)
                 .with_environment(env.clone())
                 .build()?;
             bridge::install(app.handle().clone(), env, window.hwnd()?);
+            if let Err(e) = window_chrome::install(app.handle().clone(), window.hwnd()?) {
+                // Not fatal: the window still works, only Snap Layouts / native button behaviour is missing.
+                tracing::error!(error = %e, "custom caption buttons unavailable");
+            }
 
             window.on_window_event(|event| {
                 // Window events are delivered on the main thread.

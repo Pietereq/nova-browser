@@ -1,0 +1,328 @@
+//! Frameless main window with our own caption buttons that still behave like native ones on Windows 11:
+//! Snap Layouts on hovering maximize, system hover/press semantics, double-click and drag on the title area.
+//!
+//! How it works:
+//! - The top-level window (tao) is subclassed. `WM_NCHITTEST` returns `HTMINBUTTON` / `HTMAXBUTTON` / `HTCLOSE` inside
+//!   the button rectangles reported by the UI. Windows shows the Snap Layouts flyout for `HTMAXBUTTON`.
+//! - The UI webview is a cross-process window, so it can never pass a hit test down. An invisible layered child window
+//!   of ours sits above the buttons and answers `HTTRANSPARENT`; the wry container window (same thread) is subclassed
+//!   to answer `HTTRANSPARENT` there too, so the hit test reaches the top-level window.
+//! - The buttons are drawn in HTML. Hover/pressed/maximized state is pushed to the UI as `window://caption` events;
+//!   clicks are performed natively (`WM_SYSCOMMAND`).
+
+use std::sync::{Mutex, OnceLock};
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter};
+use ts_rs::TS;
+use windows::core::{w, PCWSTR};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{GetStockObject, ScreenToClient, BLACK_BRUSH, HBRUSH};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT};
+use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+use crate::core::CssRect;
+
+pub const CAPTION_EVENT: &str = "window://caption";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum CaptionButton {
+    Minimize,
+    Maximize,
+    Close,
+}
+
+/// Button rectangles in CSS pixels of the UI webview (which fills the window's client area).
+#[derive(Debug, Clone, Copy, Deserialize, TS)]
+#[ts(export)]
+pub struct CaptionRects {
+    pub minimize: CssRect,
+    pub maximize: CssRect,
+    pub close: CssRect,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CaptionState {
+    pub hover: Option<CaptionButton>,
+    pub pressed: Option<CaptionButton>,
+    pub maximized: bool,
+}
+
+/// Physical client-area rectangles, or `None` when the current layout shows no caption buttons.
+#[derive(Default)]
+struct Shared {
+    buttons: Option<[(CaptionButton, RECT); 3]>,
+    hover: Option<CaptionButton>,
+    pressed: Option<CaptionButton>,
+    tracking: bool,
+}
+
+static SHARED: Mutex<Shared> = Mutex::new(Shared { buttons: None, hover: None, pressed: None, tracking: false });
+static APP: OnceLock<AppHandle> = OnceLock::new();
+/// (top-level, hit overlay) as raw handles; set once on the UI thread.
+static HWNDS: OnceLock<(isize, isize)> = OnceLock::new();
+
+const SUBCLASS_TOP: usize = 0x4E4F_5641; // "NOVA"
+const SUBCLASS_WRY: usize = 0x4E4F_5642;
+const OVERLAY_CLASS: PCWSTR = w!("NovaCaptionHit");
+
+fn hwnd(raw: isize) -> HWND {
+    HWND(raw as _)
+}
+
+fn is_maximized(top: HWND) -> bool {
+    // SAFETY: read-only query.
+    unsafe { IsZoomed(top).as_bool() }
+}
+
+fn emit(top: HWND) {
+    let (hover, pressed) = {
+        let s = SHARED.lock().unwrap();
+        (s.hover, s.pressed)
+    };
+    if let Some(app) = APP.get() {
+        let _ = app.emit_to("main", CAPTION_EVENT, CaptionState { hover, pressed, maximized: is_maximized(top) });
+    }
+}
+
+/// Which button (if any) contains a point given in screen coordinates.
+fn button_at(top: HWND, lparam: LPARAM) -> Option<CaptionButton> {
+    let mut p = POINT { x: (lparam.0 & 0xFFFF) as i16 as i32, y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32 };
+    // SAFETY: converting a point for our own window.
+    unsafe {
+        let _ = ScreenToClient(top, &mut p);
+    }
+    let s = SHARED.lock().unwrap();
+    s.buttons?.iter().find(|(_, r)| p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom).map(|(b, _)| *b)
+}
+
+fn hit_code(b: CaptionButton) -> u32 {
+    match b {
+        CaptionButton::Minimize => HTMINBUTTON,
+        CaptionButton::Maximize => HTMAXBUTTON,
+        CaptionButton::Close => HTCLOSE,
+    }
+}
+
+fn from_hit(code: usize) -> Option<CaptionButton> {
+    match code as u32 {
+        HTMINBUTTON => Some(CaptionButton::Minimize),
+        HTMAXBUTTON => Some(CaptionButton::Maximize),
+        HTCLOSE => Some(CaptionButton::Close),
+        _ => None,
+    }
+}
+
+unsafe extern "system" fn top_proc(
+    h: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _id: usize,
+    _data: usize,
+) -> LRESULT {
+    match msg {
+        WM_NCHITTEST => {
+            if let Some(b) = button_at(h, lparam) {
+                return LRESULT(hit_code(b) as isize);
+            }
+        }
+        WM_NCMOUSEMOVE => {
+            let hover = from_hit(wparam.0);
+            let changed = {
+                let mut s = SHARED.lock().unwrap();
+                if hover.is_some() && !s.tracking {
+                    let mut t = TRACKMOUSEEVENT {
+                        cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                        dwFlags: TME_LEAVE | TME_NONCLIENT,
+                        hwndTrack: h,
+                        dwHoverTime: 0,
+                    };
+                    // SAFETY: valid struct for our own window.
+                    s.tracking = unsafe { TrackMouseEvent(&mut t).is_ok() };
+                }
+                let changed = s.hover != hover;
+                s.hover = hover;
+                if hover.is_none() {
+                    s.pressed = None;
+                }
+                changed
+            };
+            if changed {
+                emit(h);
+            }
+            if hover.is_some() {
+                return LRESULT(0);
+            }
+        }
+        WM_NCMOUSELEAVE => {
+            {
+                let mut s = SHARED.lock().unwrap();
+                s.tracking = false;
+                s.hover = None;
+                s.pressed = None;
+            }
+            emit(h);
+        }
+        WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK => {
+            if let Some(b) = from_hit(wparam.0) {
+                SHARED.lock().unwrap().pressed = Some(b);
+                emit(h);
+                // Swallowed: the default handler would draw classic buttons and run its own modal loop.
+                return LRESULT(0);
+            }
+        }
+        WM_NCLBUTTONUP => {
+            if let Some(b) = from_hit(wparam.0) {
+                let was = SHARED.lock().unwrap().pressed.take();
+                emit(h);
+                if was == Some(b) {
+                    let cmd = match b {
+                        CaptionButton::Minimize => SC_MINIMIZE,
+                        CaptionButton::Maximize if is_maximized(h) => SC_RESTORE,
+                        CaptionButton::Maximize => SC_MAXIMIZE,
+                        CaptionButton::Close => SC_CLOSE,
+                    };
+                    // SAFETY: posting a standard command to our own window.
+                    unsafe {
+                        let _ = PostMessageW(Some(h), WM_SYSCOMMAND, WPARAM(cmd as usize), LPARAM(0));
+                    }
+                }
+                return LRESULT(0);
+            }
+        }
+        WM_SIZE => emit(h),
+        _ => {}
+    }
+    // SAFETY: unmodified message to the next handler in the chain.
+    unsafe { DefSubclassProc(h, msg, wparam, lparam) }
+}
+
+unsafe extern "system" fn wry_proc(
+    h: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _id: usize,
+    _data: usize,
+) -> LRESULT {
+    if msg == WM_NCHITTEST {
+        if let Some(&(top, _)) = HWNDS.get() {
+            if button_at(hwnd(top), lparam).is_some() {
+                return LRESULT(HTTRANSPARENT as isize);
+            }
+        }
+    }
+    // SAFETY: unmodified message to the next handler in the chain.
+    unsafe { DefSubclassProc(h, msg, wparam, lparam) }
+}
+
+unsafe extern "system" fn overlay_proc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if msg == WM_NCHITTEST {
+        return LRESULT(HTTRANSPARENT as isize);
+    }
+    // SAFETY: unmodified message to the default handler.
+    unsafe { DefWindowProcW(h, msg, wparam, lparam) }
+}
+
+/// Installs the caption machinery on the main window. UI thread only (Tauri `setup`).
+pub fn install(app: AppHandle, top: HWND) -> windows::core::Result<()> {
+    let _ = APP.set(app);
+    // SAFETY: Win32 calls on the UI thread for windows owned by this process.
+    unsafe {
+        let instance = GetModuleHandleW(None)?;
+        let class = WNDCLASSEXW {
+            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(overlay_proc),
+            hInstance: instance.into(),
+            hbrBackground: HBRUSH(GetStockObject(BLACK_BRUSH).0),
+            lpszClassName: OVERLAY_CLASS,
+            ..Default::default()
+        };
+        RegisterClassExW(&class);
+        // Layered child at alpha 1/255: invisible, but still receives hit tests (alpha 0 would be click-through).
+        let overlay = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_NOACTIVATE,
+            OVERLAY_CLASS,
+            PCWSTR::null(),
+            WS_CHILD,
+            0,
+            0,
+            0,
+            0,
+            Some(top),
+            None,
+            Some(instance.into()),
+            None,
+        )?;
+        SetLayeredWindowAttributes(overlay, COLORREF(0), 1, LWA_ALPHA)?;
+        let _ = HWNDS.set((top.0 as isize, overlay.0 as isize));
+
+        if !SetWindowSubclass(top, Some(top_proc), SUBCLASS_TOP, 0).as_bool() {
+            return Err(windows::core::Error::from_thread());
+        }
+        let wry = FindWindowExW(Some(top), None, w!("WRY_WEBVIEW"), PCWSTR::null())?;
+        if !SetWindowSubclass(wry, Some(wry_proc), SUBCLASS_WRY, 0).as_bool() {
+            return Err(windows::core::Error::from_thread());
+        }
+    }
+    tracing::info!("custom caption buttons installed");
+    Ok(())
+}
+
+fn union(rs: &[RECT]) -> RECT {
+    let mut u = rs[0];
+    for r in &rs[1..] {
+        u.left = u.left.min(r.left);
+        u.top = u.top.min(r.top);
+        u.right = u.right.max(r.right);
+        u.bottom = u.bottom.max(r.bottom);
+    }
+    u
+}
+
+/// Updates the button rectangles (or removes them). UI thread only.
+pub fn set_buttons(rects: Option<CaptionRects>, scale: f64) -> crate::error::AppResult<()> {
+    let Some(&(_, overlay)) = HWNDS.get() else { return Ok(()) };
+    let to_rect = |r: CssRect| -> crate::error::AppResult<RECT> {
+        let b = r.to_physical(scale)?;
+        Ok(RECT { left: b.x, top: b.y, right: b.x + b.width, bottom: b.y + b.height })
+    };
+    let buttons = match rects {
+        Some(r) => Some([
+            (CaptionButton::Minimize, to_rect(r.minimize)?),
+            (CaptionButton::Maximize, to_rect(r.maximize)?),
+            (CaptionButton::Close, to_rect(r.close)?),
+        ]),
+        None => None,
+    };
+    SHARED.lock().unwrap().buttons = buttons;
+    let overlay = hwnd(overlay);
+    // SAFETY: our own child window, UI thread.
+    unsafe {
+        match buttons {
+            Some(b) => {
+                let u = union(&[b[0].1, b[1].1, b[2].1]);
+                let _ = SetWindowPos(
+                    overlay,
+                    Some(HWND_TOP),
+                    u.left,
+                    u.top,
+                    u.right - u.left,
+                    u.bottom - u.top,
+                    SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
+            }
+            None => {
+                let _ = ShowWindow(overlay, SW_HIDE);
+            }
+        }
+    }
+    Ok(())
+}

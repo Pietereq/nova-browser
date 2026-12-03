@@ -13,6 +13,7 @@ use crate::bridge;
 use crate::core::{AppCore, AppInfo, CssRect};
 use crate::error::{AppError, AppResult, ErrorCode};
 use crate::logging::sanitize_ui_message;
+use crate::window_chrome::{self, CaptionRects};
 
 #[derive(Debug, Clone, Copy, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -123,6 +124,21 @@ pub async fn view_close(app: AppHandle, core: State<'_, AppCore>, view: ViewId) 
 pub async fn view_set_bounds(app: AppHandle, view: ViewId, rect: CssRect) -> AppResult<()> {
     let bounds = rect.to_physical(scale_factor(&app)?)?;
     Ok(bridge::call(&app, move |h| h.set_bounds(view, bounds)).await??)
+}
+
+/// Reports where the UI draws the caption buttons (`None` when the layout shows none).
+#[tauri::command]
+pub async fn window_set_caption_buttons(app: AppHandle, rects: Option<CaptionRects>) -> AppResult<()> {
+    let scale = scale_factor(&app)?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(window_chrome::set_buttons(rects, scale));
+    })
+    .map_err(|e| AppError::internal("run_on_main_thread", e))?;
+    tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(std::time::Duration::from_secs(5)))
+        .await
+        .map_err(|e| AppError::internal("join", e))?
+        .map_err(|_| AppError::new(ErrorCode::Internal, "window did not respond"))?
 }
 
 #[tauri::command]

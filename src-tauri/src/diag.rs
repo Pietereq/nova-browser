@@ -127,3 +127,30 @@ pub fn process_kinds(pids: &[u32]) -> String {
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().replace("\r\n", ", "))
         .unwrap_or_default()
 }
+/// Direct children of a window, top of the z-order first: (class, rect, visible).
+pub fn child_zorder(hwnd_raw: isize) -> Vec<String> {
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    let mut out = vec![];
+    // SAFETY: read-only Win32 queries.
+    unsafe {
+        let mut cur = GetWindow(HWND(hwnd_raw as _), GW_CHILD).ok();
+        while let Some(h) = cur {
+            let mut cls = [0u16; 128];
+            let n = GetClassNameW(h, &mut cls);
+            let mut rc = RECT::default();
+            let _ = GetWindowRect(h, &mut rc);
+            out.push(format!(
+                "{} vis={} rect=({},{} {}x{})",
+                String::from_utf16_lossy(&cls[..n as usize]),
+                IsWindowVisible(h).as_bool(),
+                rc.left,
+                rc.top,
+                rc.right - rc.left,
+                rc.bottom - rc.top
+            ));
+            cur = GetWindow(h, GW_HWNDNEXT).ok();
+        }
+    }
+    out
+}

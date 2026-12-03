@@ -3,6 +3,7 @@
   // native content view. The real browser UI (sidebar, tabs, address bar) is Stage 3.
   import { onDestroy, onMount } from "svelte";
   import * as api from "./lib/api";
+  import CaptionButtons from "./lib/components/CaptionButtons.svelte";
   import type { AppInfo } from "./lib/bindings/AppInfo";
   import type { CssRect } from "./lib/bindings/CssRect";
   import type { Profile } from "./lib/bindings/Profile";
@@ -127,6 +128,10 @@
 </script>
 
 <main>
+  <div class="titlebar">
+    <span class="drag" data-tauri-drag-region>NOVA (powłoka testowa Etapu 2–3)</span>
+    <CaptionButtons />
+  </div>
   <header>
     <form class="bar" onsubmit={go}>
       <select bind:value={profileId} disabled={view !== null} aria-label="Profile">
@@ -200,8 +205,22 @@
   }
   main {
     display: grid;
-    grid-template-rows: auto 1fr auto;
+    grid-template-rows: 32px auto 1fr auto;
     height: 100vh;
+  }
+  .titlebar {
+    display: flex;
+    align-items: stretch;
+    border-bottom: 1px solid var(--line);
+  }
+  .drag {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    padding-left: 12px;
+    color: var(--muted);
+    font-size: 12px;
+    user-select: none;
   }
   header,
   footer {
