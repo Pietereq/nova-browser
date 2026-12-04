@@ -284,8 +284,7 @@ mod tests {
         assert!(with(|k| k.palette = "F5".into()).is_err());
         assert!(with(|k| k.palette = "nonsense".into()).is_err());
 
-        let mut k = KeyBindings::default();
-        k.focus_address = "Ctrl+KeyE".into();
+        let mut k = KeyBindings { focus_address: "Ctrl+KeyE".into(), ..Default::default() };
         let eff = k.effective();
         assert_eq!(eff.iter().find(|(id, _)| *id == "focusAddress").unwrap().1, vec!["Ctrl+KeyE".to_string()]);
         k.reader = OFF.into();
