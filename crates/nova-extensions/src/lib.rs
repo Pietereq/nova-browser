@@ -473,3 +473,17 @@ mod tests {
         assert_eq!(h[31], 0xad);
     }
 }
+
+#[cfg(test)]
+mod keygen {
+    /// Prints a fresh public key for test fixtures: `cargo test -p nova-extensions print_test_key -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn print_test_key() {
+        use base64::Engine;
+        let k = crate::cng::test_key::Key::new();
+        let der = k.public_der();
+        println!("KEY={}", base64::engine::general_purpose::STANDARD.encode(&der));
+        println!("ID={}", crate::id_from_key(&der));
+    }
+}

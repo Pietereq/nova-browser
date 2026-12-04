@@ -2209,6 +2209,7 @@ dependencies = [
  "nova-adblock",
  "nova-data",
  "nova-engine",
+ "nova-extensions",
  "nova-import",
  "nova-security",
  "nova-storage",

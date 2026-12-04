@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ext-update-now"
+description = "Enables the ext_update_now command without any pre-configured scope."
+commands.allow = ["ext_update_now"]
+
+[[permission]]
+identifier = "deny-ext-update-now"
+description = "Denies the ext_update_now command without any pre-configured scope."
+commands.deny = ["ext_update_now"]

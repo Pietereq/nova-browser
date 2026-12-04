@@ -71,11 +71,12 @@ impl Inner {
     /// Remembers the profile of a newly ready view and runs operations that waited for it.
     pub(super) fn profile_ready(
         &mut self,
+        view: crate::ViewId,
         name: &str,
         profile: Option<ICoreWebView2Profile7>,
     ) -> Vec<(ProfileOp, Result<ICoreWebView2Profile7>)> {
-        if let Some(p) = &profile {
-            self.profiles.insert(name.to_string(), p.clone());
+        if profile.is_some() {
+            self.view_profiles.insert(view, name.to_string());
         }
         let ops = self.profile_waiting.remove(name).unwrap_or_default();
         ops.into_iter()
@@ -85,13 +86,24 @@ impl Inner {
             })
             .collect()
     }
+
+    /// The profile object from a live, ready view of `name` (tabs before helpers).
+    fn live_profile(&self, name: &str) -> Option<ICoreWebView2Profile7> {
+        let mut ids: Vec<crate::ViewId> =
+            self.view_profiles.iter().filter(|(_, n)| n.as_str() == name).map(|(v, _)| *v).collect();
+        ids.sort_by_key(|v| self.profile_helpers.contains(v));
+        ids.iter().find_map(|v| match &self.views.get(v)?.state {
+            super::ViewState::Ready(c) => profile_of(c),
+            super::ViewState::Creating => None,
+        })
+    }
 }
 
 impl EngineHost {
     /// Runs `op` with the profile's extension interface, opening a hidden helper view if no view of this profile
     /// has been created yet. The helper stays until [`EngineHost::close_profile_helpers`].
     fn with_profile(&self, profile: &str, op: ProfileOp) {
-        let known = self.inner.borrow().profiles.get(profile).cloned();
+        let known = self.inner.borrow().live_profile(profile);
         if let Some(p) = known {
             return op(Ok(p));
         }

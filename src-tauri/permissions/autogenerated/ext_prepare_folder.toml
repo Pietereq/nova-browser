@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ext-prepare-folder"
+description = "Enables the ext_prepare_folder command without any pre-configured scope."
+commands.allow = ["ext_prepare_folder"]
+
+[[permission]]
+identifier = "deny-ext-prepare-folder"
+description = "Denies the ext_prepare_folder command without any pre-configured scope."
+commands.deny = ["ext_prepare_folder"]

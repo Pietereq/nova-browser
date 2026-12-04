@@ -8,6 +8,7 @@ mod core;
 #[cfg(debug_assertions)]
 mod diag;
 mod error;
+mod extensions;
 mod logging;
 mod os;
 mod paths;
@@ -118,6 +119,18 @@ pub fn run() {
             adblock::adblock_exceptions,
             adblock::adblock_remove_exception,
             adblock::adblock_clear_stats,
+            extensions::ext_prepare_store,
+            extensions::ext_prepare_file,
+            extensions::ext_prepare_folder,
+            extensions::ext_confirm,
+            extensions::ext_list,
+            extensions::ext_set_enabled,
+            extensions::ext_set_pinned,
+            extensions::ext_remove,
+            extensions::ext_open_popup,
+            extensions::ext_close_popup,
+            extensions::ext_update_now,
+            extensions::ext_accept_update,
         ])
         .setup(move |app| {
             // The self-test uses a throwaway data folder so it never touches real user data. The crash-recovery
@@ -144,6 +157,7 @@ pub fn run() {
             app.manage(vault::VaultState::open(&paths.root.join("vault.db"))?);
             let adblock_on = app.state::<AppCore>().settings().adblock.enabled;
             app.manage(adblock::AdblockState::new(&paths.root.join("AdBlock"), adblock_on));
+            app.manage(extensions::ExtState::default());
 
             // One WebView2 environment for the UI and every content profile → one engine process set.
             let env = nova_engine::create_environment(nova_engine::EnvironmentConfig {
@@ -162,6 +176,7 @@ pub fn run() {
             window_chrome::apply_backdrop(&window, &appearance);
             bridge::install(app.handle().clone(), env, window.hwnd()?);
             adblock::start(app.handle());
+            extensions::start(app.handle());
             if let Err(e) = window_chrome::install(app.handle().clone(), window.hwnd()?) {
                 // Not fatal: the window still works, only Snap Layouts / native button behaviour is missing.
                 tracing::error!(error = %e, "custom caption buttons unavailable");

@@ -86,6 +86,18 @@ fn main() {
         "adblock_exceptions",
         "adblock_remove_exception",
         "adblock_clear_stats",
+        "ext_prepare_store",
+        "ext_prepare_file",
+        "ext_prepare_folder",
+        "ext_confirm",
+        "ext_list",
+        "ext_set_enabled",
+        "ext_set_pinned",
+        "ext_remove",
+        "ext_open_popup",
+        "ext_close_popup",
+        "ext_update_now",
+        "ext_accept_update",
     ]));
     // Custom manifest: Common Controls v6 + Windows 10/11 supportedOS (see the file for why).
     let attributes = attributes.windows_attributes(

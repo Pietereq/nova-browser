@@ -96,8 +96,9 @@ struct Inner {
     /// Content blocking (D-021); shared with every view's request handler, so it can be set or cleared any time.
     filter: Rc<RefCell<Option<RequestFilter>>>,
     filter_stats: Rc<RefCell<FilterStats>>,
-    /// Extension interface of each (non-InPrivate) profile that had a view (D-022).
-    profiles: HashMap<String, ICoreWebView2Profile7>,
+    /// Profile name of each non-InPrivate view (D-022). A profile object is taken fresh from a live view for
+    /// every extension call: one kept from a view that later closed stops working.
+    view_profiles: HashMap<ViewId, String>,
     /// Extension operations waiting for a profile's first view.
     profile_waiting: HashMap<String, Vec<extensions::ProfileOp>>,
     /// Hidden views opened only to reach a profile.
@@ -187,7 +188,7 @@ impl EngineHost {
                 color_scheme: ColorScheme::Auto,
                 filter: Rc::new(RefCell::new(None)),
                 filter_stats: Rc::new(RefCell::new(FilterStats::default())),
-                profiles: HashMap::new(),
+                view_profiles: HashMap::new(),
                 profile_waiting: HashMap::new(),
                 profile_helpers: Vec::new(),
             })),
@@ -294,7 +295,7 @@ impl EngineHost {
             }
             // Extension operations that waited for this profile can run now.
             if !in_private {
-                let ops = inner_rc.borrow_mut().profile_ready(&profile_name, extensions::profile_of(&controller));
+                let ops = inner_rc.borrow_mut().profile_ready(id, &profile_name, extensions::profile_of(&controller));
                 for (op, p) in ops {
                     op(p);
                 }
@@ -461,6 +462,7 @@ impl EngineHost {
         let v = {
             let mut i = self.inner.borrow_mut();
             i.profile_helpers.retain(|h| *h != id);
+            i.view_profiles.remove(&id);
             i.views.remove(&id).ok_or(EngineError::NoSuchView(id))?
         };
         // SAFETY: valid controller and our own window, UI thread. A view still being created fails its
@@ -743,6 +745,15 @@ fn configure(
                 &mut token,
             )?;
         }
+
+        let s = sink.clone();
+        core.add_WindowCloseRequested(
+            &WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+                s(EngineEvent::CloseRequested { view: id });
+                Ok(())
+            })),
+            &mut token,
+        )?;
 
         let s = sink.clone();
         core.add_NavigationCompleted(

@@ -232,6 +232,10 @@ pub enum EngineEvent {
     DomContentLoaded {
         view: ViewId,
     },
+    /// The page called `window.close()` (extension popups close themselves this way).
+    CloseRequested {
+        view: ViewId,
+    },
     /// A message on the web-message channel that is not a valid login report (logged and dropped).
     WebMessageDropped {
         view: ViewId,
