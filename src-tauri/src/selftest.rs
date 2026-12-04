@@ -1803,7 +1803,12 @@ async fn adblock_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
     sleep(500).await;
     until(15_000, || !core.browser().active_loading()).await;
     sleep(1200).await;
+    // The servers' own answers (e.g. 404 for an unknown tag id) do not matter here: nothing may be blocked.
+    let _ = bridge::call(app, |h| h.take_filter_stats()).await;
     let res = run_probe(app, view, probe).await;
+    let probe_stats = bridge::call(app, |h| h.take_filter_stats()).await.unwrap_or_default();
+    let url_now = core.browser().strip.active_tab().map(|t| t.url.clone()).unwrap_or_default();
+    let counted_after = st.page_count(Some(view), &url_now);
     let stored = core
         .browser()
         .strip
@@ -1814,8 +1819,14 @@ async fn adblock_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
         .unwrap_or_default();
     r.step(
         "adblock: shield switch turns blocking off for example.com (and subdomains) in this profile, stored, page reloaded",
-        Some(off && sub && res.contains(r#""tracker":"loaded""#) && stored == vec!["example.com".to_string()]),
-        json!({"probe_after": res, "stored": stored}),
+        Some(
+            off && sub
+                && probe_stats.calls >= 2 // the two unique ad/tracker URLs (the ordinary script may come from cache)
+                && probe_stats.blocked == 0
+                && counted_after == 0
+                && stored == vec!["example.com".to_string()],
+        ),
+        json!({"probe_after": res, "filter_calls": probe_stats.calls, "blocked": probe_stats.blocked, "page_count": counted_after, "stored": stored}),
     );
 
     // 6. Settings section; the exception is removed with its button.
