@@ -21,17 +21,17 @@
 
 <svelte:window onkeydown={keydown} />
 
-{#if shell.snapshot}
+{#each shell.snapshots as s, i (i)}
   <img
     class="snap"
-    src={shell.snapshot}
+    src={s.dataUrl}
     alt=""
-    style:left="{shell.snapshotRect.x}px"
-    style:top="{shell.snapshotRect.y}px"
-    style:width="{shell.snapshotRect.width}px"
-    style:height="{shell.snapshotRect.height}px"
+    style:left="{s.rect.x}px"
+    style:top="{s.rect.y}px"
+    style:width="{s.rect.width}px"
+    style:height="{s.rect.height}px"
   />
-{/if}
+{/each}
 
 {#if modal}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

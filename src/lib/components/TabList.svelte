@@ -2,6 +2,7 @@
   // Tabs of the current workspace: pinned tabs (icon tiles), then rows with group headers. Click activates, middle
   // click closes, right click opens the tab or group menu. Drag reorders; dropping on a group member joins that
   // group, dropping on a group header places the tab just before the group (Rust keeps groups contiguous).
+  // A split (D-018) is one row with two halves; it is dragged and dropped as a unit.
   import type { GroupInfo } from "../bindings/GroupInfo";
   import type { TabInfo } from "../bindings/TabInfo";
   import { hostOf } from "../messages";
@@ -16,7 +17,10 @@
   const groupOf = (id: string | null) => (id ? shell.groups.find((g) => g.id === id) : undefined);
 
   /** Rows of the unpinned area: a header before the first member of each group, members of collapsed groups hidden. */
-  type Item = { kind: "tab"; tab: TabInfo; group?: GroupInfo } | { kind: "header"; group: GroupInfo; count: number };
+  type Item =
+    | { kind: "tab"; tab: TabInfo; group?: GroupInfo }
+    | { kind: "pair"; tab: TabInfo; right: TabInfo; group?: GroupInfo }
+    | { kind: "header"; group: GroupInfo; count: number };
   const items = $derived.by(() => {
     const out: Item[] = [];
     let last: string | null = null;
@@ -24,7 +28,11 @@
       const g = groupOf(t.groupId);
       if (g && t.groupId !== last) out.push({ kind: "header", group: g, count: shell.unpinned.filter((x) => x.groupId === g.id).length });
       last = t.groupId;
-      if (!g?.collapsed) out.push({ kind: "tab", tab: t, group: g });
+      if (g?.collapsed) continue;
+      const sp = shell.splitOf(t.id);
+      if (sp?.right === t.id) continue; // drawn with its left half
+      const right = sp ? shell.unpinned.find((x) => x.id === sp.right) : undefined;
+      out.push(right ? { kind: "pair", tab: t, right, group: g } : { kind: "tab", tab: t, group: g });
     }
     return out;
   });
@@ -33,6 +41,12 @@
   /** `before`: the drop target element's key (`t<id>` or `h<group>`), or null for the end of the list. */
   let drag = $state<{ id: number; pinned: boolean; startY: number; startX: number; moved: boolean; before: string | null } | null>(null);
   let boxes: Record<"pinned" | "rows", HTMLElement | undefined> = $state({ pinned: undefined, rows: undefined });
+
+  /** The tabs a drag moves: a split moves both halves. */
+  const moving = (id: number) => {
+    const sp = shell.splitOf(id);
+    return sp ? [sp.left, sp.right] : [id];
+  };
 
   function down(e: PointerEvent, t: TabInfo) {
     if (e.button !== 0 || (e.target as HTMLElement).closest(".x")) return;
@@ -61,35 +75,31 @@
     drag.before = before;
   }
 
-  /** Workspace index (after removing the dragged tab) and group for a drop before `key`. */
+  /** Workspace index (in the list without the dragged tab, or both tabs of a split) and group for a drop before `key`. */
   function dropPlace(id: number, key: string | null): { index: number; group: string | null } {
-    const order = shell.tabs.map((t) => t.id);
-    const from = order.indexOf(id);
-    let target: number;
-    let group: string | null = null;
+    const skip = moving(id);
+    const rest = shell.tabs.filter((t) => !skip.includes(t.id));
     if (key === null) {
-      target = drag?.pinned ? shell.pinned.length : order.length;
-    } else if (key.startsWith("h")) {
-      target = shell.tabs.findIndex((t) => t.groupId === key.slice(1));
-    } else {
-      const tab = shell.tabs.find((t) => t.id === Number(key.slice(1)));
-      target = tab ? order.indexOf(tab.id) : order.length;
-      group = tab?.groupId ?? null;
+      return { index: drag?.pinned ? rest.filter((t) => t.pinned).length : rest.length, group: null };
     }
-    return { index: from < target ? target - 1 : target, group };
+    if (key.startsWith("h")) return { index: Math.max(0, rest.findIndex((t) => t.groupId === key.slice(1))), group: null };
+    const i = rest.findIndex((t) => t.id === Number(key.slice(1)));
+    return i < 0 ? { index: rest.length, group: null } : { index: i, group: rest[i]?.groupId ?? null };
   }
 
-  function up(t: TabInfo) {
+  function up(e: PointerEvent, t: TabInfo) {
     const d = drag;
     drag = null;
     if (!d) return;
     if (!d.moved) {
-      void shell.activate(t.id);
+      // A click on one half of a split activates (focuses) that half.
+      const half = (e.target as HTMLElement).closest<HTMLElement>("[data-half]")?.dataset.half;
+      void shell.activate(half ? Number(half) : t.id);
       return;
     }
     if (d.before === `t${d.id}`) return;
     const { index, group } = dropPlace(d.id, d.before);
-    if (index !== shell.tabs.findIndex((x) => x.id === d.id) || group !== t.groupId) void shell.move(d.id, index, group);
+    void shell.move(d.id, index, group);
   }
 
   function key(e: KeyboardEvent, t: TabInfo) {
@@ -150,7 +160,7 @@
     title={`${label(t)}${t.url ? `\n${t.url}` : ""}${group ? `\nGrupa: ${groupLabel(group)}` : ""}`}
     onpointerdown={(e) => down(e, t)}
     onpointermove={move}
-    onpointerup={() => up(t)}
+    onpointerup={(e) => up(e, t)}
     onpointercancel={() => (drag = null)}
     onauxclick={(e) => aux(e, t)}
     oncontextmenu={(e) => menu(e, t)}
@@ -164,6 +174,48 @@
   </div>
 {/snippet}
 
+{#snippet pair(t: TabInfo, r: TabInfo, group?: GroupInfo)}
+  <div
+    data-tab={t.id}
+    data-drop={`t${t.id}`}
+    class="row pair"
+    class:compact
+    class:grouped={!!group}
+    style:--group={group?.color}
+    class:active={t.id === shell.activeId || r.id === shell.activeId}
+    class:dragging={drag?.moved && drag.id === t.id}
+    role="tab"
+    tabindex={t.id === shell.activeId || r.id === shell.activeId ? 0 : -1}
+    aria-selected={t.id === shell.activeId || r.id === shell.activeId}
+    aria-label={`Podział: ${label(t)} | ${label(r)}`}
+    onpointerdown={(e) => down(e, t)}
+    onpointermove={move}
+    onpointerup={(e) => up(e, t)}
+    onpointercancel={() => (drag = null)}
+    onkeydown={(e) => key(e, shell.activeId === r.id ? r : t)}
+  >
+    {#each [t, r] as h (h.id)}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <span
+        class="half"
+        class:on={h.id === shell.activeId}
+        class:unloaded={!h.live && h.id !== shell.activeId}
+        data-half={h.id}
+        title={`${label(h)}${h.url ? `
+${h.url}` : ""}`}
+        onauxclick={(e) => aux(e, h)}
+        oncontextmenu={(e) => menu(e, h)}
+      >
+        <Favicon tab={h} />
+        {#if !compact}
+          <span class="t">{label(h)}</span>
+          <button class="x" tabindex="-1" aria-label={`Zamknij kartę ${label(h)}`} onclick={() => shell.close(h.id)}><Icon name="close" /></button>
+        {/if}
+      </span>
+    {/each}
+  </div>
+{/snippet}
+
 <div class="tabs" role="tablist" aria-label="Karty" aria-orientation="vertical">
   {#if shell.pinned.length}
     <div class="pinned" class:compact bind:this={boxes.pinned} aria-label="Przypięte karty">
@@ -174,7 +226,7 @@
     </div>
   {/if}
   <div class="rows" bind:this={boxes.rows}>
-    {#each items as it (it.kind === "tab" ? `t${it.tab.id}` : `h${it.group.id}`)}
+    {#each items as it (it.kind === "header" ? `h${it.group.id}` : `t${it.tab.id}`)}
       {#if it.kind === "header"}
         {#if showDrop(`h${it.group.id}`)}<span class="drop"></span>{/if}
         <button
@@ -197,7 +249,7 @@
         </button>
       {:else}
         {#if showDrop(`t${it.tab.id}`)}<span class="drop"></span>{/if}
-        {@render tab(it.tab, false, it.group)}
+        {#if it.kind === "pair"}{@render pair(it.tab, it.right, it.group)}{:else}{@render tab(it.tab, false, it.group)}{/if}
       {/if}
     {/each}
     {#if drag?.moved && !drag.pinned && drag.before === null}<span class="drop"></span>{/if}
@@ -253,6 +305,19 @@
   .chev :global(svg) { width: 12px; height: 12px; }
 
   .unloaded .t { color: var(--muted); }
+  /* Split: two halves in one row, a thin seam between them; the focused half is highlighted. */
+  .pair { gap: 2px; padding: 0 2px; }
+  .row.pair.grouped { padding-left: 10px; }
+  .half {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; height: calc(var(--tab-h) - 6px);
+    padding: 0 4px 0 6px; border-radius: calc(var(--radius-tab) - 2px);
+  }
+  .half + .half { box-shadow: -1px 0 0 var(--line); }
+  .pair.compact { flex-direction: column; height: auto; padding: 3px 0; gap: 2px; }
+  .pair.compact .half { justify-content: center; padding: 0; flex: none; width: 100%; height: 22px; }
+  .pair.compact .half + .half { box-shadow: 0 -1px 0 var(--line); }
+  .half.on { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .half:hover .x, .half.on .x { opacity: 1; }
   .dragging { opacity: 0.5; }
   .drop { height: 2px; margin: -1px 8px; background: var(--accent); border-radius: 1px; }
   .tile-drop { width: 2px; height: auto; margin: 4px -3px; }

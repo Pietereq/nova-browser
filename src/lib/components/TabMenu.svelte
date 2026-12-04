@@ -1,6 +1,8 @@
 <script lang="ts">
   // Context menu of a tab or a tab group (right click, Menu key, Shift+F10).
+  import { hostOf } from "../messages";
   import { GROUP_COLORS, shell } from "../shell.svelte";
+  import Favicon from "./Favicon.svelte";
 
   const m = $derived(shell.menu);
   const tab = $derived(m?.kind === "tab" ? shell.tabs.find((t) => t.id === m.tab) : undefined);
@@ -8,6 +10,14 @@
   const otherGroups = $derived(shell.currentGroups.filter((g) => g.id !== tab?.groupId));
   const otherWorkspaces = $derived(shell.workspaces.filter((w) => w.id !== shell.currentWorkspace));
   const profileOf = (id: string) => shell.profiles.find((p) => p.id === id);
+  const split = $derived(tab ? shell.splitOf(tab.id) : undefined);
+  /** Tabs this one can be split with: unpinned, not in a split, same workspace (at most 8). */
+  const partners = $derived(
+    tab && !tab.pinned && !split
+      ? shell.unpinned.filter((t) => t.id !== tab.id && !shell.splitOf(t.id)).slice(0, 8)
+      : [],
+  );
+  const titleOf = (t: { title: string; url: string }) => t.title || hostOf(t.url) || t.url || "Nowa karta";
 
   let box: HTMLDivElement | undefined = $state();
   let pos = $state({ x: 0, y: 0 });
@@ -54,6 +64,19 @@
     {#if tab}
       <button role="menuitem" onclick={() => run(() => shell.setPinned(tab.id, !tab.pinned))}>{tab.pinned ? "Odepnij kartę" : "Przypnij kartę"}</button>
       <button role="menuitem" onclick={() => run(() => shell.history("reload"))} disabled={tab.id !== shell.activeId || !tab.url}>Odśwież</button>
+      {#if split}
+        <hr />
+        <button role="menuitem" onclick={() => run(() => shell.endSplit(tab.id))}>Zakończ podział</button>
+      {:else if !tab.pinned}
+        <hr />
+        <p class="sub">Podziel z</p>
+        <button role="menuitem" onclick={() => run(() => shell.splitWith(tab.id, null))}>Nową kartą</button>
+        {#each partners as t (t.id)}
+          <button role="menuitem" onclick={() => run(() => shell.splitWith(tab.id, t.id))}>
+            <span class="lead"><Favicon tab={t} /><span class="tt">{titleOf(t)}</span></span>
+          </button>
+        {/each}
+      {/if}
       {#if !tab.pinned}
         <hr />
         <button role="menuitem" onclick={() => run(() => shell.groupTab(tab.id))}>Dodaj do nowej grupy</button>
@@ -119,6 +142,7 @@
   button:hover:not(:disabled), button:focus-visible { background: var(--hover); outline: none; }
   button:disabled { opacity: 0.4; cursor: default; }
   .lead { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .sw { width: 10px; height: 10px; border-radius: 50%; flex: none; }
   .ws { width: 18px; height: 18px; border-radius: 5px; flex: none; display: grid; place-items: center; font-size: 11px; font-weight: 600; color: #fff; }
   small { color: var(--muted); font-size: 11px; white-space: nowrap; }

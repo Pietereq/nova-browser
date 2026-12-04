@@ -7,8 +7,11 @@ import type { BrowserSnapshot } from "./bindings/BrowserSnapshot";
 import type { CssRect } from "./bindings/CssRect";
 import type { GroupInfo } from "./bindings/GroupInfo";
 import type { HistoryCommand } from "./bindings/HistoryCommand";
+import type { PageCapture } from "./bindings/PageCapture";
+import type { PaneInfo } from "./bindings/PaneInfo";
 import type { Profile } from "./bindings/Profile";
 import type { Settings } from "./bindings/Settings";
+import type { SplitInfo } from "./bindings/SplitInfo";
 import type { Suggestion } from "./bindings/Suggestion";
 import type { TabInfo } from "./bindings/TabInfo";
 import type { TabShortcut } from "./bindings/TabShortcut";
@@ -64,8 +67,13 @@ class Shell {
   activeBookmarked = $state(false);
   notice = $state<Notice | null>(null);
   overlay = $state<OverlayKind | null>(null);
-  snapshot = $state<string | null>(null);
-  snapshotRect = $state<CssRect>(ZERO);
+  /** Page snapshots painted under an overlay (two in a split view). */
+  snapshots = $state<PageCapture[]>([]);
+  /** Splits of every workspace, and where the pages of the shown split are (empty: one page shown). */
+  splits = $state<SplitInfo[]>([]);
+  panes = $state<PaneInfo[]>([]);
+  /** Content area (CSS px) as last reported to Rust. */
+  contentRect = $state<CssRect>(ZERO);
   systemDark = $state(true);
   /** Incremented to ask the address bar to take focus. */
   focusAddressTick = $state(0);
@@ -77,7 +85,6 @@ class Shell {
   suggestIndex = $state(-1);
   suggestAnchor = $state<CssRect>(ZERO);
 
-  #contentRect: CssRect | null = null;
   #overlaySeq = 0;
 
   theme = $derived.by(() => {
@@ -141,6 +148,13 @@ class Shell {
     this.groups = s.groups;
     this.canReopen = s.canReopen;
     this.activeBookmarked = s.activeBookmarked;
+    this.splits = s.splits;
+    this.panes = s.panes;
+  }
+
+  /** The split a tab belongs to. */
+  splitOf(id: number): SplitInfo | undefined {
+    return this.splits.find((s) => s.left === id || s.right === id);
   }
 
   #fail(e: unknown) {
@@ -318,6 +332,20 @@ class Shell {
     return this.#call(api.groupClose(id));
   }
 
+  // ---- split view (D-018) ----
+
+  splitWith(tab: number, withTab: number | null) {
+    return this.#call(api.splitCreate(tab, withTab));
+  }
+
+  endSplit(tab: number) {
+    return this.#call(api.splitEnd(tab));
+  }
+
+  setSplitRatio(tab: number, ratio: number) {
+    return this.#call(api.splitSetRatio(tab, Math.round(ratio)));
+  }
+
   // ---- keyboard ----
 
   async uiAction(action: "focusAddress" | "bookmark" | "history" | "searchTabs") {
@@ -344,7 +372,7 @@ class Shell {
   // ---- layout ----
 
   setContentRect(rect: CssRect) {
-    this.#contentRect = rect;
+    this.contentRect = rect;
     if (!this.overlay) void api.contentSetRect(rect).catch((e) => this.#fail(e));
   }
 
@@ -386,15 +414,14 @@ class Shell {
     const seq = ++this.#overlaySeq;
     if (!this.overlay) {
       try {
-        const url = await api.contentCapture();
+        const caps = await api.contentCapture();
         if (seq !== this.#overlaySeq) return;
-        if (url && this.#contentRect) {
-          this.snapshotRect = this.#contentRect;
-          this.snapshot = url;
+        if (caps.length) {
+          this.snapshots = caps;
           await painted();
         }
       } catch {
-        this.snapshot = null; // no snapshot (page still loading): hide the page anyway
+        this.snapshots = []; // no snapshot (page still loading): hide the page anyway
       }
       if (seq !== this.#overlaySeq) return;
       await api.contentSetOverlay(true).catch((e) => this.#fail(e));
@@ -418,10 +445,10 @@ class Shell {
     this.workspaceEdit = null;
     this.suggestions = [];
     this.suggestIndex = -1;
-    if (this.#contentRect) await api.contentSetRect(this.#contentRect).catch(() => undefined);
+    if (this.contentRect.width > 0) await api.contentSetRect(this.contentRect).catch(() => undefined);
     await api.contentSetOverlay(false).catch((e) => this.#fail(e));
     await painted();
-    this.snapshot = null;
+    this.snapshots = [];
   }
 
   async openMenu(target: MenuTarget) {

@@ -16,6 +16,7 @@ import type { HistoryEntry } from "../bindings/HistoryEntry";
 import type { Suggestion } from "../bindings/Suggestion";
 import type { TabShortcut } from "../bindings/TabShortcut";
 import type { Workspace } from "../bindings/Workspace";
+import type { PageCapture } from "../bindings/PageCapture";
 import { toApiError } from "./errors";
 
 export { ApiError, toApiError } from "./errors";
@@ -45,8 +46,8 @@ export const browserState = () => call<BrowserSnapshot>("browser_state");
 export const contentSetRect = (rect: CssRect) => call<void>("content_set_rect", { rect });
 /** Hides the page while UI is drawn over it (D-014). */
 export const contentSetOverlay = (open: boolean) => call<void>("content_set_overlay", { open });
-/** JPEG snapshot of the active page as a data URL, or null when no page is shown. */
-export const contentCapture = () => call<string | null>("content_capture");
+/** JPEG snapshots of the shown pages (two in a split view) with where to paint them; empty when none is shown. */
+export const contentCapture = () => call<PageCapture[]>("content_capture");
 /** New tab in the current workspace (it uses the workspace's profile). */
 export const tabNew = (input: string | null, background = false) => call<number>("tab_new", { input, background });
 export const tabNavigate = (tab: number, input: string) => call<void>("tab_navigate", { tab, input });
@@ -106,3 +107,10 @@ export const windowSetCaptionButtons = (rects: CaptionRects | null) => call<void
 
 export const onCaption = (handler: (s: CaptionState) => void): Promise<UnlistenFn> =>
   listen<CaptionState>("window://caption", (e) => handler(e.payload));
+
+// Split view (D-018)
+/** Pairs `tab` with `withTab` (null: a new blank tab). Returns the right tab, which gets the focus. */
+export const splitCreate = (tab: number, withTab: number | null) => call<number>("split_create", { tab, with: withTab });
+export const splitEnd = (tab: number) => call<void>("split_end", { tab });
+/** Width of the left page in per mille (200–800). */
+export const splitSetRatio = (tab: number, ratio: number) => call<void>("split_set_ratio", { tab, ratio });
