@@ -5,7 +5,7 @@ import { PRESETS, contrast, cssVars, derive, inkFor, isLight, mix, resolve } fro
 const base: Appearance = {
   theme: "dark", accentColor: "#ff6b81", animations: true, layout: "vertical", captionPlacement: "abovePage",
   backdrop: "mica", preset: "halpha", customAccent: false, tint: 45, tabDensity: "comfortable", tabStyle: "filled",
-  animationSpeed: "normal",
+  animationSpeed: "normal", sidebarSide: "left", corners: "normal", font: "system", textSize: "normal", closeButton: "hover",
   customTheme: { name: "M", background: "#18202b", surface: "#232d3b", line: "#2b3646", text: "#e6eaf0", muted: "#8b97a9" },
 };
 

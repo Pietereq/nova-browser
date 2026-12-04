@@ -1,0 +1,138 @@
+# NOVA Browser
+
+A fast, private, fully customizable desktop browser for Windows 11, written in Rust. It uses the Chromium engine that
+already ships with Windows (WebView2), with its own window, tabs, workspaces, password vault, ad blocker and
+extension support around it.
+
+> **Status:** personal project in active development (stages 1–12b done, see the [roadmap](docs/ROADMAP.md)). There is
+> no installer or release yet. Interface language: Polish.
+
+![NOVA with the Dostosuj (customize) drawer open](docs/images/customize-drawer.png)
+
+## Highlights
+
+| | |
+|---|---|
+| **Vertical tabs and workspaces** | Tabs in a resizable sidebar (left or right), groups, pinned tabs, split view, one profile per workspace, session restore and crash recovery. |
+| **Everything adjustable** | Six themes in dark and light, any accent colour, your own theme from five colours, Mica / Mica Alt / Acrylic backdrops, layouts, corners, fonts, interface size, which buttons are shown, the new-tab page. Save the whole look to a `.novalook` file. |
+| **Light on memory** | At most 4 pages stay loaded (adjustable from 2 to 16), the rest unload and reload when opened; background tabs go to sleep. With 30 tabs NOVA used 1.2–1.6 GB where Chrome used 2.5 GB on the same pages. |
+| **Private by default** | No telemetry, no accounts, no cloud. Built-in ad and tracker blocking (EasyList, EasyPrivacy, Polish lists). Chromium's security features (sandbox, SmartScreen) stay at their defaults. |
+| **Password vault** | Encrypted local vault with a master password, auto-lock, generator, autofill and save prompts, CSV import and backups. |
+| **Extensions** | Install Chrome Web Store / Edge Add-ons extensions per profile, with signature checks and a permission screen. |
+| **Extras** | Command palette (Ctrl+K), downloads manager (Ctrl+J), reading mode (F9), DevTools (F12), built-in PDF viewer and Picture-in-Picture, import of bookmarks, history and open tabs from Chrome, Edge, Brave, Opera and Firefox. |
+
+## Make it yours
+
+The brush button in the sidebar opens **Dostosuj**: a side drawer where every change shows up at once in the window
+around it.
+
+| Minimal style | Classic layout (address bar on top) |
+|---|---|
+| ![Minimal style: fewer buttons, sharp corners, dense tabs](docs/images/minimal.png) | ![Classic layout with the address bar on top](docs/images/classic-topbar.png) |
+| **Sidebar on the right** | **Light "Papier" theme, round corners, serif font** |
+| ![Sidebar on the right](docs/images/sidebar-right.png) | ![Light paper theme with round corners and a serif font](docs/images/paper-round-serif.png) |
+
+- **Ready-made styles:** Domyślny, Minimalny, Wygodny, Klasyczny. One click sets several options, and each one stays
+  editable afterwards.
+- **Colours:** themes Hα, Grafit, Las, Ocean, Papier and Wysoki kontrast, light/dark/system mode, any accent colour
+  (text colour picked for contrast), a custom theme with contrast warnings, `.novatheme` files and the colours of
+  Chrome Web Store themes.
+- **Layout:** vertical or with a top bar, sidebar left or right, caption buttons above the page or in the sidebar,
+  collapsible rail, sidebar width.
+- **Elements:** corners, interface font, interface size, tab density, active-tab style, close buttons, animation
+  speed.
+- **Buttons and sections:** show or hide each one. Hidden features stay reachable from Ctrl+K and keyboard shortcuts.
+- **New tab:** greeting, clock, bookmark tiles, background (theme, accent gradient or any colour).
+
+![New-tab page with clock, greeting and bookmark tiles](docs/images/new-tab.png)
+
+## Performance
+
+Measured with `scripts/bench.ps1`. Each run opens the same 10 real sites (news, Wikipedia, GitHub, YouTube and
+others, cycled for 20 and 30 tabs), waits for them to settle, then reads the private memory of the whole process
+tree. Values are medians of 3–5 runs on a Ryzen 7 9800X3D with Windows 11 and WebView2 158, release build.
+
+![Memory chart: NOVA vs Chrome at 5, 10, 20 and 30 tabs](docs/images/memory.svg)
+
+| Tabs | NOVA (default) | NOVA + background sleep | Chrome 158 |
+|---:|---:|---:|---:|
+| 5 | 490 MB | 489 MB | 553 MB |
+| 10 | 1214 MB | 1166 MB | 1247 MB |
+| 20 | 1256 MB | 1087 MB | 1897 MB |
+| 30 | 1556 MB | 1157 MB | 2531 MB |
+
+- NOVA's own process stays at 24–29 MB; the rest is the Chromium engine.
+- Switching to a loaded tab takes about 6 ms, and to an unloaded tab (page reloads) about 100 ms. A new tab opens in
+  10–15 ms. Startup takes about 0.5 s to a usable window.
+- The background-sleep column is a test setting (5 s). The default is 5 minutes. Full method and caveats:
+  [docs/TESTING.md](docs/TESTING.md#stage-12-results-d-025-2026-12-04).
+
+## How it is built
+
+```mermaid
+flowchart LR
+  subgraph UI["NOVA UI (Svelte 5 + TypeScript)"]
+    Shell[Sidebar, address bar, panels, Dostosuj]
+  end
+  subgraph Core["Rust core (Tauri 2)"]
+    Cmd[IPC commands] --> Browser[Tab model and plan<br/>nova-tabs]
+    Browser --> Engine[Engine host<br/>nova-engine]
+    Cmd --> Data[(Settings, history, bookmarks<br/>nova-data + SQLite)]
+    Cmd --> Vault[Password vault<br/>nova-vault]
+    Engine --> Block[Ad blocking<br/>nova-adblock]
+    Cmd --> Ext[Extensions<br/>nova-extensions]
+    Cmd --> Imp[Import<br/>nova-import]
+  end
+  WV2[["WebView2 (Chromium)<br/>one controller per loaded tab"]]
+  Shell <-->|typed IPC, ts-rs bindings| Cmd
+  Engine -->|own child windows| WV2
+```
+
+- **Own WebView2 controllers.** Each loaded tab is a WebView2 controller in NOVA's own child window. The tab model
+  decides which pages are loaded, shown, hidden, asleep or unloaded.
+- **Privileged UI kept apart from pages.** The interface is a separate WebView. Pages never get access to it, and
+  reading mode passes only plain text.
+- **Typed boundary.** Rust types are exported to TypeScript (`ts-rs`). Settings are one validated JSON document,
+  updated by merge patches.
+- More: [architecture](docs/ARCHITECTURE.md), [security](docs/SECURITY.md), [decisions D-001…D-026](docs/DECISIONS.md),
+  [changelog](docs/CHANGELOG.md).
+
+## Testing
+
+`scripts/check.ps1 -SelfTest` is the quality gate for every stage. It runs:
+
+- `cargo fmt`, `clippy -D warnings`, Rust unit tests, `svelte-check`, Vitest;
+- a check that the generated bindings are committed;
+- an **in-app self-test** (108+ steps) that drives the real window: tabs, workspaces, split view, import, vault,
+  ad blocking, extensions, themes, downloads, reading mode, background sleep and customization. It verifies native
+  window positions and takes captures of NOVA's own window;
+- a crash-recovery test that kills the process and checks the restore.
+
+## Build from source
+
+Requirements: Windows 11, the WebView2 runtime (included in Windows 11), Rust stable (MSVC), Node.js with pnpm.
+
+```powershell
+pnpm install
+pnpm build
+cargo build --release -p nova-browser --features custom-protocol
+.\target\release\nova-browser.exe
+```
+
+For development: `cargo build -p nova-browser --features custom-protocol` (debug build with the self-test). Run the
+full gate with `powershell -File scripts\check.ps1 -SelfTest`.
+
+## Repository layout
+
+```
+crates/            Rust libraries: engine, tabs, data, storage, vault, adblock, extensions, import, security
+src-tauri/         The application: window, IPC commands, browser logic, self-test, benchmarks
+src/               The interface (Svelte 5)
+docs/              Architecture, decisions, security, testing, roadmap, changelog
+scripts/           Quality gate and benchmarks
+bench/             The benchmark URL list
+```
+
+## License
+
+Not chosen yet. All rights reserved until a license is added.

@@ -333,5 +333,8 @@ ${h.url}` : ""}`}
   .x { width: 20px; height: 20px; border-radius: 4px; display: grid; place-items: center; color: var(--muted); opacity: 0; }
   .row:hover .x, .row.active .x, .row:focus-visible .x { opacity: 1; }
   .x:hover { background: var(--hover); color: var(--text); }
+  /* Close-button setting (D-026). */
+  :global(:root[data-close-button="always"]) .x { opacity: 1; }
+  :global(:root[data-close-button="never"]) .x { display: none; }
   .x :global(svg) { width: 12px; height: 12px; }
 </style>

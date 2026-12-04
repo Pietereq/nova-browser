@@ -120,6 +120,7 @@
     autocomplete="off"
   />
   {#if /^https?:/i.test(url)}
+    {#if shell.show?.reader !== false}
     <button
       type="button"
       class="star"
@@ -132,6 +133,8 @@
     >
       <Icon name="book" />
     </button>
+    {/if}
+    {#if shell.show?.shield !== false}
     <button
       type="button"
       class="star shield"
@@ -143,6 +146,8 @@
       <Icon name={shell.settings?.adblock.enabled === false ? "shieldOff" : "shield"} />
       {#if blocked > 0}<span class="count" aria-hidden="true">{blocked > 99 ? "99+" : blocked}</span>{/if}
     </button>
+    {/if}
+    {#if shell.show?.logins !== false}
     <button
       type="button"
       class="star"
@@ -153,8 +158,9 @@
     >
       <Icon name="key" />
     </button>
+    {/if}
   {/if}
-  {#if url}
+  {#if url && shell.show?.bookmarkStar !== false}
     <button
       type="button"
       class="star"
@@ -170,7 +176,7 @@
   {#if storeId && !installed}
     <button type="button" class="store" onclick={installFromPage}>Zainstaluj w NOVA</button>
   {/if}
-  {#if compact}<span class="sep" aria-hidden="true"></span><ExtensionStrip />{/if}
+  {#if compact && shell.show?.extensions !== false}<span class="sep" aria-hidden="true"></span><ExtensionStrip />{/if}
 </form>
 
 <style>

@@ -2,12 +2,17 @@
 import type { AnimationSpeed } from "./AnimationSpeed";
 import type { Backdrop } from "./Backdrop";
 import type { CaptionPlacement } from "./CaptionPlacement";
+import type { CloseButton } from "./CloseButton";
+import type { Corners } from "./Corners";
 import type { CustomTheme } from "./CustomTheme";
 import type { Layout } from "./Layout";
+import type { SidebarSide } from "./SidebarSide";
 import type { TabDensity } from "./TabDensity";
 import type { TabStyle } from "./TabStyle";
 import type { Theme } from "./Theme";
 import type { ThemePreset } from "./ThemePreset";
+import type { UiFont } from "./UiFont";
+import type { UiTextSize } from "./UiTextSize";
 
 export type Appearance = { theme: Theme, 
 /**
@@ -25,4 +30,4 @@ customAccent: boolean,
 /**
  * How much of the theme colour covers a see-through backdrop, percent `0..=TINT_MAX`.
  */
-tint: number, tabDensity: TabDensity, tabStyle: TabStyle, animationSpeed: AnimationSpeed, };
+tint: number, tabDensity: TabDensity, tabStyle: TabStyle, animationSpeed: AnimationSpeed, sidebarSide: SidebarSide, corners: Corners, font: UiFont, textSize: UiTextSize, closeButton: CloseButton, };

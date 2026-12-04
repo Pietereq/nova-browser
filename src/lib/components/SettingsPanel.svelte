@@ -24,6 +24,23 @@
   });
 
 
+  // Search (D-026): sections without the phrase are hidden.
+  let query = $state("");
+  let body: HTMLDivElement | undefined = $state();
+  let nothing = $state(false);
+  $effect(() => {
+    const q = query.trim().toLocaleLowerCase("pl");
+    void shell.settings;
+    if (!body) return;
+    let shown = 0;
+    for (const sec of body.querySelectorAll<HTMLElement>(":scope > section, :scope > * > section")) {
+      const hit = !q || (sec.textContent ?? "").toLocaleLowerCase("pl").includes(q);
+      sec.hidden = !hit;
+      if (hit) shown++;
+    }
+    nothing = shown === 0;
+  });
+
   async function add(e: SubmitEvent) {
     e.preventDefault();
     if (await shell.createProfile(newName)) newName = "";
@@ -36,7 +53,14 @@
     <button bind:this={first} class="icon-btn" aria-label="Zamknij ustawienia" onclick={() => shell.closeOverlay()}><Icon name="close" /></button>
   </header>
 
+  <div class="tools">
+    <input class="search" type="search" bind:value={query} placeholder="Szukaj w ustawieniach" aria-label="Szukaj w ustawieniach" />
+    <button class="imp" onclick={() => shell.switchOverlay("customize")}>Dostosuj wygląd…</button>
+  </div>
+  {#if nothing}<p class="hint">Nic nie pasuje do „{query}”.</p>{/if}
+
   {#if shell.settings}
+  <div class="body" bind:this={body}>
     <AppearanceSettings />
 
     <section>
@@ -114,6 +138,7 @@
       <h3>O aplikacji</h3>
       <p class="about">NOVA {shell.info?.version} · WebView2 {shell.info?.webview2Version}<br />Dane: {shell.info?.dataDir}</p>
     </section>
+  </div>
   {/if}
 </div>
 
@@ -152,5 +177,7 @@
   .add button:disabled { opacity: 0.4; cursor: default; }
   .imp { padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); }
   .imp:hover { background: var(--hover); }
+  .tools { display: flex; gap: 6px; margin: 2px 0 4px; }
+  .search { flex: 1; background: var(--field); border: 1px solid var(--line); border-radius: var(--radius-field); padding: 6px 10px; }
   .about { color: var(--muted); font-size: 12px; line-height: 1.6; word-break: break-all; }
 </style>

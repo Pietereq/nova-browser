@@ -48,7 +48,8 @@ export type OverlayKind =
   | "extensions"
   | "palette"
   | "downloads"
-  | "reader";
+  | "reader"
+  | "customize";
 
 export type Notice = {
   kind: "error" | "info";
@@ -157,6 +158,9 @@ class Shell {
   captionPlacement = $derived(this.settings?.appearance.captionPlacement ?? "abovePage");
   collapsed = $derived(this.settings?.sidebar.collapsed ?? false);
   sidebarWidth = $derived(this.settings?.sidebar.width ?? 260);
+  sidebarRight = $derived(this.settings?.appearance.sidebarSide === "right");
+  /** Visibility of buttons and sections (D-026); defaults to shown until settings load. */
+  show = $derived(this.settings?.toolbar ?? null);
   tabs = $derived(this.allTabs.filter((t) => t.workspaceId === this.currentWorkspace));
   /** The active tab (there is always one once loaded). */
   page = $derived(this.tabs.find((t) => t.id === this.activeId) ?? null);

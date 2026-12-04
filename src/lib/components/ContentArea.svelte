@@ -6,6 +6,7 @@
   import type { PaneInfo } from "../bindings/PaneInfo";
   import { hostOf } from "../messages";
   import { shell } from "../shell.svelte";
+  import NewTabPage from "./NewTabPage.svelte";
 
   // Mirror SPLIT_GAP / PANE_INSET in browser.rs (Rust computes the page rectangles).
   const GAP = 8;
@@ -62,10 +63,7 @@
 
 <div class="slot" bind:this={slot}>
   {#if !split && !shell.page?.url}
-    <div class="empty">
-      <p class="big">Dokąd dziś?</p>
-      <p>Wpisz adres albo frazę do wyszukania w pasku adresu.</p>
-    </div>
+    <NewTabPage />
   {/if}
 </div>
 

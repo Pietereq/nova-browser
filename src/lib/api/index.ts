@@ -232,6 +232,9 @@ export const onExtensionPopup = (handler: (open: boolean) => void): Promise<Unli
 // ---- themes (D-023) ----
 export const themeImportFile = () => call<ImportedTheme | null>("theme_import_file");
 export const themeExportFile = (theme: CustomTheme, accent: string) => call<boolean>("theme_export_file", { theme, accent });
+export const lookExportFile = () => call<boolean>("look_export_file");
+export const lookImportFile = () => call<Settings | null>("look_import_file");
+export const lookReset = () => call<Settings>("look_reset");
 export const themeImportChrome = (link: string) => call<ImportedTheme>("theme_import_chrome", { link });
 export const themeImportCrx = () => call<ImportedTheme | null>("theme_import_crx");
 export const tabDevtools = (tab: number) => call<void>("tab_devtools", { tab });

@@ -23,6 +23,7 @@
   import TabSearch from "./TabSearch.svelte";
   import VaultDialog from "./VaultDialog.svelte";
   import WorkspaceEditor from "./WorkspaceEditor.svelte";
+  import CustomizePanel from "./CustomizePanel.svelte";
 
   let leaveTimer = 0;
   function keydown(e: KeyboardEvent) {
@@ -67,6 +68,7 @@
 {:else if shell.overlay === "extconsent"}<ExtensionConsent />
 {:else if shell.overlay === "extensions"}<ExtensionsPanel />
 {:else if shell.overlay === "palette"}<CommandPalette />
+{:else if shell.overlay === "customize"}<CustomizePanel />
 {:else if shell.overlay === "flyout"}
   <div
     class="flyout"

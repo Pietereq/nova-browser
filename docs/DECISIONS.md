@@ -394,3 +394,34 @@ Decided during the stage (owner: continue without approval gates).
 - **Measurement fix:** Windows reuses process ids and keeps stale parent ids, so walking "children of NOVA's pid" can
   pick up foreign processes (one baseline run counted ~80, ~7.5 GB). A child now must be created after its parent
   (`diag.rs`, and the same rule in the Chrome measurement). That baseline run is excluded.
+
+## D-026 — Stage 12b customization (2026-12-04)
+The owner asked for full customization right after Stage 12 ("kolory, układy, wszystko na wyciągnięcie ręki"), done
+without approval gates. Everything is a normal setting (validated JSON merge patch), so it is saved, exported and
+reset the same way.
+
+- **"Dostosuj" drawer** (brush button in the sidebar, Ctrl+K "Dostosuj wygląd", button in Settings): ready-made styles
+  (Domyślny, Minimalny, Wygodny, Klasyczny), colour themes, mode, accent, window backdrop, layout, sidebar side,
+  caption buttons, collapsed sidebar, sidebar width, corners, interface font, interface size, tab density, active-tab
+  style, close buttons, animations, which buttons and sections are shown, the new-tab page, the look file. It is a
+  side drawer, not a modal, so the window around it previews every change at once. Deep editors (custom theme
+  colours, theme files, Chrome themes) stay in Settings → Wygląd.
+- **Layout:** sidebar left or right. On the right, the caption buttons always sit in the sidebar (the window's
+  top-right corner, as Windows users expect); the page column comes first.
+- **Elements:** corners (sharp / normal / round, scaling every radius token), interface font from fonts that ship with
+  Windows 11 (Segoe UI Variable, Bahnschrift, Georgia, Cascadia Mono), interface size 90 / 100 / 115 % (CSS `zoom` of
+  the sidebar and top bar only; pages are untouched; the caption-button hit area follows the zoom, checked by the
+  selftest), close button on hover / always / never.
+- **Buttons and sections** (`toolbar`): forward, reload, reader, ad shield, logins, bookmark star, extensions, the
+  "Karty" label, workspaces, history, downloads (shown anyway while a download runs), bookmarks, passwords,
+  settings. Hiding a button never hides a feature: everything stays in Ctrl+K and the shortcuts; the profile button
+  and the "Dostosuj" button always stay.
+- **New-tab page** (`newTab`): NOVA's own page (nothing is loaded from the network): greeting (up to 60 characters,
+  empty = none), clock with date, tiles of the first 8 top-level bookmarks, background from the theme, an accent
+  gradient or a chosen colour.
+- **Look file** `.novalook`: JSON with `kind: "nova-look"` and only the look sections (appearance, toolbar, newTab,
+  sidebar). Import applies it as a settings patch, so validation rejects anything unknown; privacy, vault,
+  ad-blocking and performance settings are never read from such a file. "Przywróć domyślny" resets only the look.
+- **Settings search:** a field at the top of Settings hides sections without the phrase.
+- Keyboard shortcut remapping is **not** in this stage (engine accelerators and UI shortcuts would both need a
+  conflict-checked keymap); it is noted for later.
