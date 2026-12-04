@@ -138,13 +138,18 @@
 
     <section>
       <h3>O aplikacji</h3>
-      <p class="about">NOVA {shell.info?.version} · WebView2 {shell.info?.webview2Version}<br />Dane: {shell.info?.dataDir}</p>
+      <div class="brand">
+        <img src="/logo.png" alt="" width="40" height="40" />
+        <p class="about">NOVA {shell.info?.version} · WebView2 {shell.info?.webview2Version}<br />Dane: {shell.info?.dataDir}</p>
+      </div>
     </section>
   </div>
   {/if}
 </div>
 
 <style>
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand img { border-radius: 10px; flex: none; }
   .panel {
     position: fixed; z-index: 42; left: 50%; top: 50%; translate: -50% -50%; width: min(560px, calc(100vw - 32px));
     max-height: calc(100vh - 48px); overflow: auto; background: var(--chrome); border: 1px solid var(--line);

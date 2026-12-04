@@ -230,6 +230,8 @@ pub fn run() {
                 .with_environment(env.clone())
                 // Transparent so the Mica backdrop can show through; the UI paints the background itself.
                 .transparent(true)
+                // Self-tests and benchmarks must not take keyboard focus from whatever the owner is doing.
+                .focused(!selftest)
                 .build()?;
             window_chrome::apply_backdrop(&window, &appearance);
             bridge::install(app.handle().clone(), env, window.hwnd()?);
