@@ -177,6 +177,15 @@ pub fn child_windows(hwnd_raw: isize) -> Vec<ChildWin> {
     out
 }
 
+/// What a window answers to `WM_NCHITTEST` at a screen point (the code Windows uses for real mouse input).
+pub fn nc_hit(hwnd_raw: isize, x: i32, y: i32) -> isize {
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_NCHITTEST};
+    let lp = ((y as u16 as u32) << 16 | (x as u16 as u32)) as isize;
+    // SAFETY: a query message to our own window.
+    unsafe { SendMessageW(HWND(hwnd_raw as _), WM_NCHITTEST, Some(WPARAM(0)), Some(LPARAM(lp))).0 }
+}
+
 /// Human-readable form of [`child_windows`] for reports.
 pub fn child_zorder(hwnd_raw: isize) -> Vec<String> {
     child_windows(hwnd_raw)

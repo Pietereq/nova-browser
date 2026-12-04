@@ -4,9 +4,10 @@
 //! How it works:
 //! - The top-level window (tao) is subclassed. `WM_NCHITTEST` returns `HTMINBUTTON` / `HTMAXBUTTON` / `HTCLOSE` inside
 //!   the button rectangles reported by the UI. Windows shows the Snap Layouts flyout for `HTMAXBUTTON`.
-//! - The UI webview is a cross-process window, so it can never pass a hit test down. An invisible layered child window
-//!   of ours sits above the buttons and answers `HTTRANSPARENT`; the wry container window (same thread) is subclassed
-//!   to answer `HTTRANSPARENT` there too, so the hit test reaches the top-level window.
+//! - The UI webview's windows belong to the WebView2 browser process, so a hit test can never be passed down through
+//!   them to our window. An invisible layered child window of ours sits above the buttons and answers the same button
+//!   codes itself, handling hover, press and click like the top-level window does (D-029: an earlier version answered
+//!   `HTTRANSPARENT` there, which sent real mouse input into the webview, so the buttons did nothing).
 //! - The buttons are drawn in HTML. Hover/pressed/maximized state is pushed to the UI as `window://caption` events;
 //!   clicks are performed natively (`WM_SYSCOMMAND`).
 
@@ -119,18 +120,14 @@ fn from_hit(code: usize) -> Option<CaptionButton> {
     }
 }
 
-unsafe extern "system" fn top_proc(
-    h: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-    _id: usize,
-    _data: usize,
-) -> LRESULT {
+/// Caption-button handling shared by the top-level window and the overlay above the buttons. `top` is the main
+/// window, `own` the window that received the message. Returns None for messages that are not about the buttons.
+fn caption_message(top: HWND, own: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
+    let h = top;
     match msg {
         WM_NCHITTEST => {
             if let Some(b) = button_at(h, lparam) {
-                return LRESULT(hit_code(b) as isize);
+                return Some(LRESULT(hit_code(b) as isize));
             }
         }
         WM_NCMOUSEMOVE => {
@@ -141,7 +138,7 @@ unsafe extern "system" fn top_proc(
                     let mut t = TRACKMOUSEEVENT {
                         cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
                         dwFlags: TME_LEAVE | TME_NONCLIENT,
-                        hwndTrack: h,
+                        hwndTrack: own,
                         dwHoverTime: 0,
                     };
                     // SAFETY: valid struct for our own window.
@@ -158,7 +155,7 @@ unsafe extern "system" fn top_proc(
                 emit(h);
             }
             if hover.is_some() {
-                return LRESULT(0);
+                return Some(LRESULT(0));
             }
         }
         WM_NCMOUSELEAVE => {
@@ -175,7 +172,7 @@ unsafe extern "system" fn top_proc(
                 SHARED.lock().unwrap().pressed = Some(b);
                 emit(h);
                 // Swallowed: the default handler would draw classic buttons and run its own modal loop.
-                return LRESULT(0);
+                return Some(LRESULT(0));
             }
         }
         WM_NCLBUTTONUP => {
@@ -194,11 +191,25 @@ unsafe extern "system" fn top_proc(
                         let _ = PostMessageW(Some(h), WM_SYSCOMMAND, WPARAM(cmd as usize), LPARAM(0));
                     }
                 }
-                return LRESULT(0);
+                return Some(LRESULT(0));
             }
         }
         WM_SIZE => emit(h),
         _ => {}
+    }
+    None
+}
+
+unsafe extern "system" fn top_proc(
+    h: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _id: usize,
+    _data: usize,
+) -> LRESULT {
+    if let Some(r) = caption_message(h, h, msg, wparam, lparam) {
+        return r;
     }
     // SAFETY: unmodified message to the next handler in the chain.
     unsafe { DefSubclassProc(h, msg, wparam, lparam) }
@@ -224,6 +235,14 @@ unsafe extern "system" fn wry_proc(
 }
 
 unsafe extern "system" fn overlay_proc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // The overlay sits above the UI webview, whose windows belong to the WebView2 browser process. A hit test the
+    // overlay passes on (HTTRANSPARENT) would end in those windows, never in our top-level window, so the overlay
+    // answers the button codes and handles the clicks itself (D-029).
+    if let Some(&(top, _)) = HWNDS.get() {
+        if let Some(r) = caption_message(hwnd(top), h, msg, wparam, lparam) {
+            return r;
+        }
+    }
     if msg == WM_NCHITTEST {
         return LRESULT(HTTRANSPARENT as isize);
     }

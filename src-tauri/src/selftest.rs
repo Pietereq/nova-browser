@@ -444,6 +444,21 @@ async fn ui_checks(app: &AppHandle, events: &Events, r: &mut Report, main_hwnd: 
     // Fresh profile: vertical layout, captions above the page, sidebar 260 px.
     sleep(400).await;
     let caps = caps_rect();
+    // Real mouse input reaches the overlay above the buttons (the UI webview's windows sit below it and belong to the
+    // WebView2 process), so the overlay itself must answer the button codes: close, maximize, minimize from the right.
+    let overlay = find("NovaCaptionHit").filter(|c| c.visible);
+    let codes: Vec<isize> = overlay
+        .as_ref()
+        .map(|o| {
+            let (x, y, w, h) = o.rect;
+            [w * 5 / 6, w / 2, w / 6].iter().map(|dx| diag::nc_hit(o.hwnd, x + dx, y + h / 2)).collect()
+        })
+        .unwrap_or_default();
+    r.step(
+        "ui: caption overlay answers close / maximize / minimize for real mouse input",
+        Some(codes == [20, 9, 8]),
+        json!({"codes": codes}),
+    );
     r.step(
         "ui: caption buttons registered top-right (vertical, above page)",
         Some(caps.is_some_and(|c| near(c.1, client.1) && near(c.0 + c.2, client.0 + client.2))),
