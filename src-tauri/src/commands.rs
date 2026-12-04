@@ -6,7 +6,7 @@ use nova_data::history::{self, HistoryEntry};
 use nova_data::profiles::Profile;
 use nova_data::settings::{Settings, Theme};
 use nova_data::workspaces::Workspace;
-use nova_engine::ColorScheme;
+use nova_engine::{ColorScheme, ViewId};
 use nova_tabs::TabId;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
@@ -174,6 +174,9 @@ pub fn refused(r: Refused) -> AppError {
         Refused::NoSuchWorkspace => AppError::new(ErrorCode::NotFound, "This workspace no longer exists."),
         Refused::NoSuchGroup => AppError::new(ErrorCode::NotFound, "This tab group no longer exists."),
         Refused::LastWorkspace => AppError::new(ErrorCode::Conflict, "The last workspace cannot be deleted."),
+        Refused::NotSplittable => {
+            AppError::new(ErrorCode::Conflict, "Pinned tabs and tabs already in a split cannot be split.")
+        }
     }
 }
 
@@ -216,23 +219,47 @@ pub async fn content_set_overlay(app: AppHandle, core: State<'_, AppCore>, open:
     exec(&app, vec![Effect::Sync]).await
 }
 
-/// JPEG snapshot of the active page as a `data:` URL, drawn under overlays. `None` if no page is shown.
+/// A page snapshot drawn under overlays (D-014): where it goes (CSS px) and the JPEG as a `data:` URL.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PageCapture {
+    pub rect: CssRect,
+    pub data_url: String,
+}
+
+/// Snapshots of the shown pages (two in a split view). Empty if no page is shown.
 #[tauri::command]
-pub async fn content_capture(app: AppHandle, core: State<'_, AppCore>) -> AppResult<Option<String>> {
+pub async fn content_capture(app: AppHandle, core: State<'_, AppCore>) -> AppResult<Vec<PageCapture>> {
     use base64::Engine as _;
-    let Some(view) = core.browser().strip.active_tab().and_then(|t| t.view) else { return Ok(None) };
-    let (tx, rx) = std::sync::mpsc::channel();
-    bridge::call(&app, move |h| {
-        h.capture_preview(view, false, move |r| {
-            let _ = tx.send(r);
+    let targets: Vec<(ViewId, CssRect)> = {
+        let b = core.browser();
+        let Some(content) = b.content else { return Ok(vec![]) };
+        b.strip
+            .shown_tabs()
+            .into_iter()
+            .filter_map(|t| b.strip.get(t).and_then(|x| x.view).map(|v| (v, b.rect_for(t, content))))
+            .collect()
+    };
+    let mut out = vec![];
+    for (view, rect) in targets {
+        let (tx, rx) = std::sync::mpsc::channel();
+        bridge::call(&app, move |h| {
+            h.capture_preview(view, false, move |r| {
+                let _ = tx.send(r);
+            })
         })
-    })
-    .await??;
-    let bytes = tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(std::time::Duration::from_secs(5)))
-        .await
-        .map_err(|e| AppError::internal("join", e))?
-        .map_err(|_| AppError::new(ErrorCode::Engine, "The page snapshot timed out."))??;
-    Ok(Some(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))))
+        .await??;
+        let bytes = tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(std::time::Duration::from_secs(5)))
+            .await
+            .map_err(|e| AppError::internal("join", e))?
+            .map_err(|_| AppError::new(ErrorCode::Engine, "The page snapshot timed out."))??;
+        out.push(PageCapture {
+            rect,
+            data_url: format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)),
+        });
+    }
+    Ok(out)
 }
 
 /// Opens a tab in the current workspace (its profile): `input` = address-bar text (empty → blank tab).
@@ -539,4 +566,31 @@ pub async fn suggest(core: State<'_, AppCore>, profile_id: Uuid, input: String) 
         }
     }
     Ok(out)
+}
+
+/// Shows `tab` side by side with `with` (another tab of its workspace) or with a new blank tab (D-018).
+/// Returns the right tab, which gets the focus.
+#[tauri::command]
+pub async fn split_create(
+    app: AppHandle,
+    core: State<'_, AppCore>,
+    tab: TabId,
+    with: Option<TabId>,
+) -> AppResult<TabId> {
+    let (right, fx) = core.browser().create_split(tab, with).map_err(refused)?;
+    exec(&app, fx).await?;
+    Ok(right)
+}
+
+#[tauri::command]
+pub async fn split_end(app: AppHandle, core: State<'_, AppCore>, tab: TabId) -> AppResult<()> {
+    let fx = core.browser().end_split(tab);
+    exec(&app, fx).await
+}
+
+/// Width of the left page in per mille (clamped to 200–800).
+#[tauri::command]
+pub async fn split_set_ratio(app: AppHandle, core: State<'_, AppCore>, tab: TabId, ratio: u16) -> AppResult<()> {
+    let fx = core.browser().set_split_ratio(tab, ratio);
+    exec(&app, fx).await
 }

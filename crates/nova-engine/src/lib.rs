@@ -157,6 +157,10 @@ pub enum EngineEvent {
         view: ViewId,
         kind: i32,
     },
+    /// The page received keyboard focus (the user clicked or tabbed into it).
+    Focused {
+        view: ViewId,
+    },
     /// A page managed to post a web message although messaging is disabled (tripwire; never expected).
     WebMessageDropped {
         view: ViewId,

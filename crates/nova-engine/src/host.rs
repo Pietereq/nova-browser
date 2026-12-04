@@ -710,6 +710,16 @@ fn configure(
             )?;
         }
 
+        // The page got keyboard focus (click or tab into it): split view moves the focused half here.
+        let s = sink.clone();
+        controller.add_GotFocus(
+            &FocusChangedEventHandler::create(Box::new(move |_, _| {
+                s(EngineEvent::Focused { view: id });
+                Ok(())
+            })),
+            &mut token,
+        )?;
+
         // App shortcuts must work while the page has focus. Only the keys in `shortcut_for` are taken;
         // everything else (including WebView2's own reload/back/find/zoom keys) passes through untouched.
         let s = sink.clone();

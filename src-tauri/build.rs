@@ -44,6 +44,9 @@ fn main() {
         "group_ungroup",
         "group_close",
         "session_start_fresh",
+        "split_create",
+        "split_end",
+        "split_set_ratio",
     ]));
     // Custom manifest: Common Controls v6 + Windows 10/11 supportedOS (see the file for why).
     let attributes = attributes.windows_attributes(

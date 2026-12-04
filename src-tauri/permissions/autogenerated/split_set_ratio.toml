@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-split-set-ratio"
+description = "Enables the split_set_ratio command without any pre-configured scope."
+commands.allow = ["split_set_ratio"]
+
+[[permission]]
+identifier = "deny-split-set-ratio"
+description = "Denies the split_set_ratio command without any pre-configured scope."
+commands.deny = ["split_set_ratio"]

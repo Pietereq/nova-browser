@@ -6,13 +6,16 @@
 //!
 //! Workspaces (D-017): the window shows one workspace; every workspace has exactly one profile, and new tabs
 //! get the profile of their workspace (links: of their opener, which is the same).
+//!
+//! Split view (D-018): a pair of tabs is shown side by side; [`pane_rect`] is the one place that turns the content
+//! rectangle into the two page rectangles (the UI draws the divider and the focus ring from the snapshot's `panes`).
 
 use std::collections::HashMap;
 
 use base64::Engine as _;
 use nova_data::workspaces::Workspace;
 use nova_engine::{EngineEvent, EngineHost, HistoryAction, Shortcut, ViewId};
-use nova_tabs::{GroupId, Op, Placement, TabId, TabStrip, WorkspaceId};
+use nova_tabs::{GroupId, Op, Pane, Placement, TabId, TabStrip, WorkspaceId};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use ts_rs::TS;
@@ -23,6 +26,31 @@ use crate::core::{AppCore, CssRect};
 /// Live engine views kept at most: the active tab plus recently used ones (D-015). Others are discarded and
 /// reload when activated. Becomes a user setting with the performance manager (Stage 12).
 pub const MAX_LIVE_VIEWS: usize = 4;
+
+/// Space between the two pages of a split (CSS px); the UI draws the divider in it.
+pub const SPLIT_GAP: f64 = 8.0;
+/// Margin around each page of a split (CSS px) where the UI draws the focus ring.
+pub const PANE_INSET: f64 = 2.0;
+
+/// Rectangle of a page inside the content area (CSS px). `Full` is the content area itself.
+pub fn pane_rect(content: CssRect, pane: Pane) -> CssRect {
+    let half = |ratio: u16, right: bool| {
+        let avail = (content.width - SPLIT_GAP).max(0.0);
+        let left_w = (avail * f64::from(ratio) / 1000.0).round();
+        let (x, w) = if right { (content.x + left_w + SPLIT_GAP, avail - left_w) } else { (content.x, left_w) };
+        CssRect {
+            x: x + PANE_INSET,
+            y: content.y + PANE_INSET,
+            width: (w - 2.0 * PANE_INSET).max(0.0),
+            height: (content.height - 2.0 * PANE_INSET).max(0.0),
+        }
+    };
+    match pane {
+        Pane::Full => content,
+        Pane::Left(r) => half(r, false),
+        Pane::Right(r) => half(r, true),
+    }
+}
 
 pub const TABS_EVENT: &str = "browser://tabs";
 pub const BROWSER_EVENT: &str = "browser://event";
@@ -68,7 +96,30 @@ pub struct GroupInfo {
     pub collapsed: bool,
 }
 
+/// A pair of tabs shown side by side (D-018).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SplitInfo {
+    #[ts(type = "number")]
+    pub left: TabId,
+    #[ts(type = "number")]
+    pub right: TabId,
+    /// Width of the left page, per mille.
+    pub ratio: u16,
+}
+
+/// Where a page of the shown split is drawn (CSS px), for the divider and the focus ring.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PaneInfo {
+    #[ts(type = "number")]
+    pub tab: TabId,
+    pub rect: CssRect,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct BrowserSnapshot {
@@ -83,6 +134,10 @@ pub struct BrowserSnapshot {
     pub can_reopen: bool,
     /// The active tab's page is bookmarked in its profile.
     pub active_bookmarked: bool,
+    /// Splits of every workspace.
+    pub splits: Vec<SplitInfo>,
+    /// Pages of the shown split (empty when a single page is shown).
+    pub panes: Vec<PaneInfo>,
 }
 
 /// What the UI must do in response to a shortcut pressed inside a page.
@@ -187,6 +242,8 @@ pub enum Refused {
     NoSuchWorkspace,
     NoSuchGroup,
     LastWorkspace,
+    /// Pinned tab, tab already in a split, or a tab of another workspace.
+    NotSplittable,
 }
 
 pub struct BrowserState {
@@ -259,6 +316,15 @@ impl BrowserState {
                 collapsed: g.collapsed,
             })
             .collect();
+        let splits =
+            self.strip.splits().iter().map(|s| SplitInfo { left: s.left, right: s.right, ratio: s.ratio }).collect();
+        let shown = self.strip.shown_tabs();
+        let panes = match self.content {
+            Some(c) if shown.len() == 2 => {
+                shown.iter().map(|t| PaneInfo { tab: *t, rect: pane_rect(c, self.strip.pane(*t)) }).collect()
+            }
+            _ => vec![],
+        };
         BrowserSnapshot {
             tabs,
             active_id: self.strip.active(),
@@ -267,6 +333,45 @@ impl BrowserState {
             groups,
             can_reopen: self.strip.can_reopen(),
             active_bookmarked: false,
+            splits,
+            panes,
+        }
+    }
+
+    /// Where a tab's page goes (CSS px), given the content area.
+    pub fn rect_for(&self, tab: TabId, content: CssRect) -> CssRect {
+        pane_rect(content, self.strip.pane(tab))
+    }
+
+    // ---- split view (D-018) ----
+
+    /// Pairs `left` with `right`, or with a new blank tab (address bar focused). The right tab gets the focus.
+    pub fn create_split(&mut self, left: TabId, right: Option<TabId>) -> Result<(TabId, Vec<Effect>), Refused> {
+        if self.strip.get(left).is_none() || right.is_some_and(|r| self.strip.get(r).is_none()) {
+            return Err(Refused::NoSuchTab);
+        }
+        let r = self.strip.create_split(left, right).ok_or(Refused::NotSplittable)?;
+        let mut fx = vec![Effect::Sync];
+        if right.is_none() {
+            fx.push(Effect::Emit(BrowserEvent::Ui { action: UiAction::FocusAddress }));
+            fx.push(Effect::FocusUi);
+        }
+        Ok((r, fx))
+    }
+
+    pub fn end_split(&mut self, tab: TabId) -> Vec<Effect> {
+        if self.strip.end_split(tab) {
+            vec![Effect::Sync]
+        } else {
+            vec![]
+        }
+    }
+
+    pub fn set_split_ratio(&mut self, tab: TabId, ratio: u16) -> Vec<Effect> {
+        if self.strip.set_split_ratio(tab, ratio) {
+            vec![Effect::Sync]
+        } else {
+            vec![]
         }
     }
 
@@ -545,6 +650,7 @@ impl BrowserState {
             | EngineEvent::FaviconChanged { view, .. }
             | EngineEvent::Shortcut { view, .. }
             | EngineEvent::ProcessFailed { view, .. }
+            | EngineEvent::Focused { view }
             | EngineEvent::WebMessageDropped { view } => *view,
         };
         let Some(tab) = self.strip.tab_for_view(view).map(|t| (t.id, t.profile)) else { return vec![] };
@@ -611,6 +717,14 @@ impl BrowserState {
                 rt.loading = false;
                 rt.crashed = true;
                 vec![Effect::Publish]
+            }
+            // Clicking into the other page of the shown split makes it the active (focused) tab.
+            EngineEvent::Focused { .. } => {
+                if self.strip.focus(id) {
+                    vec![Effect::Publish]
+                } else {
+                    vec![]
+                }
             }
             EngineEvent::WebMessageDropped { .. } => vec![],
         }
@@ -686,10 +800,14 @@ fn sync(app: &AppHandle, host: &EngineHost) {
         let mut b = core.browser();
         let bounds = b.content.and_then(|r| r.to_physical(scale).ok()).filter(|r| r.width > 0 && r.height > 0);
         let hide = b.overlay || bounds.is_none();
-        let bounds = bounds.unwrap_or_default();
-        for op in b.strip.plan(MAX_LIVE_VIEWS, hide) {
+        let content = b.content.unwrap_or(CssRect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 });
+        // Physical bounds of a tab's page (its half in a split).
+        let bounds_of = |b: &BrowserState, tab: TabId| b.rect_for(tab, content).to_physical(scale).unwrap_or_default();
+        let plan = b.strip.plan(MAX_LIVE_VIEWS, hide);
+        for op in plan {
             match op {
                 Op::Create { tab, profile, url, visible } => {
+                    let bounds = bounds_of(&b, tab);
                     match host.create_view(&AppCore::engine_spec(&profile), &url, bounds, visible) {
                         Ok(v) => {
                             b.strip.created(tab, v, visible);
@@ -705,7 +823,9 @@ fn sync(app: &AppHandle, host: &EngineHost) {
                     }
                 }
                 Op::Show(v) => {
-                    let _ = host.set_bounds(v, bounds);
+                    if let Some(tab) = b.strip.tab_for_view(v).map(|t| t.id) {
+                        let _ = host.set_bounds(v, bounds_of(&b, tab));
+                    }
                     let _ = host.set_visible(v, true);
                 }
                 Op::Hide(v) => {
@@ -720,8 +840,11 @@ fn sync(app: &AppHandle, host: &EngineHost) {
         let live: Vec<TabId> = b.strip.tabs().iter().filter(|t| t.view.is_some()).map(|t| t.id).collect();
         b.runtime.retain(|id, _| live.contains(id));
         if !hide {
-            if let Some(v) = b.strip.active_tab().and_then(|t| t.view) {
-                let _ = host.set_bounds(v, bounds);
+            // Layout may change without a show/hide (resize, divider drag, split created or ended).
+            for tab in b.strip.shown_tabs() {
+                if let Some(v) = b.strip.get(tab).and_then(|t| t.view) {
+                    let _ = host.set_bounds(v, bounds_of(&b, tab));
+                }
             }
         }
     }
@@ -1033,5 +1156,53 @@ mod tests {
         assert!(b.strip.tabs()[0].url.is_empty());
         assert!(b.strip.can_reopen());
         assert!(b.strip.plan(MAX_LIVE_VIEWS, false).contains(&Op::Close(100)));
+    }
+
+    #[test]
+    fn pane_rects_split_the_content_with_a_gap_and_insets() {
+        let c = CssRect { x: 300.0, y: 40.0, width: 1008.0, height: 700.0 };
+        assert_eq!(pane_rect(c, Pane::Full), c);
+        let l = pane_rect(c, Pane::Left(500));
+        let r = pane_rect(c, Pane::Right(500));
+        assert_eq!(l, CssRect { x: 302.0, y: 42.0, width: 496.0, height: 696.0 });
+        assert_eq!(r, CssRect { x: 810.0, y: 42.0, width: 496.0, height: 696.0 });
+        // Halves plus gap and insets cover the content exactly, for any ratio.
+        for ratio in [200, 333, 777, 800] {
+            let (l, r) = (pane_rect(c, Pane::Left(ratio)), pane_rect(c, Pane::Right(ratio)));
+            let covered = (l.width + 2.0 * PANE_INSET) + SPLIT_GAP + (r.width + 2.0 * PANE_INSET);
+            assert_eq!(covered, c.width, "ratio {ratio}");
+            assert_eq!(r.x + r.width + PANE_INSET, c.x + c.width);
+        }
+    }
+
+    #[test]
+    fn split_shows_two_panes_and_focus_follows_clicks() {
+        let (mut b, t) = state_with_live_tab();
+        b.content = Some(CssRect { x: 0.0, y: 0.0, width: 808.0, height: 600.0 });
+        let other = b.strip.open(p(), "https://b.example/", Placement::End, false);
+        b.strip.created(other, 101, false);
+        let (right, fx) = b.create_split(t, Some(other)).unwrap();
+        assert_eq!((right, fx), (other, vec![Effect::Sync]));
+        let snap = b.snapshot();
+        assert_eq!(snap.splits, vec![SplitInfo { left: t, right: other, ratio: 500 }]);
+        assert_eq!(snap.panes.iter().map(|p| p.tab).collect::<Vec<_>>(), vec![t, other]);
+        assert_eq!(snap.active_id, Some(other));
+        // Clicking into the left page focuses it; nothing else is re-laid out.
+        assert_eq!(b.on_engine_event(&EngineEvent::Focused { view: 100 }), vec![Effect::Publish]);
+        assert_eq!(b.strip.active(), Some(t));
+        assert!(b.on_engine_event(&EngineEvent::Focused { view: 100 }).is_empty(), "already focused");
+        assert_eq!(b.set_split_ratio(t, 650), vec![Effect::Sync]);
+        assert_eq!(b.end_split(t), vec![Effect::Sync]);
+        assert!(b.snapshot().panes.is_empty());
+    }
+
+    #[test]
+    fn split_with_a_new_tab_focuses_the_address_bar_and_refusals_are_typed() {
+        let (mut b, t) = state_with_live_tab();
+        let (right, fx) = b.create_split(t, None).unwrap();
+        assert!(b.strip.get(right).unwrap().url.is_empty());
+        assert!(fx.contains(&Effect::FocusUi));
+        assert_eq!(b.create_split(t, None), Err(Refused::NotSplittable), "already in a split");
+        assert_eq!(b.create_split(999, None), Err(Refused::NoSuchTab));
     }
 }

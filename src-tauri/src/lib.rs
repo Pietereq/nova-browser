@@ -73,6 +73,9 @@ pub fn run() {
             commands::group_ungroup,
             commands::group_close,
             commands::session_start_fresh,
+            commands::split_create,
+            commands::split_end,
+            commands::split_set_ratio,
         ])
         .setup(move |app| {
             // The self-test uses a throwaway data folder so it never touches real user data. The crash-recovery
