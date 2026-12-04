@@ -5,6 +5,10 @@ All notable changes to this project are documented here. Format based on Keep a 
 ## [Unreleased]
 
 ### Added
+- Stage 12b: customization (D-026). "Dostosuj" drawer with ready-made styles; sidebar on the left or right; corners,
+  interface font and size, close-button visibility; show or hide every toolbar button and sidebar section; new-tab
+  page with greeting, clock, bookmark tiles and background; `.novalook` export/import and reset of the whole look;
+  search in Settings. Selftest phase `customize`.
 - Stage 12: optimization (D-025). Settings section "Wydajność": number of loaded tabs (2–16, default 4) and background
   sleep of hidden tabs (WebView2 suspend, default after 5 minutes, never for tabs playing sound). Benchmark mode
   (`bench` feature, `scripts/bench.ps1`) with Chrome comparison; selftest phase `performance`.

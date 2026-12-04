@@ -36,6 +36,7 @@ Import (Stage 6) ──► needs bookmarks, history, tabs (Stage 4–5) + vault 
 | **10** Personalization | Theme engine, accent, opacity, tab styles, animation options, theme import | 3 | — | Options demo |
 | **11** Extras | Order: Command Palette → Quick Search → Downloads → Profiles UI → PiP → Reading Mode → PDF (built-in WebView2) → Translation/Notifications | 4–10 | — | Per group review |
 | **12** Optimization | Benchmarks 5/10/20/30 tabs, profiling, discard tuning, startup | all | — | Before/after numbers |
+| **12b** Customization | Owner request (D-026): look drawer, layout, elements, buttons, new-tab page, look file | 10 | — | Selftest + captures |
 | **13** Final tests | Regression, security, import, extensions, sessions, stability (soak), installer | all | — | All suites green |
 | **14** Release | NSIS/MSI installer, icon, versioning, signed auto-updates, user docs | 13 | Code signing cert | Owner approval — **no distribution without consent** |
 

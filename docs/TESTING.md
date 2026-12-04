@@ -203,6 +203,17 @@ Chrome 158 580 MB for the same URLs. Proper 5-run medians come with the benchmar
 - Lowering "Załadowane karty" to 2 through `settings_update` unloads tabs at once (4 → ≤2); the setting is restored.
 - Unit tests: performance settings limits (2–16 loaded tabs, 0–240 minutes).
 
+## Customization checks (Stage 12b, `--selftest-phase=customize`, also in the full `--selftest`)
+- Sidebar on the right: the page rectangle is exactly left of it and the caption buttons are in the top-right corner.
+- Interface size "Duża": the caption-button hit area grows ×1.15 with the zoomed sidebar (drawn and clickable areas
+  match).
+- Classic top-bar layout puts the page below the bar; the new tab shows NOVA's own page (no engine view); the
+  "Dostosuj" drawer opens; reset restores the default look and leaves other settings (performance) unchanged.
+- Window captures of NOVA's own window: `test-results/stage12b-ui/` (default, right sidebar, large, minimal, classic,
+  paper/round/serif, new tab, drawer).
+- Unit tests: settings defaults and limits for the new keys (old documents load), `.novalook` round trip, foreign
+  files and non-look sections rejected.
+
 ## Benchmark methodology (Stage 1 baseline, Stage 12 full: `scripts/bench.ps1`)
 - Scenarios: 5 / 10 / 20 / 30 tabs from a fixed URL list (mix of static, news, SPA, video page) — list versioned in repo.
 - Metrics: RAM (private working set) and CPU, **separated**: `nova.exe` vs all `msedgewebview2.exe` children
