@@ -2107,6 +2107,7 @@ dependencies = [
  "nova-security",
  "nova-storage",
  "nova-tabs",
+ "nova-vault",
  "serde",
  "serde_json",
  "tauri",
@@ -2116,9 +2117,11 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "ts-rs",
+ "url",
  "uuid",
  "webview2-com",
  "windows",
+ "zeroize",
 ]
 
 [[package]]
@@ -2145,6 +2148,7 @@ dependencies = [
  "tracing",
  "webview2-com",
  "windows",
+ "zeroize",
 ]
 
 [[package]]

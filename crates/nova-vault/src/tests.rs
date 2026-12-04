@@ -179,3 +179,18 @@ fn debug_output_redacts_passwords() {
     let s = SecretString::from("TopSecret123".to_string());
     assert!(!format!("{s:?}").contains("TopSecret123"));
 }
+
+#[test]
+fn save_prompt_helpers_find_and_update_logins() {
+    let (v, _) = new_vault();
+    let e = v.add(entry("https://login.example.com/a", "jan", "old")).unwrap();
+    assert_eq!(v.existing_login("https://login.example.com/b", "jan", "old").unwrap(), Some((e.id, true)));
+    assert_eq!(v.existing_login("https://login.example.com/b", "jan", "new").unwrap(), Some((e.id, false)));
+    assert_eq!(v.existing_login("https://login.example.com/b", "ola", "old").unwrap(), None);
+    assert_eq!(v.existing_login("https://evil.example/", "jan", "old").unwrap(), None);
+    v.set_password(&e.id, &pw("new")).unwrap();
+    assert_eq!(v.password(&e.id).unwrap().expose_secret(), "new");
+    assert_eq!(v.entries().unwrap()[0].username, "jan");
+    v.lock();
+    assert!(matches!(v.existing_login("https://login.example.com/", "jan", "new"), Err(VaultError::Locked)));
+}

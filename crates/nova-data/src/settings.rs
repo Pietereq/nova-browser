@@ -25,6 +25,7 @@ pub struct Settings {
     pub search: SearchSettings,
     pub startup: StartupSettings,
     pub privacy: PrivacySettings,
+    pub vault: VaultSettings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -115,6 +116,22 @@ pub struct PrivacySettings {
     pub send_do_not_track: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+#[ts(export)]
+pub struct VaultSettings {
+    /// Lock the password vault after this many minutes without keyboard or mouse input (D-020).
+    pub autolock_minutes: u32,
+}
+
+impl Default for VaultSettings {
+    fn default() -> Self {
+        Self { autolock_minutes: 15 }
+    }
+}
+
+pub const AUTOLOCK_MAX_MINUTES: u32 = 240;
+
 pub const SIDEBAR_MIN: u32 = 180;
 pub const SIDEBAR_MAX: u32 = 480;
 
@@ -127,6 +144,7 @@ impl Default for Settings {
             search: SearchSettings::default(),
             startup: StartupSettings::default(),
             privacy: PrivacySettings::default(),
+            vault: VaultSettings::default(),
         }
     }
 }
@@ -172,6 +190,9 @@ impl Settings {
         }
         if !(SIDEBAR_MIN..=SIDEBAR_MAX).contains(&self.sidebar.width) {
             return Err(DataError::invalid("sidebar.width", format!("must be {SIDEBAR_MIN}–{SIDEBAR_MAX}")));
+        }
+        if !(1..=AUTOLOCK_MAX_MINUTES).contains(&self.vault.autolock_minutes) {
+            return Err(DataError::invalid("vault.autolockMinutes", format!("must be 1–{AUTOLOCK_MAX_MINUTES}")));
         }
         let name = self.search.engine_name.trim();
         if name.is_empty() || name.chars().count() > 40 {

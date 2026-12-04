@@ -35,6 +35,10 @@ pub fn install(app: AppHandle, env: ICoreWebView2Environment, parent: HWND) {
         // tab logic can call back into the engine (create/close views) without re-entering it.
         let app = sink_app.clone();
         let _ = sink_app.run_on_main_thread(move || {
+            if let EngineEvent::LoginSubmitted { view, url, username, password } = ev {
+                crate::vault::on_login_submitted(&app, view, &url, username, password);
+                return;
+            }
             let fx = app.state::<AppCore>().browser().on_engine_event(&ev);
             with_host_on_main(|h| browser::run_effects(&app, h, fx));
         });

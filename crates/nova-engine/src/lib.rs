@@ -11,6 +11,8 @@
 mod host;
 #[cfg(windows)]
 mod util;
+pub mod login;
+pub use login::PageSecret;
 
 #[cfg(windows)]
 pub use host::{create_environment, EngineHost, EnvironmentConfig};
@@ -161,9 +163,17 @@ pub enum EngineEvent {
     Focused {
         view: ViewId,
     },
-    /// A page managed to post a web message although messaging is disabled (tripwire; never expected).
+    /// A message on the web-message channel that is not a valid login report (logged and dropped).
     WebMessageDropped {
         view: ViewId,
+    },
+    /// The login-capture script saw a login form submitted in the top frame (D-020). `url` comes from
+    /// WebView2, not from the page.
+    LoginSubmitted {
+        view: ViewId,
+        url: String,
+        username: String,
+        password: PageSecret,
     },
 }
 

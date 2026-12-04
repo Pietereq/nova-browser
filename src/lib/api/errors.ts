@@ -1,7 +1,7 @@
 import type { AppError } from "../bindings/AppError";
 import type { ErrorCode } from "../bindings/ErrorCode";
 
-const CODES: readonly ErrorCode[] = ["validation", "notFound", "conflict", "blocked", "engine", "storage", "internal"];
+const CODES: readonly ErrorCode[] = ["validation", "notFound", "conflict", "blocked", "engine", "storage", "internal", "locked", "denied", "rateLimited"];
 
 /** Error thrown by every API wrapper; `code` comes from the Rust side. */
 export class ApiError extends Error {

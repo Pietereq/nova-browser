@@ -495,6 +495,28 @@ impl Vault {
         })
     }
 
+    /// For the save prompt: an entry for this page and username, and whether its password is the same.
+    pub fn existing_login(&self, page_url: &str, username: &str, password: &str) -> Result<Option<(Uuid, bool)>> {
+        self.with(|u| {
+            Ok(u.entries
+                .iter()
+                .filter(|e| fills(&e.data.url, page_url) && e.data.username == username)
+                .map(|e| (e.id, e.data.password == password))
+                .max_by_key(|(_, same)| *same))
+        })
+    }
+
+    /// Changes only the password of an entry (the save prompt's "update").
+    pub fn set_password(&self, id: &Uuid, password: &SecretString) -> Result<EntrySummary> {
+        let current = self.with(|u| {
+            let e = u.entries.iter().find(|e| e.id == *id).ok_or(VaultError::NotFound)?;
+            Ok(e.data.clone())
+        })?;
+        let mut next = current.clone();
+        next.password = password.expose_secret().to_string();
+        self.update(id, next)
+    }
+
     /// Adds entries (CSV or backup); exact duplicates (site, username, password) are skipped.
     pub fn import(&self, rows: Vec<EntryInput>, invalid_rows: u32) -> Result<VaultImportStats> {
         let mut stats = VaultImportStats { invalid: invalid_rows, ..Default::default() };

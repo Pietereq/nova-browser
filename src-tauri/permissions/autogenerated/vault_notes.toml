@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-vault-notes"
+description = "Enables the vault_notes command without any pre-configured scope."
+commands.allow = ["vault_notes"]
+
+[[permission]]
+identifier = "deny-vault-notes"
+description = "Denies the vault_notes command without any pre-configured scope."
+commands.deny = ["vault_notes"]

@@ -8,9 +8,11 @@ mod core;
 mod diag;
 mod error;
 mod logging;
+mod os;
 mod paths;
 #[cfg(debug_assertions)]
 mod selftest;
+mod vault;
 mod window_chrome;
 
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -84,6 +86,29 @@ pub fn run() {
             commands::split_create,
             commands::split_end,
             commands::split_set_ratio,
+            vault::vault_status,
+            vault::vault_create,
+            vault::vault_unlock,
+            vault::vault_recover,
+            vault::vault_change_password,
+            vault::vault_lock,
+            vault::vault_entries,
+            vault::vault_add,
+            vault::vault_update,
+            vault::vault_delete,
+            vault::vault_reveal,
+            vault::vault_notes,
+            vault::vault_copy,
+            vault::vault_copy_text,
+            vault::vault_generate,
+            vault::vault_import_csv,
+            vault::vault_delete_csv,
+            vault::vault_export_backup,
+            vault::vault_pick_backup,
+            vault::vault_import_backup,
+            vault::vault_matches,
+            vault::vault_fill,
+            vault::vault_save_offer,
         ])
         .setup(move |app| {
             // The self-test uses a throwaway data folder so it never touches real user data. The crash-recovery
@@ -107,6 +132,7 @@ pub fn run() {
             }
             let appearance = core.settings().appearance;
             app.manage(core);
+            app.manage(vault::VaultState::open(&paths.root.join("vault.db"))?);
 
             // One WebView2 environment for the UI and every content profile → one engine process set.
             let env = nova_engine::create_environment(nova_engine::EnvironmentConfig {
@@ -136,6 +162,8 @@ pub fn run() {
                 }
             });
 
+            vault::start_autolock(app.handle());
+
             // Session autosave: the tab list is written at most every 1.5 s, and once more on exit.
             let handle = app.handle().clone();
             std::thread::spawn(move || loop {
@@ -157,6 +185,7 @@ pub fn run() {
         if let RunEvent::Exit = event {
             // Final session save + clean-exit flag (crash recovery, D-017).
             _app.state::<AppCore>().shutdown();
+            _app.state::<vault::VaultState>().lock_now();
             bridge::shutdown_on_main();
             tracing::info!("NOVA exited");
         }

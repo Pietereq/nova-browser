@@ -20,7 +20,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use crate::util::take_pwstr;
+use crate::util::{take_pwstr, take_pwstr_secret};
 use crate::{shortcut_for, Bounds, ColorScheme, EngineError, EngineEvent, HistoryAction, ProfileSpec, Result, ViewId};
 
 pub struct EnvironmentConfig<'a> {
@@ -550,10 +550,15 @@ fn configure(
     unsafe {
         let core = controller.CoreWebView2()?;
         let settings = core.Settings()?;
-        settings.SetIsWebMessageEnabled(false)?; // no window.chrome.webview.postMessage channel to the app
+        // Enabled only for the login-capture script, which hides the channel from page scripts (D-020).
+        settings.SetIsWebMessageEnabled(true)?;
         settings.SetAreHostObjectsAllowed(false)?; // no host objects
         settings.SetAreDevToolsEnabled(true)?; // user-facing DevTools (F12) — a browser feature
         settings.SetIsStatusBarEnabled(true)?;
+        // WebView2's own password saving stays off: logins are stored only in NOVA's vault (D-020).
+        if let Ok(s4) = settings.cast::<ICoreWebView2Settings4>() {
+            s4.SetIsPasswordAutosaveEnabled(false)?;
+        }
         let mut token = 0i64;
 
         // Top-level and frame navigations go through the same policy.
@@ -642,13 +647,39 @@ fn configure(
             &mut token,
         )?;
 
-        // Web messaging is disabled in settings, so this must never fire. It is registered anyway as a
-        // tripwire: if a future WebView2 change re-enabled the channel, messages are dropped and reported.
+        // Registered before the first navigation, so it runs ahead of every page script.
+        core.AddScriptToExecuteOnDocumentCreated(
+            &HSTRING::from(crate::login::CAPTURE_SCRIPT),
+            &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |hr, _| {
+                if let Err(e) = hr {
+                    tracing::error!(view = id, error = %e, "login capture script not installed");
+                }
+                Ok(())
+            })),
+        )?;
+
+        // Top frame only (frames have their own event, which is not subscribed). The page address is taken
+        // from WebView2; the message is untrusted and must parse as a login report.
         let s = sink.clone();
         core.add_WebMessageReceived(
-            &WebMessageReceivedEventHandler::create(Box::new(move |_, _| {
-                tracing::warn!(view = id, "unexpected web message from page dropped");
-                s(EngineEvent::WebMessageDropped { view: id });
+            &WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut p = PWSTR::null();
+                args.Source(&mut p)?;
+                let url = take_pwstr(p);
+                let mut m = PWSTR::null();
+                let mut msg = match args.TryGetWebMessageAsString(&mut m) {
+                    Ok(()) => take_pwstr_secret(m),
+                    Err(_) => String::new(),
+                };
+                match crate::login::parse_message(&msg) {
+                    Some((username, password)) => s(EngineEvent::LoginSubmitted { view: id, url, username, password }),
+                    None => {
+                        tracing::warn!(view = id, "unexpected web message from page dropped");
+                        s(EngineEvent::WebMessageDropped { view: id });
+                    }
+                }
+                zeroize::Zeroize::zeroize(&mut msg);
                 Ok(())
             })),
             &mut token,

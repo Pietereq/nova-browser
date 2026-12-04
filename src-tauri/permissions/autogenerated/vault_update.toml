@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-vault-update"
+description = "Enables the vault_update command without any pre-configured scope."
+commands.allow = ["vault_update"]
+
+[[permission]]
+identifier = "deny-vault-update"
+description = "Denies the vault_update command without any pre-configured scope."
+commands.deny = ["vault_update"]

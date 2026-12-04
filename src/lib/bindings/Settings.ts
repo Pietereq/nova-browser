@@ -4,5 +4,6 @@ import type { PrivacySettings } from "./PrivacySettings";
 import type { SearchSettings } from "./SearchSettings";
 import type { SidebarSettings } from "./SidebarSettings";
 import type { StartupSettings } from "./StartupSettings";
+import type { VaultSettings } from "./VaultSettings";
 
-export type Settings = { schemaVersion: number, appearance: Appearance, sidebar: SidebarSettings, search: SearchSettings, startup: StartupSettings, privacy: PrivacySettings, };
+export type Settings = { schemaVersion: number, appearance: Appearance, sidebar: SidebarSettings, search: SearchSettings, startup: StartupSettings, privacy: PrivacySettings, vault: VaultSettings, };

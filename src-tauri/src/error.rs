@@ -15,6 +15,12 @@ pub enum ErrorCode {
     Engine,
     Storage,
     Internal,
+    /// The password vault is locked or does not exist yet.
+    Locked,
+    /// Wrong master password, recovery key or backup password.
+    Denied,
+    /// Too many wrong passwords; wait (vault status says how long).
+    RateLimited,
 }
 
 #[derive(Debug, Clone, Serialize, TS, thiserror::Error)]
