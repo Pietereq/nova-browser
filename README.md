@@ -4,11 +4,13 @@ A fast, private, fully customizable desktop browser for Windows 11, written in R
 already ships with Windows (WebView2), with its own window, tabs, workspaces, password vault, ad blocker and
 extension support around it.
 
-> **Status:** version 1.0 (stages 1–12b done, see the [roadmap](docs/ROADMAP.md)). Interface language: Polish.
+> **Status:** version 2.0 (stages 1–12d done, see the [roadmap](docs/ROADMAP.md)). Interface language: Polish.
 
-**Download:** [NOVA 1.0 for Windows 11 x64](https://github.com/Pietereq/nova-browser/releases/latest). It is a single
-`.exe` in a zip, with no installer. Unpack it anywhere and run `nova-browser.exe`. Your data is kept in
-`%LOCALAPPDATA%\dev.novabrowser.app`. The program is not code-signed, so Windows SmartScreen may warn on first start.
+**Download:** [NOVA 2.0 for Windows 11 x64](https://github.com/Pietereq/nova-browser/releases/latest). Run
+`NOVA-Browser-2.0.0-setup.exe`. It installs NOVA for your Windows user without administrator rights and adds it to the
+Start menu (also "NOVA (tryb awaryjny)", which starts with the default look). Your data is kept in
+`%LOCALAPPDATA%\dev.novabrowser.app`, so data from 1.0 is kept. The installer is not code-signed, so Windows
+SmartScreen may warn on first start.
 
 ![NOVA with the Dostosuj (customize) drawer open](docs/images/customize-drawer.png)
 
@@ -45,9 +47,20 @@ around it.
 - **Elements:** corners, interface font, interface size, tab density, active-tab style, close buttons, animation
   speed.
 - **Buttons and sections:** show or hide each one. Hidden features stay reachable from Ctrl+K and keyboard shortcuts.
-- **New tab:** greeting, clock, bookmark tiles, background (theme, accent gradient or any colour).
+- **New tab:** greeting, clock, bookmark tiles, background (theme, accent gradient or any colour), and cards in your
+  order: recently and most visited pages, a note, tasks and a calendar (stored only on your computer).
+- **Arrangement (2.0):** drag the sidebar parts into any order, the top bar at the bottom, focus mode (Ctrl+Shift+F),
+  automatic collapse in narrow windows.
+- **More look (2.0):** any installed font, bold text, shadows, a gradient or your own image behind the bars, light and
+  dark at set hours, the accent in the active workspace's colour, your own CSS for the interface.
+- **Undo, sections, setups (2.0):** undo/redo every look change, reset one section, search all options, and keep
+  several complete looks as named setups. "NOVA (tryb awaryjny)" in the Start menu starts with the default look.
+- **Keyboard shortcuts (2.0):** Settings → Skróty klawiszowe moves or turns off 14 shortcuts, with conflict checks.
+  The changed keys also work while a web page has focus.
 
-![New-tab page with clock, greeting and bookmark tiles](docs/images/new-tab.png)
+| New tab with cards | Shortcut editor |
+|---|---|
+| ![New tab with tasks, a note, a calendar and visited pages](docs/images/new-tab-cards.png) | ![Shortcut editor in Settings, one shortcut being recorded](docs/images/shortcut-editor.png) |
 
 ## Performance
 

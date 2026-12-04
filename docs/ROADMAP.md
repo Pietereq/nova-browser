@@ -38,7 +38,7 @@ Import (Stage 6) ──► needs bookmarks, history, tabs (Stage 4–5) + vault 
 | **12** Optimization | Benchmarks 5/10/20/30 tabs, profiling, discard tuning, startup | all | — | Before/after numbers |
 | **12b** Customization | Owner request (D-026): look drawer, layout, elements, buttons, new-tab page, look file | 10 | — | Selftest + captures |
 | **12c** Customize center | Owner idea list (D-027): sections, search, undo/redo, section reset, sidebar order, bottom bar, focus mode, adaptive collapse, fonts, image/gradient fill, theme schedule, user CSS, setups, safe mode | 12b | — | Selftest + captures |
-| **12d** Customize II | Shortcut editor, widget dashboard, per-workspace looks, version 2.0 with installer | 12c | — | Selftest + installer test |
+| **12d** Customize II | Owner idea list, part 2 (D-028): shortcut editor (UI + pages), new tab cards (recent, top, note, tasks, calendar), workspace accent; version 2.0 with a setup installer | 12c | — | Selftest + captures + installer test |
 | **13** Final tests | Regression, security, import, extensions, sessions, stability (soak), installer | all | — | All suites green |
 | **14** Release | NSIS/MSI installer, icon, versioning, signed auto-updates, user docs | 13 | Code signing cert | Owner approval — **no distribution without consent** |
 

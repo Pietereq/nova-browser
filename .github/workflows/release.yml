@@ -1,4 +1,4 @@
-# Builds NOVA for Windows x64 and publishes a GitHub release for a version tag (v1.2.3).
+# Builds the NOVA installer for Windows x64 and publishes a GitHub release for a version tag (v1.2.3).
 # Runs when a version tag is pushed, or when release notes (docs/releases/<version>.md) land on main for a tag that
 # already exists and has no release yet. The code is always built from the tag itself. Uses only GITHUB_TOKEN.
 name: release
@@ -32,12 +32,17 @@ jobs:
           $version = $tag.TrimStart("v")
           if (-not (Test-Path "docs/releases/$version.md")) { throw "docs/releases/$version.md is missing" }
           gh release view $tag *> $null
-          $exists = $LASTEXITCODE -eq 0
+          $skip = $LASTEXITCODE -eq 0
+          if ($skip) { "Release $tag already exists, nothing to do." }
+          # Notes that land on main before their tag is pushed: the tag push builds the release.
+          if (-not $skip -and -not (git ls-remote --tags origin "refs/tags/$tag")) {
+            "Tag $tag is not pushed yet, nothing to do."
+            $skip = $true
+          }
           "TAG=$tag" >> $env:GITHUB_ENV
           "VERSION=$version" >> $env:GITHUB_ENV
-          "SKIP=$exists" >> $env:GITHUB_ENV
+          "SKIP=$skip" >> $env:GITHUB_ENV
           Copy-Item "docs/releases/$version.md" "$env:RUNNER_TEMP/notes.md"
-          if ($exists) { "Release $tag already exists, nothing to do." }
           exit 0
 
       - uses: actions/checkout@v4
@@ -56,25 +61,23 @@ jobs:
           node-version: 26
           cache: pnpm
 
-      - name: Build
+      - name: Build the installer
         if: env.SKIP != 'True'
         run: |
           pnpm install --frozen-lockfile
-          pnpm build
-          cargo build --release -p nova-browser --features custom-protocol
+          pnpm tauri build --bundles nsis --ci
 
       - name: Package
         if: env.SKIP != 'True'
         shell: pwsh
         run: |
-          $name = "nova-browser-$env:VERSION-windows-x64.zip"
-          New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item target\release\nova-browser.exe out\
-          Copy-Item LICENSE out\LICENSE.txt
-          Compress-Archive -Path out\nova-browser.exe, out\LICENSE.txt -DestinationPath $name
+          $built = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          if (-not $built) { throw "no setup program was built" }
+          $name = "NOVA-Browser-$env:VERSION-setup.exe"
+          Copy-Item $built.FullName $name
           $hash = (Get-FileHash $name -Algorithm SHA256).Hash.ToLower()
           Set-Content -Path "$name.sha256" -Value "$hash  $name" -Encoding ascii -NoNewline
-          "ZIP=$name" >> $env:GITHUB_ENV
+          "ASSET=$name" >> $env:GITHUB_ENV
 
       - name: Publish release
         if: env.SKIP != 'True'
@@ -82,7 +85,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:TAG $env:ZIP "$env:ZIP.sha256" `
+          gh release create $env:TAG $env:ASSET "$env:ASSET.sha256" `
             --title "NOVA Browser $env:VERSION" `
             --notes-file "$env:RUNNER_TEMP/notes.md" `
             --verify-tag

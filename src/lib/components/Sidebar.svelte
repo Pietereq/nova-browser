@@ -50,9 +50,9 @@
           <span class="dot" style:background={shell.activeProfile?.color ?? "var(--accent)"}>{(shell.activeProfile?.name ?? "?")[0]}</span>
           {#if !shell.collapsed}<span class="pname">{shell.activeProfile?.name ?? "Profil"}</span>{/if}
         </button>
-        {#if shell.show?.history !== false}<button class="icon-btn" aria-label="Historia (Ctrl+H)" title="Historia (Ctrl+H)" onclick={() => shell.openOverlay("history")}><Icon name="clock" /></button>{/if}
+        {#if shell.show?.history !== false}<button class="icon-btn" aria-label={`Historia${shell.keyHint("history")}`} title={`Historia${shell.keyHint("history")}`} onclick={() => shell.openOverlay("history")}><Icon name="clock" /></button>{/if}
         {#if shell.show?.downloads !== false || shell.activeDownloads.length}
-        <button class="icon-btn dl" class:busy={shell.activeDownloads.length > 0} aria-label={shell.activeDownloads.length ? `Pobrane (Ctrl+J), trwa: ${shell.activeDownloads.length}` : "Pobrane (Ctrl+J)"} title="Pobrane (Ctrl+J)" onclick={() => shell.openOverlay("downloads")}>
+        <button class="icon-btn dl" class:busy={shell.activeDownloads.length > 0} aria-label={`Pobrane${shell.keyHint("downloads")}${shell.activeDownloads.length ? `, trwa: ${shell.activeDownloads.length}` : ""}`} title={`Pobrane${shell.keyHint("downloads")}`} onclick={() => shell.openOverlay("downloads")}>
           <Icon name="download" />
           {#if shell.activeDownloads.length}
             <svg class="ring" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" pathLength="100" stroke-dasharray={shell.downloadProgress === null ? "25 75" : `${Math.max(4, shell.downloadProgress * 100)} 100`} class:spin={shell.downloadProgress === null} /></svg>

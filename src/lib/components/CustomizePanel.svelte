@@ -8,7 +8,7 @@
   import type { SidebarBlock } from "../bindings/SidebarBlock";
   import type { ThemePreset } from "../bindings/ThemePreset";
   import type { ToolbarSettings } from "../bindings/ToolbarSettings";
-  import { BLOCK_LABELS, CSS_HOOKS, cssProblem, moveBlock, resetPatch, type ResetGroup } from "../look";
+  import { BLOCK_LABELS, CSS_HOOKS, cssProblem, moveBlock, resetPatch, WIDGET_LABELS, widgetRows, type ResetGroup } from "../look";
   import { shell } from "../shell.svelte";
   import { ACCENTS, PRESETS, derive } from "../themes";
   import Icon from "./Icon.svelte";
@@ -147,6 +147,7 @@
 
   // ---- layout: sidebar order ----
   const order = $derived(s.arrangement.sidebarOrder);
+  const widgets = $derived(s.newTab.widgets);
   let dragFrom = $state<number | null>(null);
   const moveTo = (from: number, to: number) => save({ arrangement: { sidebarOrder: moveBlock(order, from, to) } });
 
@@ -299,6 +300,14 @@
         </div>
       </div>
     {/if}
+    {#if m("Akcent obszar roboczy kolor obszaru")}
+      <div class="row">
+        <span>Akcent w kolorze obszaru roboczego</span>
+        <input type="checkbox" checked={a.workspaceAccent} aria-label="Akcent w kolorze aktywnego obszaru roboczego"
+          onchange={(e) => save({ appearance: { workspaceAccent: e.currentTarget.checked } })} />
+      </div>
+      {#if a.workspaceAccent}<p class="hint">Każdy obszar roboczy ma swój akcent — jego kolor ustawisz prawym przyciskiem na obszarze.</p>{/if}
+    {/if}
     {@render seg("Tło okna", a.backdrop, [["mica", "Mica"], ["micaAlt", "Mica Alt"], ["acrylic", "Akryl"], ["solid", "Jednolite"]], (v) => save({ appearance: { backdrop: v } }))}
     {#if m("Przezroczystość krycie")}
       <label class="row">
@@ -429,6 +438,25 @@
     {@render seg("Tło nowej karty", s.newTab.background, [["theme", "Motyw"], ["accent", "Akcent"], ["color", "Kolor"]], (v) => save({ newTab: { background: v } }))}
     {#if s.newTab.background === "color" && m("Kolor tła")}
       <label class="row"><span>Kolor tła</span><input type="color" value={s.newTab.color} onchange={(e) => save({ newTab: { color: e.currentTarget.value.toLowerCase() } })} /></label>
+    {/if}
+    {#if m("Karty widżety notatka zadania kalendarz odwiedzane")}
+      <h3 class="minor">Karty</h3>
+      <p class="hint">Pod skrótami. Wszystko zostaje na tym komputerze.</p>
+      <ol class="order" aria-label="Karty na nowej karcie">
+        {#each widgetRows(widgets) as w (w.kind)}
+          {@const i = widgets.indexOf(w.kind)}
+          <li>
+            <input type="checkbox" checked={w.on} aria-label={`Pokaż kartę: ${WIDGET_LABELS[w.kind]}`}
+              onchange={(e) => save({ newTab: { widgets: e.currentTarget.checked ? [...widgets, w.kind] : widgets.filter((k) => k !== w.kind) } })} />
+            <span class="bname">{WIDGET_LABELS[w.kind]}</span>
+            {#if w.on}
+              <button class="icon-btn" aria-label={`${WIDGET_LABELS[w.kind]} wcześniej`} disabled={i === 0} onclick={() => save({ newTab: { widgets: moveBlock(widgets, i, i - 1) } })}><Icon name="up" /></button>
+              <button class="icon-btn" aria-label={`${WIDGET_LABELS[w.kind]} dalej`} disabled={i === widgets.length - 1} onclick={() => save({ newTab: { widgets: moveBlock(widgets, i, i + 1) } })}><Icon name="down" /></button>
+            {/if}
+          </li>
+        {/each}
+      </ol>
+      {@render seg("Kolumny kart", String(s.newTab.columns) as "1" | "2" | "3", [["1", "1"], ["2", "2"], ["3", "3"]], (v) => save({ newTab: { columns: Number(v) } }))}
     {/if}
   {/if}
 

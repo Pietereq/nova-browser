@@ -44,6 +44,8 @@ pub enum Phase {
     Customize,
     /// Only the Stage 12c customize-center checks (undo, arrangement, focus mode, CSS, setups, schedule).
     CustomizeCenter,
+    /// Only the Stage 12d checks (shortcut editor, workspace accent, new tab cards).
+    KeysWidgets,
 }
 
 #[derive(Debug, Clone)]
@@ -72,6 +74,7 @@ impl Mode {
                     "performance" => Some(Phase::Performance),
                     "customize" => Some(Phase::Customize),
                     "customize-center" => Some(Phase::CustomizeCenter),
+                    "keys-widgets" => Some(Phase::KeysWidgets),
                     _ => None,
                 };
             } else if let Some(d) = a.strip_prefix("--selftest-dir=") {
@@ -184,6 +187,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
         Phase::Performance => return performance_only(&app).await,
         Phase::Customize => return customize_only(&app).await,
         Phase::CustomizeCenter => return customize_center_only(&app).await,
+        Phase::KeysWidgets => return keys_widgets_only(&app).await,
     }
     let mut r = Report(vec![]);
     let started = Instant::now();
@@ -369,6 +373,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
     performance_checks(&app, &mut r).await;
     customize_checks(&app, &mut r, main_hwnd).await;
     customize_center_checks(&app, &mut r, main_hwnd).await;
+    keys_widgets_checks(&app, &mut r, main_hwnd).await;
 
     finish(&app, r, started, "stage2-selftest.json").await;
 }
@@ -3068,6 +3073,173 @@ async fn customize_center_checks(app: &AppHandle, r: &mut Report, main_hwnd: isi
     ui_eval(app, "window.__novaShell.startFresh()");
     sleep(800).await;
     r.step("customize-center: window captures", None, json!(shots));
+}
+
+async fn keys_widgets_only(app: &AppHandle) {
+    let started = Instant::now();
+    let mut r = Report(vec![]);
+    let ok = wait_ui(app).await;
+    r.step("ipc: UI ready", Some(ok), json!({}));
+    let main_hwnd = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize).unwrap_or(0);
+    sleep(1500).await;
+    keys_widgets_checks(app, &mut r, main_hwnd).await;
+    finish(app, r, started, "stage12d-keys-widgets.json").await;
+}
+
+fn shot12d(main_hwnd: isize, name: &str) -> String {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("test-results").join("stage12d-ui");
+    let _ = std::fs::create_dir_all(&dir);
+    diag::capture_window(main_hwnd, &dir.join(format!("{name}.png"))).unwrap_or_else(|e| e)
+}
+
+/// A key press in the UI document, as the window-level handler sees it.
+fn ui_key(app: &AppHandle, code: &str, ctrl: bool, shift: bool) {
+    ui_eval(
+        app,
+        &format!("window.dispatchEvent(new KeyboardEvent('keydown', {{ code: '{code}', key: '{}', ctrlKey: {ctrl}, shiftKey: {shift}, bubbles: true, cancelable: true }}))", code.trim_start_matches("Key")),
+    );
+}
+
+/// Stage 12d (D-028): changed shortcuts in the UI and the engine, the editor, the workspace accent, new tab cards.
+async fn keys_widgets_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
+    use nova_engine::{active_shortcut, Shortcut};
+    let core = app.state::<AppCore>();
+    let mut shots = vec![];
+    let update = |patch: serde_json::Value| crate::commands::settings_update(app.clone(), app.state(), patch);
+    let _ = crate::look::look_reset(app.clone(), app.state()).await;
+    ui_eval(app, "window.__novaShell.startFresh()");
+    sleep(1000).await;
+    ui_eval(app, "window.__novaShell.notice = null");
+    let k = |c: char| c as u32;
+
+    // 1. A moved shortcut: the engine (pages) and the UI both use the new chord, and the old one does nothing.
+    let moved = update(json!({"keys": {"palette": "Ctrl+Shift+KeyK", "reader": "none"}})).await;
+    ui_eval(app, "window.__novaShell.updateSettings({})");
+    sleep(500).await;
+    let engine_new = active_shortcut(k('K'), true, true, false);
+    let engine_old = active_shortcut(k('K'), true, false, false);
+    let engine_off = active_shortcut(0x78, false, false, false);
+    ui_key(app, "KeyK", true, false);
+    sleep(500).await;
+    let old_ui = ui_read(app, "String(window.__novaShell.overlay)").await;
+    ui_key(app, "KeyK", true, true);
+    sleep(600).await;
+    let new_ui = ui_read(app, "String(window.__novaShell.overlay)").await;
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    sleep(400).await;
+    let conflict = update(json!({"keys": {"palette": "Ctrl+KeyT"}})).await;
+    let reserved = update(json!({"keys": {"palette": "Ctrl+KeyC"}})).await;
+    r.step(
+        "keys: a moved shortcut works in pages (engine) and in the UI; the old one and a turned-off one do nothing",
+        Some(
+            moved.is_ok()
+                && engine_new == Some(Shortcut::Palette)
+                && engine_old.is_none()
+                && engine_off.is_none()
+                && old_ui == "null"
+                && new_ui == "palette",
+        ),
+        json!({"engineNew": format!("{engine_new:?}"), "engineOld": format!("{engine_old:?}"), "engineOff": format!("{engine_off:?}"), "uiOld": old_ui, "uiNew": new_ui}),
+    );
+    r.step(
+        "keys: conflicting and reserved shortcuts are refused",
+        Some(conflict.is_err() && reserved.is_err() && core.settings().keys.palette == "Ctrl+Shift+KeyK"),
+        json!({"conflict": conflict.err().map(|e| e.message), "reserved": reserved.err().map(|e| e.message)}),
+    );
+
+    // 2. The editor: record a new chord with the keyboard, see a conflict explained, go back to defaults.
+    ui_eval(app, "window.__novaShell.openOverlay('settings')");
+    sleep(900).await;
+    ui_eval(app, "document.querySelector('[data-nova=keys]')?.scrollIntoView({block: 'start'}); document.querySelector('[aria-label=\"Zmień skrót: Historia\"]')?.click()");
+    sleep(300).await;
+    ui_key(app, "KeyY", true, true);
+    sleep(700).await;
+    let recorded = core.settings().keys.history.clone();
+    ui_eval(app, "document.querySelector('[aria-label=\"Zmień skrót: Pobrane\"]')?.click()");
+    sleep(300).await;
+    let recording = ui_read(app, "document.querySelector('[data-nova=keys] .rec')?.textContent ?? 'none'").await;
+    ui_key(app, "KeyT", true, false);
+    sleep(400).await;
+    let problem = ui_read(app, "document.querySelector('[data-nova=keys] .problem')?.textContent ?? ''").await;
+    let overlay_kept = ui_read(app, "String(window.__novaShell.overlay)").await;
+    shots.push(shot12d(main_hwnd, "1-shortcut-editor"));
+    ui_eval(
+        app,
+        "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))",
+    );
+    sleep(300).await;
+    ui_eval(app, "[...document.querySelectorAll('[data-nova=keys] .reset')].forEach(b => b.click())");
+    sleep(700).await;
+    let reset = core.settings().keys == nova_data::keys::KeyBindings::default();
+    let engine_back = active_shortcut(k('K'), true, false, false);
+    r.step(
+        "keys: editor records a chord, explains a conflict, restores all defaults",
+        Some(
+            recorded == "Ctrl+Shift+KeyY"
+                && problem.contains("Nowa karta")
+                && overlay_kept == "settings"
+                && reset
+                && engine_back == Some(Shortcut::Palette),
+        ),
+        json!({"recorded": recorded, "recording": recording, "problem": problem, "overlay": overlay_kept, "reset": reset}),
+    );
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    sleep(500).await;
+
+    // 3. The accent follows the active workspace's colour.
+    // A colour unlike any accent, so the check cannot pass by accident; the workspace keeps it until the end.
+    let old_color = ui_read(app, "window.__novaShell.workspace?.color ?? ''").await;
+    ui_eval(app, "window.__novaShell.updateWorkspace(window.__novaShell.workspace.id, {color: '#12a4b6'})");
+    sleep(700).await;
+    let color = ui_read(app, "window.__novaShell.workspace?.color ?? ''").await;
+    ui_eval(app, "window.__novaShell.updateLook({appearance: {workspaceAccent: true, customAccent: false}})");
+    sleep(600).await;
+    let accent = ui_read(app, "getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()").await;
+    shots.push(shot12d(main_hwnd, "2-workspace-accent"));
+    ui_eval(app, "window.__novaShell.updateLook({appearance: {workspaceAccent: false}})");
+    sleep(600).await;
+    let accent_off =
+        ui_read(app, "getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()").await;
+    r.step(
+        "look: accent in the colour of the active workspace",
+        Some(!color.is_empty() && accent.eq_ignore_ascii_case(&color) && !accent_off.eq_ignore_ascii_case(&color)),
+        json!({"workspace": color, "on": accent, "off": accent_off}),
+    );
+    ui_eval(
+        app,
+        &format!("window.__novaShell.updateWorkspace(window.__novaShell.workspace.id, {{color: '{old_color}'}})"),
+    );
+
+    // 4. New tab cards: chosen cards in order, a task and a note saved locally.
+    let before = nova_data::widgets::get(core.db()).unwrap_or_default();
+    ui_eval(app, "window.__novaShell.updateLook({newTab: {widgets: ['todo', 'notes', 'calendar', 'recent', 'top'], columns: 3, clock: true}})");
+    sleep(500).await;
+    ui_eval(app, "window.__novaShell.newTab()");
+    sleep(1500).await;
+    let cards = ui_read(app, "[...document.querySelectorAll('[data-card]')].map(e => e.dataset.card).join(',')").await;
+    ui_set(app, "[data-card=todo] .add", "Selftest zadanie");
+    sleep(200).await;
+    ui_eval(app, "document.querySelector('[data-card=todo] .add')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))");
+    ui_set(app, "[data-card=notes] textarea", "Selftest notatka");
+    sleep(1200).await;
+    let today = ui_read(app, "document.querySelector('[data-card=calendar] .today')?.textContent ?? ''").await;
+    shots.push(shot12d(main_hwnd, "3-new-tab-cards"));
+    let stored = nova_data::widgets::get(core.db()).unwrap_or_default();
+    let ok_store = stored.notes == "Selftest notatka" && stored.todos.iter().any(|t| t.text == "Selftest zadanie");
+    let _ = nova_data::widgets::set(core.db(), &before);
+    r.step(
+        "new tab: cards in the chosen order, a task and a note stored locally, today marked",
+        Some(cards == "todo,notes,calendar,recent,top" && ok_store && !today.is_empty()),
+        json!({"cards": cards, "notes": stored.notes, "todos": stored.todos.len(), "today": today}),
+    );
+
+    let _ = update(json!({"keys": nova_data::keys::KeyBindings::default()})).await;
+    let _ = crate::look::look_reset(app.clone(), app.state()).await;
+    ui_eval(app, "window.__novaShell.updateSettings({})");
+    sleep(600).await;
+    ui_eval(app, "window.__novaShell.startFresh()");
+    sleep(800).await;
+    r.step("keys-widgets: window captures", None, json!(shots));
 }
 
 /// Minutes since local midnight (no date crate: Win32 local time).

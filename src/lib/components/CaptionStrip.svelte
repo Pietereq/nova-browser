@@ -6,7 +6,7 @@
 
 <div class="strip">
   {#if shell.focusMode}
-    <button class="exit" title="Zakończ tryb skupienia (Ctrl+Shift+F)" onclick={() => shell.toggleFocusMode()}>Zakończ tryb skupienia</button>
+    <button class="exit" title={`Zakończ tryb skupienia${shell.keyHint("focusMode")}`} onclick={() => shell.toggleFocusMode()}>Zakończ tryb skupienia</button>
   {/if}
   <span class="title" data-tauri-drag-region>{shell.page?.title || shell.page?.url || "Nowa karta"}</span>
   <CaptionButtons />

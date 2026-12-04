@@ -48,4 +48,8 @@ shadows: boolean, chromeFill: ChromeFill,
 /**
  * How much the theme colour covers the background image, percent `0..=TINT_MAX`.
  */
-imageDim: number, schedule: ThemeSchedule, };
+imageDim: number, schedule: ThemeSchedule, 
+/**
+ * The accent follows the colour of the active workspace (D-028).
+ */
+workspaceAccent: boolean, };

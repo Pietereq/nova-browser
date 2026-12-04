@@ -27,7 +27,7 @@ import type { ReaderDoc } from "./bindings/ReaderDoc";
 import { fileName } from "./downloads";
 import { LookHistory, lookOf, sameLook, scheduledMode } from "./look";
 import { blockMessage } from "./messages";
-import { shortcutFor } from "./shortcuts";
+import { chordLabel, chordsOf, shortcutFor, type KeyId } from "./shortcuts";
 import { resolve, type Mode, type Palette } from "./themes";
 
 export type OverlayKind =
@@ -90,6 +90,8 @@ class Shell {
   activeBookmarked = $state(false);
   notice = $state<Notice | null>(null);
   overlay = $state<OverlayKind | null>(null);
+  /** True while the shortcut editor records a chord (D-028): no key may run a shortcut or close a panel then. */
+  recordingKeys = $state(false);
   /** Page snapshots painted under an overlay (two in a split view). */
   snapshots = $state<PageCapture[]>([]);
   /** Splits of every workspace, and where the pages of the shown split are (empty: one page shown). */
@@ -151,7 +153,13 @@ class Shell {
   });
 
   /** Mode and palette as shown (D-023); null until settings are loaded. */
-  #look = $derived(this.settings ? resolve(this.settings.appearance, this.systemDark) : null);
+  #look = $derived.by(() => {
+    if (!this.settings) return null;
+    const look = resolve(this.settings.appearance, this.systemDark);
+    // D-028: the accent can follow the colour of the active workspace, so each workspace is recognisable at a glance.
+    const own = this.settings.appearance.workspaceAccent ? this.workspace?.color : undefined;
+    return own && /^#[0-9a-f]{6}$/i.test(own) ? { ...look, palette: { ...look.palette, accent: own } } : look;
+  });
   theme = $derived<Mode>(this.#look?.mode ?? "dark");
   palette = $derived<Palette | null>(this.#look?.palette ?? null);
   layout = $derived(this.settings?.appearance.layout ?? "vertical");
@@ -494,9 +502,22 @@ class Shell {
     else await this.switchOverlay("history");
   }
 
+  /** " (Ctrl+D)": the current shortcut of a command for tooltips, or "" when it has none (D-028). */
+  keyHint(id: KeyId): string {
+    const label = this.keyLabel(id);
+    return label ? ` (${label})` : "";
+  }
+
+  /** "Ctrl+D", or "" when the command has no shortcut. */
+  keyLabel(id: KeyId): string {
+    const c = chordsOf(this.settings?.keys, id)[0];
+    return c ? chordLabel(c) : "";
+  }
+
   /** Window-level keydown while the UI has focus. */
   onKeydown(e: KeyboardEvent) {
-    const s = shortcutFor(e);
+    if (e.defaultPrevented || this.recordingKeys) return; // the shortcut editor is recording: the keys are its own
+    const s = shortcutFor(e, this.settings?.keys);
     if (!s) return;
     e.preventDefault();
     if ("tab" in s) void this.tabShortcut(s.tab);

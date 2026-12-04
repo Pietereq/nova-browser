@@ -34,6 +34,8 @@ pub struct Settings {
     pub arrangement: Arrangement,
     /// User CSS for NOVA's own interface (D-027).
     pub advanced: AdvancedSettings,
+    /// Changed keyboard shortcuts (D-028).
+    pub keys: crate::keys::KeyBindings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -321,6 +323,8 @@ pub struct Appearance {
     /// How much the theme colour covers the background image, percent `0..=TINT_MAX`.
     pub image_dim: u32,
     pub schedule: ThemeSchedule,
+    /// The accent follows the colour of the active workspace (D-028).
+    pub workspace_accent: bool,
 }
 
 impl Appearance {
@@ -485,7 +489,29 @@ pub struct NewTabSettings {
     pub background: NewTabBackground,
     /// `#rrggbb`, used when `background` is `Color`.
     pub color: String,
+    /// Cards below the tiles, in this order; each kind at most once (D-028).
+    pub widgets: Vec<WidgetKind>,
+    /// Columns of the card grid, 1–3.
+    pub columns: u32,
 }
+
+/// A card on the new tab page (D-028). Everything is local: notes and tasks are stored in `nova.db`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum WidgetKind {
+    /// Pages visited last.
+    Recent,
+    /// Pages visited most often.
+    Top,
+    Notes,
+    Todo,
+    /// This month's calendar.
+    Calendar,
+}
+
+pub const WIDGET_KINDS: [WidgetKind; 5] =
+    [WidgetKind::Recent, WidgetKind::Top, WidgetKind::Notes, WidgetKind::Todo, WidgetKind::Calendar];
 
 impl Default for NewTabSettings {
     fn default() -> Self {
@@ -495,6 +521,8 @@ impl Default for NewTabSettings {
             shortcuts: true,
             background: NewTabBackground::Theme,
             color: "#22314a".into(),
+            widgets: Vec::new(),
+            columns: 2,
         }
     }
 }
@@ -604,6 +632,7 @@ impl Default for Settings {
             new_tab: NewTabSettings::default(),
             arrangement: Arrangement::default(),
             advanced: AdvancedSettings::default(),
+            keys: crate::keys::KeyBindings::default(),
         }
     }
 }
@@ -634,6 +663,7 @@ impl Default for Appearance {
             chrome_fill: ChromeFill::Theme,
             image_dim: 55,
             schedule: ThemeSchedule::default(),
+            workspace_accent: false,
         }
     }
 }
@@ -681,6 +711,14 @@ impl Settings {
         if !is_hex_color(&self.new_tab.color) {
             return Err(DataError::invalid("newTab.color", "expected #rrggbb"));
         }
+        let w = &self.new_tab.widgets;
+        if (1..w.len()).any(|i| w[..i].contains(&w[i])) {
+            return Err(DataError::invalid("newTab.widgets", "each card at most once"));
+        }
+        if !(1..=3).contains(&self.new_tab.columns) {
+            return Err(DataError::invalid("newTab.columns", "must be 1–3"));
+        }
+        self.keys.validate()?;
         let a = &self.appearance;
         let family = a.font_family.trim();
         if family.chars().count() > FONT_FAMILY_MAX

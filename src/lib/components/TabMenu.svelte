@@ -103,8 +103,8 @@
         {/each}
       {/if}
       <hr />
-      <button role="menuitem" onclick={() => run(() => shell.close(tab.id))}>Zamknij kartę <kbd>Ctrl+W</kbd></button>
-      <button role="menuitem" onclick={() => run(() => shell.reopenClosed())} disabled={!shell.canReopen}>Otwórz ponownie zamkniętą kartę <kbd>Ctrl+Shift+T</kbd></button>
+      <button role="menuitem" onclick={() => run(() => shell.close(tab.id))}>Zamknij kartę <kbd>{shell.keyLabel("closeTab")}</kbd></button>
+      <button role="menuitem" onclick={() => run(() => shell.reopenClosed())} disabled={!shell.canReopen}>Otwórz ponownie zamkniętą kartę <kbd>{shell.keyLabel("reopenClosedTab")}</kbd></button>
     {:else if group}
       <form class="name" onsubmit={saveName}>
         <input bind:value={name} maxlength="40" placeholder="Nazwa grupy" aria-label="Nazwa grupy" />

@@ -72,6 +72,9 @@ pub fn run() {
             commands::tab_shortcut,
             commands::history_search,
             commands::history_list,
+            commands::history_top,
+            commands::widgets_get,
+            commands::widgets_set,
             commands::history_delete,
             commands::history_clear,
             commands::bookmarks_list,
@@ -201,6 +204,7 @@ pub fn run() {
             }
             let appearance = core.settings().appearance;
             browser::apply_performance(&core.settings().performance);
+            browser::apply_keys(&core.settings().keys);
             app.manage(core);
             app.manage(vault::VaultState::open(&paths.root.join("vault.db"))?);
             let adblock_on = app.state::<AppCore>().settings().adblock.enabled;

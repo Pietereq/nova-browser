@@ -3,6 +3,7 @@
   import AdblockSettings from "./AdblockSettings.svelte";
   import AppearanceSettings from "./AppearanceSettings.svelte";
   import Icon from "./Icon.svelte";
+  import KeySettings from "./KeySettings.svelte";
   import PerformanceSettings from "./PerformanceSettings.svelte";
   import { ACCENTS } from "../themes";
 
@@ -116,6 +117,7 @@
     <AdblockSettings />
 
     <PerformanceSettings />
+    <KeySettings />
     <section>
       <h3>Rozszerzenia</h3>
       <p class="hint">Z Chrome Web Store, Edge Add-ons, pliku .crx lub folderu. Osobno dla każdego profilu.</p>

@@ -1,8 +1,10 @@
 <script lang="ts">
-  // The page of an empty tab (D-026): greeting, optional clock, tiles of the first bookmarks, chosen background.
-  // Drawn by NOVA's UI (no web page), so it opens instantly and loads nothing from the network.
+  // The page of an empty tab (D-026): greeting, optional clock, tiles of the first bookmarks, chosen background,
+  // and the cards the user picked (D-028). Drawn by NOVA's UI (no web page), so it opens instantly and loads nothing
+  // from the network.
   import * as api from "../api";
   import type { Bookmark } from "../bindings/Bookmark";
+  import NewTabCards from "./NewTabCards.svelte";
   import { hostOf } from "../messages";
   import { shell } from "../shell.svelte";
 
@@ -56,12 +58,13 @@
       {/each}
     </ul>
   {/if}
+  {#if nt?.widgets.length}<NewTabCards kinds={nt.widgets} columns={nt.columns} />{/if}
 </div>
 
 <style>
   .ntp {
-    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    text-align: center; color: var(--muted); padding: 16px; border-radius: var(--radius-panel);
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center;
+    text-align: center; color: var(--muted); padding: 16px; border-radius: var(--radius-panel); overflow-y: auto;
   }
   .clock { font-size: 56px; font-weight: 300; color: var(--text); margin: 0; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
   .date { margin: 0 0 18px; }

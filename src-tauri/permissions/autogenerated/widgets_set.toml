@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-widgets-set"
+description = "Enables the widgets_set command without any pre-configured scope."
+commands.allow = ["widgets_set"]
+
+[[permission]]
+identifier = "deny-widgets-set"
+description = "Denies the widgets_set command without any pre-configured scope."
+commands.deny = ["widgets_set"]

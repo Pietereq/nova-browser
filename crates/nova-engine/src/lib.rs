@@ -123,6 +123,43 @@ pub fn shortcut_for(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Short
     }
 }
 
+/// A key with modifiers, as the engine sees it (`vk` is a Windows virtual-key code).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Chord {
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+    pub vk: u32,
+}
+
+/// The user's changed shortcuts (D-028): each listed shortcut fires on its own chord (or never, for None) and no
+/// longer on its default keys. Shortcuts not listed keep their defaults.
+static KEYMAP: std::sync::RwLock<Vec<(Shortcut, Option<Chord>)>> = std::sync::RwLock::new(Vec::new());
+
+pub fn set_keymap(overrides: Vec<(Shortcut, Option<Chord>)>) {
+    *KEYMAP.write().unwrap_or_else(|e| e.into_inner()) = overrides;
+}
+
+/// The shortcut for a key press with the user's keymap applied.
+pub fn active_shortcut(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Shortcut> {
+    resolve(&KEYMAP.read().unwrap_or_else(|e| e.into_inner()), vk, ctrl, shift, alt)
+}
+
+/// `shortcut_for` with `overrides` applied. Pure, so it is unit-tested.
+pub fn resolve(
+    overrides: &[(Shortcut, Option<Chord>)],
+    vk: u32,
+    ctrl: bool,
+    shift: bool,
+    alt: bool,
+) -> Option<Shortcut> {
+    let pressed = Chord { ctrl, shift, alt, vk };
+    if let Some((s, _)) = overrides.iter().find(|(_, c)| *c == Some(pressed)) {
+        return Some(*s);
+    }
+    shortcut_for(vk, ctrl, shift, alt).filter(|d| !overrides.iter().any(|(s, _)| s == d))
+}
+
 /// What a page request loads (from WebView2's resource context), for content blocking (D-021).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResourceKind {
@@ -355,5 +392,18 @@ mod tests {
         assert_eq!(shortcut_for(k('F'), true, false, false), None);
         assert_eq!(shortcut_for(k('T'), false, false, false), None);
         assert_eq!(shortcut_for(k('W'), true, false, true), None);
+    }
+
+    #[test]
+    fn user_keymap_moves_and_turns_off_shortcuts() {
+        let k = |c: char| c as u32;
+        let e = Chord { ctrl: true, shift: false, alt: false, vk: k('E') };
+        let map = vec![(Shortcut::FocusAddress, Some(e)), (Shortcut::Reader, None)];
+        assert_eq!(resolve(&map, k('E'), true, false, false), Some(Shortcut::FocusAddress));
+        assert_eq!(resolve(&map, k('L'), true, false, false), None, "old default is gone");
+        assert_eq!(resolve(&map, 0x75, false, false, false), None, "all its defaults are gone");
+        assert_eq!(resolve(&map, 0x78, false, false, false), None, "turned off");
+        assert_eq!(resolve(&map, k('T'), true, false, false), Some(Shortcut::NewTab), "others unchanged");
+        assert_eq!(resolve(&[], k('T'), true, false, false), Some(Shortcut::NewTab));
     }
 }
