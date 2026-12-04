@@ -35,10 +35,45 @@
     root.dataset.closeButton = a?.closeButton ?? "hover";
     root.style.setProperty("--tint", `${a?.tint ?? 45}%`);
     if (shell.palette) for (const [k, v] of Object.entries(cssVars(shell.theme, shell.palette))) root.style.setProperty(k, v);
+    // Customize center (D-027): any installed font, weight, shadows, what fills the window.
+    root.dataset.bold = String(a?.bold ?? false);
+    const family = a?.fontFamily.trim();
+    for (const v of ["--font", "--font-text"]) {
+      if (family) root.style.setProperty(v, `"${family}", "Segoe UI", system-ui, sans-serif`);
+      else root.style.removeProperty(v);
+    }
+    if (a && !a.shadows) root.style.setProperty("--shadow", "none");
+    const fill = a?.chromeFill ?? "theme";
+    root.dataset.fill = fill === "image" && !shell.backgroundUrl ? "theme" : fill;
+    root.style.setProperty("--dim", `${a?.imageDim ?? 55}%`);
+    if (fill === "image" && shell.backgroundUrl) root.style.setProperty("--fill-image", `url("${shell.backgroundUrl}")`);
+    else root.style.removeProperty("--fill-image");
+  });
+
+  // User CSS (D-027): NOVA's own interface only; off in safe mode.
+  $effect(() => {
+    const adv = shell.settings?.advanced;
+    const css = adv?.cssEnabled && !shell.info?.safeMode ? adv.customCss : "";
+    let el = document.getElementById("nova-user-css");
+    if (!css) {
+      el?.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement("style");
+      el.id = "nova-user-css";
+      document.head.append(el);
+    }
+    el.textContent = css;
   });
 
   // With the sidebar on the right the caption buttons always sit in it, i.e. in the window's top-right corner.
-  const strip = $derived(shell.layout === "vertical" && shell.captionPlacement === "abovePage" && !shell.sidebarRight);
+  // Focus mode and a bottom bar keep the caption buttons in a strip above the page.
+  const strip = $derived(
+    shell.focusMode ||
+      (shell.layout === "topBar" && shell.barBottom) ||
+      (shell.layout === "vertical" && shell.captionPlacement === "abovePage" && !shell.sidebarRight),
+  );
 
   // Sidebar resize: live width while dragging, persisted once on release.
   let dragWidth = $state<number | null>(null);
@@ -76,8 +111,9 @@
 <svelte:window onkeydown={(e) => shell.onKeydown(e)} onpointerdown={() => shell.closeExtPopup()} />
 
 {#if shell.settings}
-  <div class="app {shell.layout}" class:right={shell.sidebarRight} style:--sidebar-w={width}>
-    {#if shell.layout === "topBar"}<header class="top"><TopBar /></header>{/if}
+  <div class="app {shell.layout}" class:right={shell.sidebarRight} class:focus={shell.focusMode} class:bottom={shell.barBottom} style:--sidebar-w={width}>
+    {#if shell.layout === "topBar" && !shell.focusMode}<header class="top" data-nova="topbar"><TopBar captions={!shell.barBottom} /></header>{/if}
+    {#if !shell.focusMode}
     <div class="side">
       <Sidebar />
       {#if !shell.collapsed}
@@ -95,7 +131,8 @@
         ></div>
       {/if}
     </div>
-    <main class="main" class:strip>
+    {/if}
+    <main class="main" class:strip data-nova="content">
       {#if strip}<CaptionStrip />{/if}
       <Notice />
       <ContentArea />
@@ -127,6 +164,14 @@
   .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 8px 8px 8px 0; }
   .main.strip, .topBar .main, .app.right .main.strip, .app.right.topBar .main { padding-top: 0; }
   .main > :global(.slot) { flex: 1; }
+  /* Top bar at the bottom of the window (D-027). */
+  .app.topBar.bottom { grid-template-rows: minmax(0, 1fr) var(--topbar-h); }
+  .app.topBar.bottom .top { grid-row: 2; }
+  .app.topBar.bottom .side, .app.topBar.bottom .main { grid-row: 1; }
+  .app.topBar.bottom .main { padding-bottom: 0; }
+  /* Focus mode (D-027): only the page and the caption strip. */
+  .app.focus { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .app.focus .main, .app.right.focus .main { grid-column: 1; grid-row: 1; padding: 0 8px 8px 8px; }
   .resize { position: absolute; top: 0; bottom: 0; right: -3px; width: 6px; cursor: col-resize; z-index: 2; }
   .resize:hover, .resize:focus-visible { background: color-mix(in srgb, var(--accent) 40%, transparent); outline: none; }
   .boot { height: 100vh; display: flex; align-items: flex-start; }

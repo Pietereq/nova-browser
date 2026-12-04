@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-look-export-file"
+description = "Enables the look_export_file command without any pre-configured scope."
+commands.allow = ["look_export_file"]
+
+[[permission]]
+identifier = "deny-look-export-file"
+description = "Denies the look_export_file command without any pre-configured scope."
+commands.deny = ["look_export_file"]

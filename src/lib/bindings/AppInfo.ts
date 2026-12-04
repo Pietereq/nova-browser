@@ -8,4 +8,9 @@ settingsRecovered: boolean,
 /**
  * The previous run did not end normally and its tabs were restored (D-017).
  */
-crashRecovered: boolean, };
+crashRecovered: boolean, 
+/**
+ * Started with `--safe-mode`: the default look is shown and user CSS is off; nothing is saved until the user
+ * changes a setting (D-027).
+ */
+safeMode: boolean, };

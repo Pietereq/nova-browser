@@ -9,6 +9,7 @@ pub mod history;
 pub mod profiles;
 pub mod session;
 pub mod settings;
+pub mod setups;
 pub mod workspaces;
 
 #[derive(Debug, thiserror::Error)]

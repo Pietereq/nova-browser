@@ -425,3 +425,42 @@ reset the same way.
 - **Settings search:** a field at the top of Settings hides sections without the phrase.
 - Keyboard shortcut remapping is **not** in this stage (engine accelerators and UI shortcuts would both need a
   conflict-checked keymap); it is noted for later.
+
+## D-027 — Stage 12c customize center (2026-12-04)
+The owner sent a long list of customization ideas ("extreme customization") and asked to take the ideas, skip what
+already exists and rebuild what works differently. Everything still runs through the one settings document (validated
+JSON merge patch), so saving, undo, setups, look files, reset and safe mode share one engine.
+
+- **Customize center:** the "Dostosuj" drawer now has sections (Kolory, Układ, Elementy, Przyciski, Nowa karta,
+  Zestawy, CSS), a search field across all options, **undo/redo** (buttons, Ctrl+Z / Ctrl+Y in the drawer, "Cofnij
+  zmianę wyglądu" in Ctrl+K; 50 steps of whole-look snapshots, kept for the session) and **"Przywróć sekcję"** per
+  section (defaults come from Rust, `look_defaults`).
+- **Layout (`arrangement`):** user order of the vertical sidebar's five blocks (drag and drop or arrow buttons; every
+  block always stays, so no order can hide a basic function), the top bar at the top or the bottom of the window
+  (the caption buttons then stay in a strip above the page), **adaptive** collapse of the sidebar below 900 / 1100 /
+  1300 px of window width (the sidebar button expands it for the moment), **focus mode** (page fills the window under
+  a caption strip; Ctrl+Shift+F, Ctrl+K, or the strip's button; Ctrl+F stays the page's find).
+- **Appearance:** any installed font by name (letters, digits, spaces, `- _ .` only), bold text, shadows on/off,
+  slow animations, the window fill behind the bars: theme colour, accent gradient or **an image** (PNG/JPEG/WebP up to
+  8 MB, checked by content, copied to `ui-background` in the data folder and passed to the UI as a data URL because
+  the UI's CSP only allows `self` and `data:` images; dimming slider). **Light/dark schedule** by time of day,
+  stored like a manual change so the native backdrop follows.
+- **User CSS (`advanced`):** applied to NOVA's own interface only, never to pages. The UI's CSP blocks network loads,
+  so CSS cannot send anything out. Basic checks (braces, comments) before saving; stable hooks `[data-nova="…"]` for
+  sidebar, top bar, address, tabs, tab (`[data-active]`), workspaces, footer, content, new tab, drawer.
+- **Setups (`setups` row):** named snapshots of all look sections (up to 40): save current, apply (missing sections
+  fall back to defaults so applying is repeatable), overwrite, rename (unique names), duplicate, delete. The look
+  file (`.novalook`) now also carries `arrangement` and `advanced`; the background image is not in it.
+  Ready-made styles gained "Programista" and "Adres na dole". These cover the brief's profiles, layout snapshots, UI
+  presets and setup sharing.
+- **Safe mode:** `--safe-mode` shows the default look with user CSS off, in memory only; the stored look returns on a
+  normal start, and "Zachowaj domyślny wygląd" in the notice makes the reset permanent.
+- **Fixed:** the Stage 12b look-file commands (export, import, reset) were registered but never allowed in the IPC
+  capabilities, so those three drawer buttons failed in 1.0 with "Command not found" (the 12b selftest called them from
+  Rust). A unit test now checks that every registered command is declared and allowed.
+- **Not built, and why:** a JavaScript API for user code (a privileged UI cannot safely run third-party scripts
+  without a separate sandboxed webview and a permission model; CSS covers the look), mouse gestures (they need a
+  script in every page), interaction sounds (low value), weather and RSS widgets (they need network services the
+  owner has not chosen), AI customization (no model is connected; any future assistant only has to produce a look
+  patch, which the existing validation and undo already handle; nothing pretends to work today). Shortcut editing,
+  the widget dashboard and per-workspace looks follow in Stage 12d.

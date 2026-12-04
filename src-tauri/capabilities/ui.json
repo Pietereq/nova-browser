@@ -121,6 +121,19 @@
     "allow-theme-import-file",
     "allow-theme-export-file",
     "allow-theme-import-chrome",
-    "allow-theme-import-crx"
+    "allow-theme-import-crx",
+    "allow-look-export-file",
+    "allow-look-import-file",
+    "allow-look-reset",
+    "allow-look-defaults",
+    "allow-setups-list",
+    "allow-setup-save",
+    "allow-setup-apply",
+    "allow-setup-rename",
+    "allow-setup-duplicate",
+    "allow-setup-delete",
+    "allow-look-background-pick",
+    "allow-look-background-get",
+    "allow-look-background-clear"
   ]
 }

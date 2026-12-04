@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-look-defaults"
+description = "Enables the look_defaults command without any pre-configured scope."
+commands.allow = ["look_defaults"]
+
+[[permission]]
+identifier = "deny-look-defaults"
+description = "Denies the look_defaults command without any pre-configured scope."
+commands.deny = ["look_defaults"]

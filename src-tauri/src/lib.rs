@@ -156,6 +156,16 @@ pub fn run() {
             look::look_export_file,
             look::look_import_file,
             look::look_reset,
+            look::look_defaults,
+            look::setups_list,
+            look::setup_save,
+            look::setup_apply,
+            look::setup_rename,
+            look::setup_duplicate,
+            look::setup_delete,
+            look::look_background_pick,
+            look::look_background_get,
+            look::look_background_clear,
             themes::theme_import_chrome,
             themes::theme_import_crx,
             extensions::ext_accept_update,
@@ -179,6 +189,9 @@ pub fn run() {
             tracing::info!(version = env!("CARGO_PKG_VERSION"), selftest, "NOVA starting");
 
             let core = AppCore::open(paths.clone())?;
+            if std::env::args().any(|a| a == "--safe-mode") {
+                core.enter_safe_mode();
+            }
             if core.settings_recovered {
                 tracing::warn!("settings were unreadable; running with defaults");
             }
@@ -261,4 +274,28 @@ pub fn run() {
             tracing::info!("NOVA exited");
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    /// Every command in `generate_handler!` must be declared in build.rs and allowed in capabilities/ui.json,
+    /// or the UI gets "Command not found" at run time (the Stage 12b look file buttons shipped that way).
+    #[test]
+    fn every_registered_command_is_declared_and_allowed() {
+        let lib = include_str!("lib.rs");
+        let start = lib.find("generate_handler![").expect("handler list");
+        let list = &lib[start..start + lib[start..].find("])").expect("end of list")];
+        let registered: Vec<&str> = list
+            .split([',', '\n', '['])
+            .filter_map(|t| t.trim().rsplit_once("::").map(|(_, name)| name.trim()))
+            .filter(|n| !n.is_empty())
+            .collect();
+        assert!(registered.len() > 50, "parsed {} commands", registered.len());
+        let build = include_str!("../build.rs");
+        let caps = include_str!("../capabilities/ui.json");
+        for c in registered {
+            assert!(build.contains(&format!("\"{c}\"")), "{c} is not declared in build.rs");
+            assert!(caps.contains(&format!("\"allow-{}\"", c.replace('_', "-"))), "{c} is not allowed in capabilities");
+        }
+    }
 }
