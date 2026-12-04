@@ -13,6 +13,7 @@ mod extensions;
 mod logging;
 mod os;
 mod paths;
+mod reader;
 #[cfg(debug_assertions)]
 mod selftest;
 mod themes;
@@ -133,6 +134,7 @@ pub fn run() {
             extensions::ext_close_popup,
             extensions::ext_update_now,
             commands::tab_devtools,
+            reader::tab_reader,
             downloads::downloads_list,
             downloads::download_control,
             downloads::download_open,

@@ -99,6 +99,7 @@ fn main() {
         "ext_update_now",
         "ext_accept_update",
         "tab_devtools",
+        "tab_reader",
         "downloads_list",
         "download_control",
         "download_open",

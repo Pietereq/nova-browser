@@ -35,6 +35,7 @@
     ["Szukaj w otwartych kartach", "tabs search karty", () => shell.switchOverlay("tabsearch")],
     ["Historia", "history", () => shell.switchOverlay("history")],
     ["Pobrane", "downloads pobieranie", () => shell.switchOverlay("downloads")],
+    ["Tryb czytania", "reader czytnik artykul f9", then(() => shell.openReader()), !page?.url?.startsWith("http")],
     ["Zakładki", "bookmarks ulubione", () => shell.switchOverlay("bookmarks")],
     ["Hasła", "passwords sejf loginy", () => shell.switchOverlay("passwords")],
     ["Rozszerzenia", "extensions dodatki puzzle", () => shell.switchOverlay("extensions")],

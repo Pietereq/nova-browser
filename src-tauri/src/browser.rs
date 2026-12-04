@@ -152,6 +152,7 @@ pub enum UiAction {
     Passwords,
     Palette,
     Downloads,
+    Reader,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -640,6 +641,7 @@ impl BrowserState {
             Shortcut::Passwords => ui(UiAction::Passwords),
             Shortcut::Palette => ui(UiAction::Palette),
             Shortcut::Downloads => ui(UiAction::Downloads),
+            Shortcut::Reader => ui(UiAction::Reader),
         }
     }
 

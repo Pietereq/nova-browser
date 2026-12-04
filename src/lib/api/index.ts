@@ -40,6 +40,7 @@ import type { UpdateReport } from "../bindings/UpdateReport";
 import type { CustomTheme } from "../bindings/CustomTheme";
 import type { ImportedTheme } from "../bindings/ImportedTheme";
 import type { Download } from "../bindings/Download";
+import type { ReaderDoc } from "../bindings/ReaderDoc";
 import type { DownloadChange } from "../bindings/DownloadChange";
 import type { DownloadCommand } from "../bindings/DownloadCommand";
 import { toApiError } from "./errors";
@@ -244,3 +245,6 @@ export const downloadRemove = (profileId: string, id: number) => call<void>("dow
 export const downloadsClear = (profileId: string) => call<number>("downloads_clear", { profileId });
 export const onDownload = (handler: (c: DownloadChange) => void): Promise<UnlistenFn> =>
   listen<DownloadChange>("downloads://changed", (e) => handler(e.payload));
+
+// ---- reading mode (D-024) ----
+export const tabReader = (tab: number) => call<ReaderDoc>("tab_reader", { tab });

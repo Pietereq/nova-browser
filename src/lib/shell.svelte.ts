@@ -23,6 +23,7 @@ import type { VaultStatus } from "./bindings/VaultStatus";
 import type { Workspace } from "./bindings/Workspace";
 import type { Download } from "./bindings/Download";
 import type { DownloadChange } from "./bindings/DownloadChange";
+import type { ReaderDoc } from "./bindings/ReaderDoc";
 import { fileName } from "./downloads";
 import { blockMessage } from "./messages";
 import { shortcutFor } from "./shortcuts";
@@ -46,7 +47,8 @@ export type OverlayKind =
   | "extconsent"
   | "extensions"
   | "palette"
-  | "downloads";
+  | "downloads"
+  | "reader";
 
 export type Notice = {
   kind: "error" | "info";
@@ -129,6 +131,10 @@ class Shell {
   #popupClosedAt = 0;
 
   #overlaySeq = 0;
+
+  /** Reading mode document of a tab (D-024), shown while the overlay is "reader". */
+  reader = $state<{ tab: number; url: string; doc: ReaderDoc } | null>(null);
+  readerBusy = $state(false);
 
   /** Downloads of the active profile (D-024), newest first; kept current by `downloads://changed`. */
   downloads = $state<Download[]>([]);
@@ -229,6 +235,10 @@ class Shell {
     this.splits = s.splits;
     this.panes = s.panes;
     if (this.extProfile !== null && this.activeProfile && this.activeProfile.id !== this.extProfile) void this.loadExtensions();
+    // Reading mode belongs to one page: switching tabs or navigating away closes it.
+    if (this.overlay === "reader" && this.reader && (this.page?.id !== this.reader.tab || this.page?.url !== this.reader.url)) {
+      void this.closeOverlay();
+    }
     if (this.#dlProfile !== null && this.activeProfile && this.activeProfile.id !== this.#dlProfile) void this.loadDownloads();
   }
 
@@ -432,7 +442,7 @@ class Shell {
 
   // ---- keyboard ----
 
-  async uiAction(action: "focusAddress" | "bookmark" | "history" | "searchTabs" | "passwords" | "palette" | "downloads" | "devtools") {
+  async uiAction(action: "focusAddress" | "bookmark" | "history" | "searchTabs" | "passwords" | "palette" | "downloads" | "reader" | "devtools") {
     if (action === "focusAddress") {
       if (this.overlay && this.overlay !== "suggest") await this.closeOverlay();
       this.focusAddressTick++;
@@ -440,6 +450,7 @@ class Shell {
     else if (action === "searchTabs") await this.switchOverlay("tabsearch");
     else if (action === "palette") await this.switchOverlay("palette");
     else if (action === "downloads") await this.switchOverlay("downloads");
+    else if (action === "reader") await this.openReader();
     else if (action === "devtools") {
       if (this.activeId !== null) await this.openDevTools(this.activeId);
     }
@@ -637,6 +648,25 @@ class Shell {
     }
   }
 
+
+  // ---- reading mode (D-024) ----
+
+  async openReader() {
+    const tab = this.page;
+    if (!tab?.url || this.readerBusy) return;
+    if (this.overlay === "reader") return this.closeOverlay();
+    this.readerBusy = true;
+    try {
+      const doc = await api.tabReader(tab.id);
+      this.reader = { tab: tab.id, url: tab.url, doc };
+      await this.switchOverlay("reader");
+    } catch (e) {
+      const err = api.toApiError(e);
+      this.notice = { kind: err.code === "validation" ? "info" : "error", text: err.message };
+    } finally {
+      this.readerBusy = false;
+    }
+  }
 
   // ---- downloads (D-024) ----
 

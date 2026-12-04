@@ -110,6 +110,7 @@
     "allow-ext-update-now",
     "allow-ext-accept-update",
     "allow-tab-devtools",
+    "allow-tab-reader",
     "allow-downloads-list",
     "allow-download-control",
     "allow-download-open",

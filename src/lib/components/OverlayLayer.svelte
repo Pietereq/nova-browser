@@ -5,6 +5,7 @@
   import AddressBar from "./AddressBar.svelte";
   import CommandPalette from "./CommandPalette.svelte";
   import DownloadsPanel from "./DownloadsPanel.svelte";
+  import ReaderView from "./ReaderView.svelte";
   import ExtensionConsent from "./ExtensionConsent.svelte";
   import ExtensionMenu from "./ExtensionMenu.svelte";
   import ExtensionsPanel from "./ExtensionsPanel.svelte";
@@ -51,6 +52,7 @@
 {#if shell.overlay === "settings"}<SettingsPanel />
 {:else if shell.overlay === "history"}<HistoryPanel />
 {:else if shell.overlay === "downloads"}<DownloadsPanel />
+{:else if shell.overlay === "reader"}<ReaderView />
 {:else if shell.overlay === "bookmarks"}<BookmarksPanel />
 {:else if shell.overlay === "menu"}<TabMenu />
 {:else if shell.overlay === "suggest"}<Suggestions />

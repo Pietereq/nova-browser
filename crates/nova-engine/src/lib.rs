@@ -87,12 +87,15 @@ pub enum Shortcut {
     Palette,
     /// Ctrl+J: the downloads panel (Stage 11).
     Downloads,
+    /// F9: reading mode (Stage 11).
+    Reader,
 }
 
 /// Maps a key press to a shortcut. `vk` is a Windows virtual-key code. Pure, so it is unit-tested.
 pub fn shortcut_for(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Shortcut> {
     const VK_TAB: u32 = 0x09;
     const VK_F6: u32 = 0x75;
+    const VK_F9: u32 = 0x78;
     let key = char::from_u32(vk).filter(|c| c.is_ascii_alphanumeric());
     match (ctrl, shift, alt, vk, key) {
         (true, false, false, _, Some('T')) => Some(Shortcut::NewTab),
@@ -112,6 +115,7 @@ pub fn shortcut_for(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Short
         (true, true, false, _, Some('L')) => Some(Shortcut::Passwords),
         (true, false, false, _, Some('K')) => Some(Shortcut::Palette),
         (true, false, false, _, Some('J')) => Some(Shortcut::Downloads),
+        (false, false, false, VK_F9, _) => Some(Shortcut::Reader),
         _ => None,
     }
 }
@@ -340,6 +344,7 @@ mod tests {
         assert_eq!(shortcut_for(k('L'), true, true, false), Some(Shortcut::Passwords));
         assert_eq!(shortcut_for(k('K'), true, false, false), Some(Shortcut::Palette));
         assert_eq!(shortcut_for(k('J'), true, false, false), Some(Shortcut::Downloads));
+        assert_eq!(shortcut_for(0x78, false, false, false), Some(Shortcut::Reader));
         // Left to WebView2 / the page.
         assert_eq!(shortcut_for(k('R'), true, false, false), None);
         assert_eq!(shortcut_for(k('F'), true, false, false), None);

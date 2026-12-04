@@ -2562,6 +2562,22 @@ fn start_download_server() -> Option<u16> {
                     }
                 }
                 let mut s = stream;
+                let page = if first.starts_with("GET /article.html") {
+                    Some(test_article())
+                } else if first.starts_with("GET /short.html") {
+                    Some(
+                        "<!doctype html><meta charset=utf-8><title>Krótka</title><p>Tylko jedno krótkie zdanie.</p>"
+                            .to_string(),
+                    )
+                } else {
+                    None
+                };
+                if let Some(body) = page {
+                    let head = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                    let _ = s.write_all(head.as_bytes());
+                    let _ = s.write_all(body.as_bytes());
+                    return;
+                }
                 if !first.starts_with("GET /file.bin") {
                     let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                     return;
@@ -2590,13 +2606,43 @@ fn start_download_server() -> Option<u16> {
                     i = end;
                     std::thread::sleep(Duration::from_millis(50));
                 }
+                // Graceful close: send FIN, then wait for the client to close, so no RST can cut off the tail.
+                let _ = s.flush();
+                let _ = s.shutdown(std::net::Shutdown::Write);
+                let _ = s.set_read_timeout(Some(Duration::from_secs(10)));
+                let mut sink = [0u8; 512];
+                while matches!(std::io::Read::read(&mut s, &mut sink), Ok(n) if n > 0) {}
             });
         }
     });
     Some(port)
 }
 
-/// Stage 11: command palette, DevTools, downloads manager.
+/// A news-like page: navigation, a share bar, the article, a sidebar and comments.
+fn test_article() -> String {
+    let para = |n: usize| {
+        format!("<p>ARTICLE-P{n} Ta część artykułu opisuje, jak przeglądarka buduje widok czytania z treści strony, pomijając menu, reklamy i komentarze, żeby zostało tylko to, co warto przeczytać.</p>")
+    };
+    format!(
+        r##"<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>Tytuł karty | Portal</title>
+<meta property="og:title" content="Jak działa tryb czytania"><meta name="author" content="Anna Test">
+<meta property="article:published_time" content="2026-12-01T10:00:00Z"></head><body>
+<nav><a href="/">NAV-LINK Start</a> <a href="/a">NAV-LINK Sport</a></nav>
+<div class="share-bar"><a href="#">SHARE Facebook</a> <a href="#">SHARE X</a></div>
+<main><article><h1>Jak działa tryb czytania</h1>{p1}{p2}<h2>ARTICLE-H2 Szczegóły</h2>{p3}
+<blockquote>ARTICLE-QUOTE Cytat w artykule.</blockquote><ul><li>ARTICLE-LI pierwszy punkt listy z treścią</li></ul>
+<p>ARTICLE-ESC &lt;img src=x onerror=alert(1)&gt; to tylko tekst.</p>{p4}</article>
+<aside class="sidebar"><p>ASIDE-TEXT Najpopularniejsze teksty tygodnia, które warto zobaczyć w wolnej chwili.</p></aside></main>
+<section class="comments"><p>COMMENT-TEXT Świetny tekst, dzięki! Czekam na więcej takich artykułów o przeglądarkach.</p></section>
+<footer>FOOTER-TEXT Wszelkie prawa zastrzeżone.</footer></body></html>"##,
+        p1 = para(1),
+        p2 = para(2),
+        p3 = para(3),
+        p4 = para(4)
+    )
+}
+
+/// Stage 11: command palette, DevTools, downloads manager, reading mode.
 async fn extras_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
     use nova_data::downloads::{self as dl, DownloadStatus};
     let core = app.state::<AppCore>();
@@ -2781,5 +2827,71 @@ async fn extras_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
     );
     let _ = bridge::call(app, |h| h.set_download_dir(None)).await;
     let _ = std::fs::remove_dir_all(&dir);
+
+    // 7. Reading mode: the article without navigation, share bar, sidebar, comments and footer; text stays text.
+    ui_eval(app, &format!("window.__novaShell.go('http://127.0.0.1:{port}/article.html')"));
+    until(10_000, || {
+        let b = core.browser();
+        b.strip.active_tab().is_some_and(|t| t.url.ends_with("/article.html") && t.view.is_some())
+            && !b.active_loading()
+    })
+    .await;
+    sleep(500).await;
+    let tab = core.browser().strip.active_tab().map(|t| t.id);
+    let t = Instant::now();
+    let doc = match tab {
+        Some(t) => crate::reader::tab_reader(app.clone(), app.state(), t).await.map_err(|e| e.message),
+        None => Err("no tab".into()),
+    };
+    let ms = round(t.elapsed().as_secs_f64() * 1000.0);
+    let all = doc
+        .as_ref()
+        .map(|d| {
+            d.blocks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join(
+                "
+",
+            )
+        })
+        .unwrap_or_default();
+    let has = |s: &str| all.contains(s);
+    let good =
+        ["ARTICLE-P1", "ARTICLE-P4", "ARTICLE-H2", "ARTICLE-QUOTE", "ARTICLE-LI", "<img src=x onerror=alert(1)>"]
+            .iter()
+            .all(|s| has(s));
+    let clean = !["NAV-LINK", "SHARE", "ASIDE-TEXT", "COMMENT-TEXT", "FOOTER-TEXT"].iter().any(|s| has(s));
+    r.step(
+        "reader: article extracted (title, author, headings, quote, list), boilerplate left out, markup kept as plain text",
+        Some(doc.as_ref().is_ok_and(|d| d.title == "Jak działa tryb czytania" && d.byline == "Anna Test") && good && clean),
+        json!({"ms": ms, "error": doc.as_ref().err(), "blocks": doc.as_ref().map(|d| d.blocks.len()).ok(), "minutes": doc.as_ref().map(|d| d.minutes).ok(), "title": doc.as_ref().map(|d| d.title.clone()).ok(), "text": if good && clean { String::new() } else { all.chars().take(600).collect() }}),
+    );
+    ui_eval(app, "window.__novaShell.uiAction('reader')");
+    let shown = until(4000, || !host_visible()).await;
+    sleep(500).await;
+    shots.push(shot11(main_hwnd, "5-reader"));
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    let back = until(3000, host_visible).await;
+    r.step(
+        "reader: F9 action shows the reading view over the page and closes back to it",
+        Some(shown && back),
+        json!({}),
+    );
+
+    ui_eval(app, &format!("window.__novaShell.go('http://127.0.0.1:{port}/short.html')"));
+    until(10_000, || {
+        let b = core.browser();
+        b.strip.active_tab().is_some_and(|t| t.url.ends_with("/short.html") && t.view.is_some()) && !b.active_loading()
+    })
+    .await;
+    sleep(500).await;
+    let tab = core.browser().strip.active_tab().map(|t| t.id);
+    let short = match tab {
+        Some(t) => crate::reader::tab_reader(app.clone(), app.state(), t).await.err().map(|e| e.code),
+        None => None,
+    };
+    r.step(
+        "reader: a short page is refused with a clear message",
+        Some(short == Some(crate::error::ErrorCode::Validation)),
+        json!({"code": format!("{short:?}")}),
+    );
     r.step("extras: screenshots", None, json!({"shots": shots}));
 }

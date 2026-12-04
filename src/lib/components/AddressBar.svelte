@@ -122,6 +122,18 @@
   {#if /^https?:/i.test(url)}
     <button
       type="button"
+      class="star"
+      class:on={shell.overlay === "reader"}
+      aria-pressed={shell.overlay === "reader"}
+      aria-label="Tryb czytania (F9)"
+      title="Tryb czytania (F9)"
+      disabled={shell.readerBusy}
+      onclick={() => shell.openReader()}
+    >
+      <Icon name="book" />
+    </button>
+    <button
+      type="button"
       class="star shield"
       class:on={shell.overlay === "shield"}
       aria-label={blockedLabel}

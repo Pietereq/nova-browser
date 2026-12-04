@@ -4,7 +4,7 @@ import type { TabShortcut } from "./bindings/TabShortcut";
 
 export type UiShortcut =
   | { tab: TabShortcut }
-  | { ui: "focusAddress" | "bookmark" | "history" | "searchTabs" | "passwords" | "palette" | "downloads" | "devtools" | "reload" | "back" | "forward" };
+  | { ui: "focusAddress" | "bookmark" | "history" | "searchTabs" | "passwords" | "palette" | "downloads" | "reader" | "devtools" | "reload" | "back" | "forward" };
 
 type Keys = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey"> & {
   getModifierState?: (key: string) => boolean;
@@ -48,6 +48,7 @@ export function shortcutFor(e: Keys): UiShortcut | null {
     if (k === "F6") return { ui: "focusAddress" };
     if (k === "F5") return { ui: "reload" };
     if (k === "F12") return { ui: "devtools" };
+    if (k === "F9") return { ui: "reader" };
   }
   return null;
 }
