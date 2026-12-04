@@ -133,6 +133,16 @@ logic; `src-tauri/src/os.rs` the Windows clipboard, file dialogs, idle time and 
 `start-dragging`, `minimize`, `toggle-maximize`, `close` (keyboard activation of the caption buttons).
 Errors are `AppError { code, message, field }`; storage/engine internals go to the log, never to the UI.
 
+### Extensions (Stage 9, D-022)
+- `crates/nova-extensions`: CRX3 parsing and signature checks (Windows CNG), unpacking, manifest reading
+  (permissions grouped for the consent screen), store links, Omaha update requests and responses.
+- `nova-engine` `host/extensions.rs`: per-profile `ICoreWebView2Profile7` calls (list, add, enable, remove). The
+  profile object is always taken from a live view; a profile with no open view gets a hidden 1×1 helper view.
+- `src-tauri/src/extensions.rs`: install flow (prepare → consent → install), in-place updates (disable, swap the
+  folder, enable: keeps `chrome.storage`), popups as separate content views sized to their page and closed on focus
+  loss, daily update checks. UI: `ExtensionStrip` (pins + puzzle), `ExtensionMenu`, `ExtensionConsent`,
+  `ExtensionsPanel`.
+
 ## 1. Goals and non-goals
 
 **Goals (in priority order):** stability → security → performance → quality of UX → feature count.
@@ -314,6 +324,7 @@ contains only ciphertext.
 | `downloads` | id, url, path, state, bytes, total, mime, started_at, finished_at |
 | `settings` | key, value_json, schema_version |
 | `adblock_daily` | day, blocked (no sites stored, D-021); per-profile `adblock_exceptions` (host, added_at) |
+| `extensions` (per profile) | id, dir, name, version, source, update_url, pinned, manifest_json, pending_json, pending_dir (D-022); files in `Extensions/<profile>/<dir>` |
 | `permissions` | origin, permission, decision, updated_at |
 | `search_engines` | id, name, keyword, url_template, is_default |
 

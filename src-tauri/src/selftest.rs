@@ -343,6 +343,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
     import_checks(&app, &mut r, main_hwnd).await;
     vault_checks(&app, &mut r, main_hwnd).await;
     adblock_checks(&app, &mut r, main_hwnd).await;
+    extension_checks(&app, &mut r, main_hwnd).await;
 
     finish(&app, r, started, "stage2-selftest.json").await;
 }

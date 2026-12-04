@@ -5,6 +5,12 @@ All notable changes to this project are documented here. Format based on Keep a 
 ## [Unreleased]
 
 ### Added
+- Stage 9: browser extensions per profile (D-022). Install from a Chrome Web Store / Edge Add-ons link, a `.crx`
+  file or an unpacked folder; CRX3 signatures checked with Windows CNG (new crate `nova-extensions`, new dependency
+  `zip`); consent screen with permissions in Polish; puzzle menu and pinned icons; extensions panel (turn on/off,
+  pin, remove, permissions, check for updates); popups sized to their page, closing on focus loss; daily automatic
+  updates that keep extension data, updates asking for more permissions wait for consent. Profile migration 0004.
+  The "Zainstaluj w NOVA" button on store pages is built but off until the owner reviews the store terms.
 - Stage 6b: import of open tabs (Chromium `Sessions/` SNSS, best-effort; Firefox `sessionstore*.jsonlz4` via
   `lz4_flex`). Web pages only, at most 500, into a new workspace "Z <browser>", loaded lazily; pinned state kept.
 - Stage 6a: import from other browsers (D-019). New crate `nova-import` finds Chrome, Edge, Brave, Opera/Opera GX
