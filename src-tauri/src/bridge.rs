@@ -39,6 +39,10 @@ pub fn install(app: AppHandle, env: ICoreWebView2Environment, parent: HWND) {
                 crate::vault::on_login_submitted(&app, view, &url, username, password);
                 return;
             }
+            if let EngineEvent::DomContentLoaded { view } = ev {
+                crate::adblock::on_dom_ready(&app, view);
+                return;
+            }
             let fx = app.state::<AppCore>().browser().on_engine_event(&ev);
             with_host_on_main(|h| browser::run_effects(&app, h, fx));
         });

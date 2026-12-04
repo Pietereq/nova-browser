@@ -276,6 +276,11 @@ impl AppCore {
         Ok(nova_security::resolve_address_input(input, &template)?.to_string())
     }
 
+    /// The global database (`app.db`).
+    pub fn db(&self) -> &Database {
+        &self.db
+    }
+
     /// The global database, for the debug self-test only.
     #[cfg(debug_assertions)]
     pub fn db_for_tests(&self) -> &Database {

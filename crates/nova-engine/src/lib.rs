@@ -141,6 +141,8 @@ impl ResourceKind {
 #[derive(Debug, Clone, Copy)]
 pub struct RequestInfo<'a> {
     pub view: ViewId,
+    /// The view's WebView2 profile name (`ProfileSpec::engine_name`).
+    pub profile: &'a str,
     pub url: &'a str,
     /// Address of the page's top-level document.
     pub page_url: &'a str,

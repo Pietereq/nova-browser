@@ -88,6 +88,14 @@
     "allow-vault-import-backup",
     "allow-vault-matches",
     "allow-vault-fill",
-    "allow-vault-save-offer"
+    "allow-vault-save-offer",
+    "allow-adblock-status",
+    "allow-adblock-update-now",
+    "allow-adblock-set-list",
+    "allow-adblock-page",
+    "allow-adblock-set-site",
+    "allow-adblock-exceptions",
+    "allow-adblock-remove-exception",
+    "allow-adblock-clear-stats"
   ]
 }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-adblock-remove-exception"
+description = "Enables the adblock_remove_exception command without any pre-configured scope."
+commands.allow = ["adblock_remove_exception"]
+
+[[permission]]
+identifier = "deny-adblock-remove-exception"
+description = "Denies the adblock_remove_exception command without any pre-configured scope."
+commands.deny = ["adblock_remove_exception"]

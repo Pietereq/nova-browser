@@ -219,6 +219,7 @@ impl EngineHost {
             (inner.env.clone(), id)
         };
         let weak: Weak<RefCell<Inner>> = Rc::downgrade(&self.inner);
+        let profile_name: Rc<str> = Rc::from(profile.engine_name.as_str());
         let handler = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |hr, controller| {
             let Some(inner_rc) = weak.upgrade() else { return Ok(()) };
             let sink = inner_rc.borrow().sink.clone();
@@ -257,7 +258,13 @@ impl EngineHost {
             };
             let (scheme, blocking) = {
                 let i = inner_rc.borrow();
-                (i.color_scheme, Blocking { env: i.env.clone(), filter: i.filter.clone(), stats: i.filter_stats.clone() })
+                let b = Blocking {
+                    env: i.env.clone(),
+                    filter: i.filter.clone(),
+                    stats: i.filter_stats.clone(),
+                    profile: profile_name.clone(),
+                };
+                (i.color_scheme, b)
             };
             if let Err(e) = configure(&controller, id, sink.clone(), scheme, blocking) {
                 tracing::error!(view = id, error = %e, "configuring content view failed");
@@ -561,6 +568,7 @@ struct Blocking {
     env: ICoreWebView2Environment,
     filter: Rc<RefCell<Option<RequestFilter>>>,
     stats: Rc<RefCell<FilterStats>>,
+    profile: Rc<str>,
 }
 
 fn resource_kind(c: COREWEBVIEW2_WEB_RESOURCE_CONTEXT) -> ResourceKind {
@@ -610,7 +618,7 @@ unsafe fn install_blocking(core: &ICoreWebView2, id: ViewId, b: Blocking, top_na
                     let mut src = PWSTR::null();
                     wv.Source(&mut src)?;
                     let page = take_pwstr(src);
-                    blocked = filter(&RequestInfo { view: id, url: &uri, page_url: &page, kind });
+                    blocked = filter(&RequestInfo { view: id, profile: &b.profile, url: &uri, page_url: &page, kind });
                     if blocked {
                         let resp = b.env.CreateWebResourceResponse(
                             None::<&windows::Win32::System::Com::IStream>,

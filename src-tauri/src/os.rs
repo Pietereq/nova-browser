@@ -227,3 +227,89 @@ unsafe extern "system" fn session_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM
     // SAFETY: unmodified message to the next handler.
     unsafe { DefSubclassProc(h, msg, wp, lp) }
 }
+
+/// Today's local date as YYYY-MM-DD (daily ad-blocking totals).
+pub fn local_date() -> String {
+    // SAFETY: plain query.
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay)
+}
+
+/// HTTPS GET with Windows WinHTTP (system proxy settings, TLS by Windows). Used only for filter lists (D-021).
+/// No cookies, no credentials; a generic user agent. Fails above `max` bytes or on a non-200 status.
+pub fn https_get(url: &str, max: usize) -> Result<Vec<u8>, String> {
+    use windows::Win32::Networking::WinHttp::*;
+    let u = url::Url::parse(url).map_err(|e| e.to_string())?;
+    if u.scheme() != "https" {
+        return Err("only https".into());
+    }
+    let host = HSTRING::from(u.host_str().ok_or("no host")?);
+    let mut path = u.path().to_string();
+    if let Some(q) = u.query() {
+        path.push('?');
+        path.push_str(q);
+    }
+    let path = HSTRING::from(path);
+    let port = u.port().unwrap_or(443);
+    struct H(*mut core::ffi::c_void);
+    impl Drop for H {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                // SAFETY: a handle we opened, closed once.
+                unsafe {
+                    let _ = WinHttpCloseHandle(self.0);
+                }
+            }
+        }
+    }
+    let err = |what: &str| format!("{what}: {}", windows::core::Error::from_thread().message());
+    // SAFETY: WinHTTP calls with handles kept alive by the guards above until the end of this function.
+    unsafe {
+        let session = H(WinHttpOpen(w!("NOVA"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0));
+        if session.0.is_null() {
+            return Err(err("open"));
+        }
+        let _ = WinHttpSetTimeouts(session.0, 15_000, 15_000, 30_000, 60_000);
+        let conn = H(WinHttpConnect(session.0, &host, port, 0));
+        if conn.0.is_null() {
+            return Err(err("connect"));
+        }
+        let req = H(WinHttpOpenRequest(conn.0, w!("GET"), &path, PCWSTR::null(), PCWSTR::null(), std::ptr::null(), WINHTTP_FLAG_SECURE));
+        if req.0.is_null() {
+            return Err(err("request"));
+        }
+        // No cookies or stored credentials are sent with list downloads.
+        let off: u32 = WINHTTP_DISABLE_COOKIES;
+        let _ = WinHttpSetOption(Some(req.0), WINHTTP_OPTION_DISABLE_FEATURE, Some(&off.to_ne_bytes()));
+        WinHttpSendRequest(req.0, None, None, 0, 0, 0).map_err(|e| format!("send: {}", e.message()))?;
+        WinHttpReceiveResponse(req.0, std::ptr::null_mut()).map_err(|e| format!("receive: {}", e.message()))?;
+        let mut status = 0u32;
+        let mut size = 4u32;
+        WinHttpQueryHeaders(
+            req.0,
+            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            PCWSTR::null(),
+            Some(&mut status as *mut u32 as *mut _),
+            &mut size,
+            std::ptr::null_mut(),
+        )
+        .map_err(|e| format!("status: {}", e.message()))?;
+        if status != 200 {
+            return Err(format!("HTTP {status}"));
+        }
+        let mut out = Vec::new();
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            let mut read = 0u32;
+            WinHttpReadData(req.0, buf.as_mut_ptr().cast(), buf.len() as u32, &mut read).map_err(|e| format!("read: {}", e.message()))?;
+            if read == 0 {
+                break;
+            }
+            out.extend_from_slice(&buf[..read as usize]);
+            if out.len() > max {
+                return Err("too large".into());
+            }
+        }
+        Ok(out)
+    }
+}

@@ -28,12 +28,14 @@ pub const APP_MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0002_session.sql"),
     include_str!("../migrations/0003_workspaces.sql"),
     include_str!("../migrations/0004_split_view.sql"),
+    include_str!("../migrations/0005_adblock_daily.sql"),
 ];
 
 /// Ordered migrations for each profile's `nova.db` (history, bookmarks).
 pub const PROFILE_MIGRATIONS: &[&str] = &[
     include_str!("../migrations/profile_0001_initial.sql"),
     include_str!("../migrations/profile_0002_bookmark_folders.sql"),
+    include_str!("../migrations/profile_0003_adblock_exceptions.sql"),
 ];
 
 /// A database handle. One connection guarded by a mutex: adequate for the small, infrequent writes of

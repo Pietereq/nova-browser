@@ -1,5 +1,6 @@
 //! NOVA Browser application crate: Tauri setup, IPC commands and the bridge to the engine.
 
+mod adblock;
 mod bridge;
 mod browser;
 mod commands;
@@ -109,6 +110,14 @@ pub fn run() {
             vault::vault_matches,
             vault::vault_fill,
             vault::vault_save_offer,
+            adblock::adblock_status,
+            adblock::adblock_update_now,
+            adblock::adblock_set_list,
+            adblock::adblock_page,
+            adblock::adblock_set_site,
+            adblock::adblock_exceptions,
+            adblock::adblock_remove_exception,
+            adblock::adblock_clear_stats,
         ])
         .setup(move |app| {
             // The self-test uses a throwaway data folder so it never touches real user data. The crash-recovery
@@ -133,6 +142,8 @@ pub fn run() {
             let appearance = core.settings().appearance;
             app.manage(core);
             app.manage(vault::VaultState::open(&paths.root.join("vault.db"))?);
+            let adblock_on = app.state::<AppCore>().settings().adblock.enabled;
+            app.manage(adblock::AdblockState::new(&paths.root.join("AdBlock"), adblock_on));
 
             // One WebView2 environment for the UI and every content profile → one engine process set.
             let env = nova_engine::create_environment(nova_engine::EnvironmentConfig {
@@ -150,6 +161,7 @@ pub fn run() {
                 .build()?;
             window_chrome::apply_backdrop(&window, &appearance);
             bridge::install(app.handle().clone(), env, window.hwnd()?);
+            adblock::start(app.handle());
             if let Err(e) = window_chrome::install(app.handle().clone(), window.hwnd()?) {
                 // Not fatal: the window still works, only Snap Layouts / native button behaviour is missing.
                 tracing::error!(error = %e, "custom caption buttons unavailable");
@@ -186,6 +198,7 @@ pub fn run() {
             // Final session save + clean-exit flag (crash recovery, D-017).
             _app.state::<AppCore>().shutdown();
             _app.state::<vault::VaultState>().lock_now();
+            _app.state::<adblock::AdblockState>().flush(&_app.state::<AppCore>());
             bridge::shutdown_on_main();
             tracing::info!("NOVA exited");
         }

@@ -90,8 +90,10 @@ pub async fn settings_update(
     core: State<'_, AppCore>,
     patch: serde_json::Value,
 ) -> AppResult<Settings> {
-    let old = core.settings().appearance;
+    let previous = core.settings();
+    let old = previous.appearance.clone();
     let s = core.update_settings(&patch)?;
+    crate::adblock::on_settings(&app, &previous.adblock);
     let (before, after) = (color_scheme_of(old.theme), color_scheme(&s));
     if before != after {
         bridge::call(&app, move |h| h.set_color_scheme(after)).await?;

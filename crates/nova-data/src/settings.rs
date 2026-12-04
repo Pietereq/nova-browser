@@ -26,6 +26,7 @@ pub struct Settings {
     pub startup: StartupSettings,
     pub privacy: PrivacySettings,
     pub vault: VaultSettings,
+    pub adblock: AdblockSettings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -130,6 +131,22 @@ impl Default for VaultSettings {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+#[ts(export)]
+pub struct AdblockSettings {
+    /// Block ads and trackers (D-021). On by default.
+    pub enabled: bool,
+    /// Ids of enabled filter lists (known ids are defined in `nova-adblock`).
+    pub lists: Vec<String>,
+}
+
+impl Default for AdblockSettings {
+    fn default() -> Self {
+        Self { enabled: true, lists: vec!["easylist".into(), "easyprivacy".into(), "polish".into()] }
+    }
+}
+
 pub const AUTOLOCK_MAX_MINUTES: u32 = 240;
 
 pub const SIDEBAR_MIN: u32 = 180;
@@ -145,6 +162,7 @@ impl Default for Settings {
             startup: StartupSettings::default(),
             privacy: PrivacySettings::default(),
             vault: VaultSettings::default(),
+            adblock: AdblockSettings::default(),
         }
     }
 }
@@ -193,6 +211,11 @@ impl Settings {
         }
         if !(1..=AUTOLOCK_MAX_MINUTES).contains(&self.vault.autolock_minutes) {
             return Err(DataError::invalid("vault.autolockMinutes", format!("must be 1–{AUTOLOCK_MAX_MINUTES}")));
+        }
+        let l = &self.adblock.lists;
+        let well_formed = |id: &String| !id.is_empty() && id.len() <= 32 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+        if l.len() > 20 || !l.iter().all(well_formed) || (1..l.len()).any(|i| l[..i].contains(&l[i])) {
+            return Err(DataError::invalid("adblock.lists", "list ids"));
         }
         let name = self.search.engine_name.trim();
         if name.is_empty() || name.chars().count() > 40 {

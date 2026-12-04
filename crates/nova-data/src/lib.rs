@@ -1,6 +1,7 @@
 //! Persisted browser data: settings, profile registry and session (global `app.db`); history and bookmarks
 //! (per-profile `nova.db`).
 
+pub mod adblock;
 pub mod bookmarks;
 pub mod history;
 pub mod profiles;

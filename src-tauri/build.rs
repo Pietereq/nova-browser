@@ -78,6 +78,14 @@ fn main() {
         "vault_matches",
         "vault_fill",
         "vault_save_offer",
+        "adblock_status",
+        "adblock_update_now",
+        "adblock_set_list",
+        "adblock_page",
+        "adblock_set_site",
+        "adblock_exceptions",
+        "adblock_remove_exception",
+        "adblock_clear_stats",
     ]));
     // Custom manifest: Common Controls v6 + Windows 10/11 supportedOS (see the file for why).
     let attributes = attributes.windows_attributes(

@@ -22,6 +22,7 @@ nova-tabs.workspace = true
 nova-security.workspace = true
 nova-storage.workspace = true
 nova-vault.workspace = true
+nova-adblock.workspace = true
 url.workspace = true
 zeroize.workspace = true
 serde.workspace = true
@@ -57,6 +58,7 @@ windows = { workspace = true, features = [
     "Win32_System_RemoteDesktop",
     "Win32_System_SystemInformation",
     "Win32_UI_Shell_Common",
+    "Win32_Networking_WinHttp",
 ] }
 
 [features]
