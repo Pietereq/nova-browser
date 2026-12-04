@@ -195,6 +195,7 @@ pub enum UiAction {
     Palette,
     Downloads,
     Reader,
+    FocusMode,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -689,6 +690,7 @@ impl BrowserState {
             Shortcut::Palette => ui(UiAction::Palette),
             Shortcut::Downloads => ui(UiAction::Downloads),
             Shortcut::Reader => ui(UiAction::Reader),
+            Shortcut::FocusMode => ui(UiAction::FocusMode),
         }
     }
 

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-look-background-pick"
+description = "Enables the look_background_pick command without any pre-configured scope."
+commands.allow = ["look_background_pick"]
+
+[[permission]]
+identifier = "deny-look-background-pick"
+description = "Denies the look_background_pick command without any pre-configured scope."
+commands.deny = ["look_background_pick"]

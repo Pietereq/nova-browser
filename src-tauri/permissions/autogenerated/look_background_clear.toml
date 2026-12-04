@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-look-background-clear"
+description = "Enables the look_background_clear command without any pre-configured scope."
+commands.allow = ["look_background_clear"]
+
+[[permission]]
+identifier = "deny-look-background-clear"
+description = "Denies the look_background_clear command without any pre-configured scope."
+commands.deny = ["look_background_clear"]

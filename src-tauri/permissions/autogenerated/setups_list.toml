@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-setups-list"
+description = "Enables the setups_list command without any pre-configured scope."
+commands.allow = ["setups_list"]
+
+[[permission]]
+identifier = "deny-setups-list"
+description = "Denies the setups_list command without any pre-configured scope."
+commands.deny = ["setups_list"]

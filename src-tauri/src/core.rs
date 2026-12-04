@@ -370,6 +370,25 @@ mod tests {
     }
 
     #[test]
+    fn safe_mode_shows_the_default_look_without_saving_it() {
+        let core = AppCore::in_memory();
+        core.update_settings(
+            &json!({"appearance": {"corners": "round"}, "advanced": {"cssEnabled": true, "customCss": "a{}"},
+                                     "performance": {"liveTabs": 7}}),
+        )
+        .unwrap();
+        core.enter_safe_mode();
+        let shown = core.settings();
+        assert!(core.safe_mode());
+        assert_eq!(shown.appearance.corners, nova_data::settings::Corners::Normal);
+        assert!(!shown.advanced.css_enabled);
+        assert_eq!(shown.performance.live_tabs, 7, "only the look falls back");
+        let stored = settings::load(&core.db).unwrap().settings;
+        assert_eq!(stored.appearance.corners, nova_data::settings::Corners::Round, "nothing saved yet");
+        assert!(stored.advanced.css_enabled);
+    }
+
+    #[test]
     fn resolve_uses_configured_search_engine() {
         let core = AppCore::in_memory();
         core.update_settings(

@@ -37,7 +37,7 @@
   const label = (b: Bookmark) => b.title || hostOf(b.url);
 </script>
 
-<div class="ntp" style:background={bg}>
+<div class="ntp" data-nova="newtab" style:background={bg}>
   {#if nt?.clock}
     <p class="clock" aria-label={`Godzina ${time}`}>{time}</p>
     <p class="date">{date}</p>

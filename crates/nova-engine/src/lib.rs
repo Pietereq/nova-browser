@@ -89,6 +89,8 @@ pub enum Shortcut {
     Downloads,
     /// F9: reading mode (Stage 11).
     Reader,
+    /// Ctrl+Shift+F: focus mode on/off (D-027).
+    FocusMode,
 }
 
 /// Maps a key press to a shortcut. `vk` is a Windows virtual-key code. Pure, so it is unit-tested.
@@ -113,6 +115,7 @@ pub fn shortcut_for(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Short
         (true, false, true, _, Some(c @ '1'..='9')) => Some(Shortcut::Workspace(c as u8 - b'0')),
         (true, true, false, _, Some('A')) => Some(Shortcut::SearchTabs),
         (true, true, false, _, Some('L')) => Some(Shortcut::Passwords),
+        (true, true, false, _, Some('F')) => Some(Shortcut::FocusMode),
         (true, false, false, _, Some('K')) => Some(Shortcut::Palette),
         (true, false, false, _, Some('J')) => Some(Shortcut::Downloads),
         (false, false, false, VK_F9, _) => Some(Shortcut::Reader),
@@ -345,6 +348,8 @@ mod tests {
         assert_eq!(shortcut_for(k('K'), true, false, false), Some(Shortcut::Palette));
         assert_eq!(shortcut_for(k('J'), true, false, false), Some(Shortcut::Downloads));
         assert_eq!(shortcut_for(0x78, false, false, false), Some(Shortcut::Reader));
+        assert_eq!(shortcut_for('F' as u32, true, true, false), Some(Shortcut::FocusMode));
+        assert_eq!(shortcut_for('F' as u32, true, false, false), None, "Ctrl+F stays the page's find");
         // Left to WebView2 / the page.
         assert_eq!(shortcut_for(k('R'), true, false, false), None);
         assert_eq!(shortcut_for(k('F'), true, false, false), None);

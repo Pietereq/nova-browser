@@ -3,12 +3,18 @@
   type Name =
     | "back" | "forward" | "reload" | "stop" | "lock" | "globe" | "settings" | "sidebar" | "plus" | "close" | "warning" | "info"
     | "star" | "starFill" | "clock" | "pin" | "reopen" | "folder" | "chevron" | "import"
-    | "key" | "copy" | "eye" | "eyeOff" | "dice" | "trash" | "unlock" | "shield" | "shieldOff" | "puzzle" | "download" | "book" | "edit" | "brush";
+    | "key" | "copy" | "eye" | "eyeOff" | "dice" | "trash" | "unlock" | "shield" | "shieldOff" | "puzzle" | "download" | "book" | "edit" | "brush"
+    | "undo" | "redo" | "up" | "down" | "save";
   let { name }: { name: Name } = $props();
 </script>
 
 <svg class="i" viewBox="0 0 16 16" aria-hidden="true">
-  {#if name === "back"}<path d="M10 3 5 8l5 5" />
+  {#if name === "undo"}<path d="M5.5 4 3 6.5 5.5 9" /><path d="M3 6.5h6.5a3.5 3.5 0 0 1 0 7H7" />
+  {:else if name === "redo"}<path d="M10.5 4 13 6.5 10.5 9" /><path d="M13 6.5H6.5a3.5 3.5 0 0 0 0 7H9" />
+  {:else if name === "up"}<path d="m4 10 4-4 4 4" />
+  {:else if name === "down"}<path d="m4 6 4 4 4-4" />
+  {:else if name === "save"}<path d="M3.5 3.5h7l2 2v7h-9z" /><path d="M5.5 3.5v3h4v-3M5.5 12.5v-3h5v3" />
+  {:else if name === "back"}<path d="M10 3 5 8l5 5" />
   {:else if name === "forward"}<path d="m6 3 5 5-5 5" />
   {:else if name === "reload"}<path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5V5h-2.5" />
   {:else if name === "stop"}<path d="m4 4 8 8M12 4l-8 8" />

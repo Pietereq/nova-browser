@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-setup-duplicate"
+description = "Enables the setup_duplicate command without any pre-configured scope."
+commands.allow = ["setup_duplicate"]
+
+[[permission]]
+identifier = "deny-setup-duplicate"
+description = "Denies the setup_duplicate command without any pre-configured scope."
+commands.deny = ["setup_duplicate"]

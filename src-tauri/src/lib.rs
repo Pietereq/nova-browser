@@ -275,3 +275,27 @@ pub fn run() {
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    /// Every command in `generate_handler!` must be declared in build.rs and allowed in capabilities/ui.json,
+    /// or the UI gets "Command not found" at run time (the Stage 12b look file buttons shipped that way).
+    #[test]
+    fn every_registered_command_is_declared_and_allowed() {
+        let lib = include_str!("lib.rs");
+        let start = lib.find("generate_handler![").expect("handler list");
+        let list = &lib[start..start + lib[start..].find("])").expect("end of list")];
+        let registered: Vec<&str> = list
+            .split([',', '\n', '['])
+            .filter_map(|t| t.trim().rsplit_once("::").map(|(_, name)| name.trim()))
+            .filter(|n| !n.is_empty())
+            .collect();
+        assert!(registered.len() > 50, "parsed {} commands", registered.len());
+        let build = include_str!("../build.rs");
+        let caps = include_str!("../capabilities/ui.json");
+        for c in registered {
+            assert!(build.contains(&format!("\"{c}\"")), "{c} is not declared in build.rs");
+            assert!(caps.contains(&format!("\"allow-{}\"", c.replace('_', "-"))), "{c} is not allowed in capabilities");
+        }
+    }
+}

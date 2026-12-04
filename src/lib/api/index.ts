@@ -43,11 +43,15 @@ import type { Download } from "../bindings/Download";
 import type { ReaderDoc } from "../bindings/ReaderDoc";
 import type { DownloadChange } from "../bindings/DownloadChange";
 import type { DownloadCommand } from "../bindings/DownloadCommand";
+import type { Setup } from "../bindings/Setup";
 import { toApiError } from "./errors";
 
 export { ApiError, toApiError } from "./errors";
 
 /** Deep-partial merge patch accepted by `settings_update`. */
+/** The look sections of the settings (D-027): what undo, setups and look files work with. */
+export type LookDoc = Pick<Settings, "appearance" | "toolbar" | "newTab" | "sidebar" | "arrangement" | "advanced">;
+
 export type SettingsPatch = { [K in keyof Settings]?: Settings[K] extends object ? Partial<Settings[K]> : never };
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -235,6 +239,16 @@ export const themeExportFile = (theme: CustomTheme, accent: string) => call<bool
 export const lookExportFile = () => call<boolean>("look_export_file");
 export const lookImportFile = () => call<Settings | null>("look_import_file");
 export const lookReset = () => call<Settings>("look_reset");
+export const lookDefaults = () => call<LookDoc>("look_defaults");
+export const setupsList = () => call<Setup[]>("setups_list");
+export const setupSave = (name: string) => call<Setup>("setup_save", { name });
+export const setupApply = (id: string) => call<Settings>("setup_apply", { id });
+export const setupRename = (id: string, name: string) => call<Setup>("setup_rename", { id, name });
+export const setupDuplicate = (id: string) => call<Setup>("setup_duplicate", { id });
+export const setupDelete = (id: string) => call<void>("setup_delete", { id });
+export const lookBackgroundPick = () => call<Settings | null>("look_background_pick");
+export const lookBackgroundGet = () => call<string | null>("look_background_get");
+export const lookBackgroundClear = () => call<Settings>("look_background_clear");
 export const themeImportChrome = (link: string) => call<ImportedTheme>("theme_import_chrome", { link });
 export const themeImportCrx = () => call<ImportedTheme | null>("theme_import_crx");
 export const tabDevtools = (tab: number) => call<void>("tab_devtools", { tab });

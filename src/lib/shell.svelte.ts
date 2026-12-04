@@ -25,6 +25,7 @@ import type { Download } from "./bindings/Download";
 import type { DownloadChange } from "./bindings/DownloadChange";
 import type { ReaderDoc } from "./bindings/ReaderDoc";
 import { fileName } from "./downloads";
+import { LookHistory, lookOf, sameLook, scheduledMode } from "./look";
 import { blockMessage } from "./messages";
 import { shortcutFor } from "./shortcuts";
 import { resolve, type Mode, type Palette } from "./themes";
@@ -156,7 +157,23 @@ class Shell {
   layout = $derived(this.settings?.appearance.layout ?? "vertical");
   backdrop = $derived(this.settings?.appearance.backdrop ?? "solid");
   captionPlacement = $derived(this.settings?.appearance.captionPlacement ?? "abovePage");
-  collapsed = $derived(this.settings?.sidebar.collapsed ?? false);
+  /** Window width in CSS px (adaptive layout, D-027). */
+  windowWidth = $state(typeof window === "undefined" ? 1280 : window.innerWidth);
+  /** The user expanded the sidebar although the window is below the auto-collapse width. */
+  autoExpand = $state(false);
+  autoCollapsed = $derived.by(() => {
+    const below = this.settings?.arrangement.autoCollapseBelow ?? 0;
+    return below > 0 && this.windowWidth < below && !this.autoExpand;
+  });
+  collapsed = $derived((this.settings?.sidebar.collapsed ?? false) || this.autoCollapsed);
+  focusMode = $derived(this.settings?.arrangement.focusMode ?? false);
+  sidebarOrder = $derived(this.settings?.arrangement.sidebarOrder ?? ["navigation", "address", "tabs", "workspaces", "footer"]);
+  barBottom = $derived(this.settings?.arrangement.barPosition === "bottom");
+  /** Interface background image as a data URL (D-027), loaded when the image fill is on. */
+  backgroundUrl = $state<string | null>(null);
+  #lookHistory = new LookHistory();
+  /** Bumped when the undo/redo stacks change (they are not reactive themselves). */
+  lookSteps = $state({ undo: 0, redo: 0 });
   sidebarWidth = $derived(this.settings?.sidebar.width ?? 260);
   sidebarRight = $derived(this.settings?.appearance.sidebarSide === "right");
   /** Visibility of buttons and sections (D-026); defaults to shown until settings load. */
@@ -174,6 +191,12 @@ class Shell {
   currentGroups = $derived(this.groups.filter((g) => g.workspaceId === this.currentWorkspace));
 
   async init(): Promise<void> {
+    window.addEventListener("resize", () => {
+      this.windowWidth = window.innerWidth;
+      const below = this.settings?.arrangement.autoCollapseBelow ?? 0;
+      if (this.autoExpand && (below === 0 || this.windowWidth >= below)) this.autoExpand = false;
+    });
+    window.setInterval(() => void this.applySchedule(), 30_000);
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     this.systemDark = mq.matches;
     mq.addEventListener("change", (e) => (this.systemDark = e.matches));
@@ -212,7 +235,15 @@ class Shell {
       this.#apply(snap);
       void this.loadExtensions();
       void this.loadDownloads();
-      if (info.settingsRecovered) {
+      void this.loadBackground();
+      void this.applySchedule();
+      if (info.safeMode) {
+        this.notice = {
+          kind: "info",
+          text: "Tryb awaryjny: domyślny wygląd, własny CSS wyłączony. Twój wygląd wróci po zwykłym uruchomieniu NOVA.",
+          action: { label: "Zachowaj domyślny wygląd", run: () => this.resetLookForGood() },
+        };
+      } else if (info.settingsRecovered) {
         this.notice = { kind: "error", text: "Zapisane ustawienia były nieczytelne. Używam domyślnych." };
       } else if (info.crashRecovered) {
         this.notice = {
@@ -446,8 +477,9 @@ class Shell {
 
   // ---- keyboard ----
 
-  async uiAction(action: "focusAddress" | "bookmark" | "history" | "searchTabs" | "passwords" | "palette" | "downloads" | "reader" | "devtools") {
-    if (action === "focusAddress") {
+  async uiAction(action: "focusAddress" | "bookmark" | "history" | "searchTabs" | "passwords" | "palette" | "downloads" | "reader" | "devtools" | "focusMode") {
+    if (action === "focusMode") await this.toggleFocusMode();
+    else if (action === "focusAddress") {
       if (this.overlay && this.overlay !== "suggest") await this.closeOverlay();
       this.focusAddressTick++;
     } else if (action === "bookmark") await this.toggleBookmark();
@@ -487,6 +519,87 @@ class Shell {
     } catch (e) {
       this.#fail(e);
     }
+  }
+
+  // ---- look (D-027) ----
+
+  /** A look change that can be undone (the Dostosuj drawer and the palette use this). */
+  async updateLook(patch: api.SettingsPatch): Promise<void> {
+    if (!this.settings) return;
+    const before = lookOf(this.settings);
+    try {
+      this.settings = await api.settingsUpdate(patch);
+    } catch (e) {
+      this.#fail(e);
+      return;
+    }
+    if (!sameLook(before, lookOf(this.settings))) this.#recordLook(before);
+  }
+
+  /** Replaces the whole look (a setup, a file, a reset) as one undoable step. */
+  async replaceLook(run: () => Promise<Settings | null>): Promise<boolean> {
+    if (!this.settings) return false;
+    const before = lookOf(this.settings);
+    const next = await run();
+    if (!next) return false;
+    this.settings = next;
+    if (!sameLook(before, lookOf(next))) this.#recordLook(before);
+    if (next.appearance.chromeFill === "image") void this.loadBackground();
+    return true;
+  }
+
+  #recordLook(before: ReturnType<typeof lookOf>) {
+    this.#lookHistory.push(before);
+    this.lookSteps = { undo: this.#lookHistory.undo.length, redo: this.#lookHistory.redo.length };
+  }
+
+  async #stepLook(dir: "back" | "forward") {
+    if (!this.settings) return;
+    const target = this.#lookHistory[dir](lookOf(this.settings));
+    this.lookSteps = { undo: this.#lookHistory.undo.length, redo: this.#lookHistory.redo.length };
+    if (!target) return;
+    try {
+      this.settings = await api.settingsUpdate(target);
+    } catch (e) {
+      this.#fail(e);
+    }
+  }
+  undoLook = () => this.#stepLook("back");
+  redoLook = () => this.#stepLook("forward");
+
+  async resetLookForGood() {
+    this.notice = null;
+    await this.replaceLook(() => api.lookReset());
+  }
+
+  async toggleFocusMode() {
+    await this.updateLook({ arrangement: { focusMode: !this.focusMode } });
+  }
+
+  /** Sidebar button: in the auto-collapsed state it expands for now instead of changing the setting. */
+  async toggleSidebar() {
+    if (this.autoCollapsed || this.autoExpand) {
+      this.autoExpand = !this.autoExpand;
+      return;
+    }
+    await this.updateSettings({ sidebar: { collapsed: !this.collapsed } });
+  }
+
+  async loadBackground() {
+    if (this.settings?.appearance.chromeFill !== "image") return;
+    try {
+      this.backgroundUrl = await api.lookBackgroundGet();
+    } catch {
+      this.backgroundUrl = null;
+    }
+  }
+
+  /** Light/dark by time of day (D-027): stored like a manual change so the window backdrop follows. */
+  async applySchedule() {
+    const a = this.settings?.appearance;
+    if (!a?.schedule.enabled || a.preset === "custom") return;
+    const want = scheduledMode(a.schedule, new Date());
+    if (a.theme !== want) await this.updateSettings({ appearance: { theme: want } });
   }
 
   /** Live preview while a colour picker or slider moves (no IPC); `updateSettings` stores the final value. */

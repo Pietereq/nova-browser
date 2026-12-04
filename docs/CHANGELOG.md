@@ -4,6 +4,16 @@ All notable changes to this project are documented here. Format based on Keep a 
 
 ## [Unreleased]
 
+### Added
+- Stage 12c: customize center (D-027). Sections, option search, undo/redo and per-section reset in "Dostosuj";
+  sidebar block order (drag and drop), top bar at the bottom, focus mode (Ctrl+Shift+F), adaptive sidebar collapse;
+  any installed font, bold text, shadows, slow animations; gradient or image behind the bars; light/dark schedule;
+  user CSS for NOVA's interface with `[data-nova]` hooks; saved setups (save, apply, rename, duplicate, delete);
+  `--safe-mode`; styles "Programista" and "Adres na dole". Selftest phase `customize-center`.
+
+### Fixed
+- Look file export, import and reset in "Dostosuj" failed with "Command not found" (missing IPC permissions).
+
 ## [1.0.0] - 2026-12-04
 
 First public release: everything from stages 1-12b below.

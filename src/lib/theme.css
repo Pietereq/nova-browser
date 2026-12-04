@@ -47,6 +47,7 @@
    stay opaque. */
 :root:not([data-backdrop="solid"]) body { background: color-mix(in srgb, var(--chrome) var(--tint, 45%), transparent); }
 :root[data-speed="fast"] { --dur: 0.09s; }
+:root[data-speed="slow"] { --dur: 0.36s; }
 :root[data-animations="false"] { --dur: 0s; }
 /* Tab rows (D-023): density. */
 :root[data-tab-density="compact"] { --tab-h: 28px; }
@@ -58,6 +59,20 @@
 :root[data-font="narrow"] { --font: Bahnschrift, "Segoe UI", sans-serif; --font-text: Bahnschrift, "Segoe UI", sans-serif; }
 :root[data-font="serif"] { --font: Georgia, "Times New Roman", serif; --font-text: Georgia, "Times New Roman", serif; }
 :root[data-font="mono"] { --font: "Cascadia Mono", Consolas, monospace; --font-text: "Cascadia Mono", Consolas, monospace; }
+/* Customize center (D-027): bolder text, what fills the window behind the bars. */
+:root[data-bold="true"] body { font-weight: 500; }
+:root[data-fill="gradient"] body {
+  background:
+    radial-gradient(120% 80% at 0% 0%, color-mix(in srgb, var(--accent) 26%, transparent), transparent 60%),
+    radial-gradient(90% 70% at 100% 100%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%),
+    var(--chrome);
+}
+:root[data-fill="image"] body {
+  background:
+    linear-gradient(color-mix(in srgb, var(--chrome) var(--dim, 55%), transparent), color-mix(in srgb, var(--chrome) var(--dim, 55%), transparent)),
+    var(--fill-image) center / cover no-repeat,
+    var(--chrome);
+}
 /* Interface size: the sidebar and the top bar are zoomed as a whole (pages are not affected). */
 :root[data-text-size="small"] { --ui-zoom: 0.9; }
 :root[data-text-size="large"] { --ui-zoom: 1.15; }

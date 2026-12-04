@@ -111,6 +111,19 @@ fn main() {
         "theme_export_file",
         "theme_import_chrome",
         "theme_import_crx",
+        "look_export_file",
+        "look_import_file",
+        "look_reset",
+        "look_defaults",
+        "setups_list",
+        "setup_save",
+        "setup_apply",
+        "setup_rename",
+        "setup_duplicate",
+        "setup_delete",
+        "look_background_pick",
+        "look_background_get",
+        "look_background_clear",
     ]));
     // Custom manifest: Common Controls v6 + Windows 10/11 supportedOS (see the file for why).
     let attributes = attributes.windows_attributes(

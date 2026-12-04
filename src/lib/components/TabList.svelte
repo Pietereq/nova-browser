@@ -152,6 +152,8 @@
     class:grouped={!!group}
     style:--group={group?.color}
     class:active={t.id === shell.activeId}
+    data-nova="tab"
+    data-active={t.id === shell.activeId ? "" : undefined}
     class:unloaded={!t.live && t.id !== shell.activeId}
     class:dragging={drag?.moved && drag.id === t.id}
     role="tab"
@@ -183,6 +185,8 @@
     class:grouped={!!group}
     style:--group={group?.color}
     class:active={t.id === shell.activeId || r.id === shell.activeId}
+    data-nova="tab"
+    data-active={t.id === shell.activeId || r.id === shell.activeId ? "" : undefined}
     class:dragging={drag?.moved && drag.id === t.id}
     role="tab"
     tabindex={t.id === shell.activeId || r.id === shell.activeId ? 0 : -1}
@@ -216,7 +220,7 @@ ${h.url}` : ""}`}
   </div>
 {/snippet}
 
-<div class="tabs" role="tablist" aria-label="Karty" aria-orientation="vertical">
+<div class="tabs" data-nova="tabs" role="tablist" aria-label="Karty" aria-orientation="vertical">
   {#if shell.pinned.length}
     <div class="pinned" class:compact bind:this={boxes.pinned} aria-label="Przypięte karty">
       {#each shell.pinned as t (t.id)}

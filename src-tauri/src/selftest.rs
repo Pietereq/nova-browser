@@ -42,6 +42,8 @@ pub enum Phase {
     Performance,
     /// Only the Stage 12b customization checks (layout, sizes, look file, screenshots).
     Customize,
+    /// Only the Stage 12c customize-center checks (undo, arrangement, focus mode, CSS, setups, schedule).
+    CustomizeCenter,
 }
 
 #[derive(Debug, Clone)]
@@ -69,6 +71,7 @@ impl Mode {
                     "extras" => Some(Phase::Extras),
                     "performance" => Some(Phase::Performance),
                     "customize" => Some(Phase::Customize),
+                    "customize-center" => Some(Phase::CustomizeCenter),
                     _ => None,
                 };
             } else if let Some(d) = a.strip_prefix("--selftest-dir=") {
@@ -180,6 +183,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
         Phase::Extras => return extras_only(&app).await,
         Phase::Performance => return performance_only(&app).await,
         Phase::Customize => return customize_only(&app).await,
+        Phase::CustomizeCenter => return customize_center_only(&app).await,
     }
     let mut r = Report(vec![]);
     let started = Instant::now();
@@ -364,11 +368,36 @@ pub async fn run(app: AppHandle, mode: Mode) {
     extras_checks(&app, &mut r, main_hwnd).await;
     performance_checks(&app, &mut r).await;
     customize_checks(&app, &mut r, main_hwnd).await;
+    customize_center_checks(&app, &mut r, main_hwnd).await;
 
     finish(&app, r, started, "stage2-selftest.json").await;
 }
 
 /// Runs JS in the UI webview (fire and forget). Results are verified through native window state.
+/// Values the UI reported through `log_from_ui("probe <key> <value>")` (debug builds).
+pub static PROBES: std::sync::LazyLock<Mutex<std::collections::HashMap<String, String>>> =
+    std::sync::LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+
+/// Evaluates `expr` in the UI webview and returns its value as a string ("" on timeout).
+async fn ui_read(app: &AppHandle, expr: &str) -> String {
+    static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let key = format!("k{}", SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
+    ui_eval(
+        app,
+        &format!(
+            "(async () => {{ let v; try {{ v = await ({expr}); }} catch (e) {{ v = 'error: ' + e; }}              window.__TAURI_INTERNALS__.invoke('log_from_ui', {{ level: 'info', message: 'probe {key} ' + (typeof v === 'string' ? v : JSON.stringify(v)) }}); }})()"
+        ),
+    );
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(5) {
+        if let Some(v) = PROBES.lock().unwrap().remove(&key) {
+            return v;
+        }
+        sleep(40).await;
+    }
+    String::new()
+}
+
 fn ui_eval(app: &AppHandle, js: &str) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.eval(js);
@@ -2765,6 +2794,287 @@ async fn customize_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
     ui_eval(app, "window.__novaShell.startFresh()");
     sleep(800).await;
     r.step("customize: window captures", None, json!(shots));
+}
+
+async fn customize_center_only(app: &AppHandle) {
+    let started = Instant::now();
+    let mut r = Report(vec![]);
+    let ok = wait_ui(app).await;
+    r.step("ipc: UI ready", Some(ok), json!({}));
+    let main_hwnd = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize).unwrap_or(0);
+    sleep(1500).await;
+    customize_center_checks(app, &mut r, main_hwnd).await;
+    finish(app, r, started, "stage12c-customize-center.json").await;
+}
+
+fn shot12c(main_hwnd: isize, name: &str) -> String {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("test-results").join("stage12c-ui");
+    let _ = std::fs::create_dir_all(&dir);
+    diag::capture_window(main_hwnd, &dir.join(format!("{name}.png"))).unwrap_or_else(|e| e)
+}
+
+/// Stage 12c (D-027): the customize center in the real window.
+async fn customize_center_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
+    let core = app.state::<AppCore>();
+    let scale = app.get_webview_window("main").and_then(|w| w.scale_factor().ok()).unwrap_or(1.0);
+    let px = |css: f64| (css * scale).round() as i32;
+    let near = |a: i32, b: i32| (a - b).abs() <= 2;
+    let find = |cls: &str| diag::child_windows(main_hwnd).into_iter().find(|c| c.class == cls && c.visible);
+    let look = |patch: &str| ui_eval(app, &format!("window.__novaShell.updateLook({patch})"));
+    let mut shots = vec![];
+    let Some(client) = find("WRY_WEBVIEW").map(|c| c.rect) else {
+        r.step("customize-center: UI webview found", Some(false), json!({}));
+        return;
+    };
+    let _ = crate::look::look_reset(app.clone(), app.state()).await;
+    ui_eval(app, "window.__novaShell.startFresh()");
+    sleep(1000).await;
+    ui_eval(app, "window.__novaShell.go('https://example.com/')");
+    until(15_000, || {
+        let b = core.browser();
+        b.strip.active_tab().is_some_and(|t| t.url.starts_with("https://example.com") && t.view.is_some())
+            && !b.active_loading()
+    })
+    .await;
+    ui_eval(app, "window.__novaShell.notice = null");
+    sleep(600).await;
+    let width = core.settings().sidebar.width as f64;
+
+    // 1. Undo and redo of look changes.
+    look("{appearance: {corners: 'sharp'}}");
+    sleep(400).await;
+    look("{appearance: {corners: 'round'}}");
+    sleep(400).await;
+    ui_eval(app, "window.__novaShell.undoLook()");
+    sleep(400).await;
+    let undone = core.settings().appearance.corners;
+    ui_eval(app, "window.__novaShell.redoLook()");
+    sleep(400).await;
+    let redone = core.settings().appearance.corners;
+    r.step(
+        "customize-center: undo and redo of look changes",
+        Some(format!("{undone:?}/{redone:?}") == "Sharp/Round"),
+        json!({"undone": format!("{undone:?}"), "redone": format!("{redone:?}")}),
+    );
+
+    // 2. Sidebar order: the address bar moved below the tabs.
+    look("{arrangement: {sidebarOrder: ['navigation', 'tabs', 'workspaces', 'address', 'footer']}}");
+    sleep(700).await;
+    let below = ui_read(
+        app,
+        "document.querySelector('[data-nova=address]').getBoundingClientRect().top > document.querySelector('[data-nova=tabs]').getBoundingClientRect().top",
+    )
+    .await;
+    shots.push(shot12c(main_hwnd, "1-address-bottom"));
+    r.step(
+        "customize-center: sidebar order (address bar below the tabs)",
+        Some(below == "true"),
+        json!({"below": below}),
+    );
+    look("{arrangement: {sidebarOrder: ['navigation', 'address', 'tabs', 'workspaces', 'footer']}}");
+    sleep(400).await;
+
+    // 3. Top bar at the bottom: the page starts under the caption strip and ends above the bar.
+    look("{appearance: {layout: 'topBar'}, arrangement: {barPosition: 'bottom'}}");
+    sleep(900).await;
+    let host = find("NovaContentHost").map(|c| c.rect);
+    let caps = find("NovaCaptionHit").map(|c| c.rect);
+    let ok = host
+        .is_some_and(|h| near(h.1, client.1 + px(32.0)) && (client.1 + client.3) - (h.1 + h.3) >= px(40.0) - 2)
+        && caps.is_some_and(|c| c.1 - client.1 <= px(4.0));
+    shots.push(shot12c(main_hwnd, "2-bar-bottom"));
+    r.step(
+        "customize-center: top bar at the bottom (page between caption strip and bar)",
+        Some(ok),
+        json!({"host": format!("{host:?}"), "client": format!("{client:?}"), "caption": format!("{caps:?}")}),
+    );
+    look("{appearance: {layout: 'vertical'}, arrangement: {barPosition: 'top'}}");
+    sleep(600).await;
+
+    // 4. Focus mode: the page fills the window under a caption strip; Ctrl+Shift+F's action turns it off again.
+    ui_eval(app, "window.__novaShell.toggleFocusMode()");
+    sleep(900).await;
+    let host = find("NovaContentHost").map(|c| c.rect);
+    let want = (client.0 + px(8.0), client.1 + px(32.0), client.2 - px(16.0));
+    let focus_ok = host.is_some_and(|h| near(h.0, want.0) && near(h.1, want.1) && near(h.2, want.2))
+        && find("NovaCaptionHit").is_some();
+    shots.push(shot12c(main_hwnd, "3-focus-mode"));
+    ui_eval(app, "window.__novaShell.uiAction('focusMode')");
+    sleep(900).await;
+    let back = find("NovaContentHost").is_some_and(|c| near(c.rect.0, client.0 + px(width)));
+    r.step(
+        "customize-center: focus mode fills the window and turns off again",
+        Some(focus_ok && back && !core.settings().arrangement.focus_mode),
+        json!({"host": format!("{host:?}"), "want": format!("{want:?}"), "back": back}),
+    );
+
+    // 5. Adaptive layout: below the set width the sidebar collapses to its rail.
+    look("{arrangement: {autoCollapseBelow: 2000}}");
+    sleep(900).await;
+    let collapsed = ui_read(app, "window.__novaShell.collapsed").await;
+    let host = find("NovaContentHost").map(|c| c.rect);
+    let rail = host.is_some_and(|h| near(h.0, client.0 + px(52.0)));
+    look("{arrangement: {autoCollapseBelow: 0}}");
+    sleep(700).await;
+    r.step(
+        "customize-center: auto-collapse below a window width",
+        Some(collapsed == "true" && rail && !core.settings().sidebar.collapsed),
+        json!({"collapsed": collapsed, "host": format!("{host:?}")}),
+    );
+
+    // 6. Appearance: any font, bold text, gradient fill, slow animations.
+    look("{appearance: {fontFamily: 'Comic Sans MS', bold: true, chromeFill: 'gradient', animationSpeed: 'slow'}}");
+    sleep(700).await;
+    let probe = ui_read(
+        app,
+        "[getComputedStyle(document.body).fontFamily, getComputedStyle(document.body).fontWeight, getComputedStyle(document.body).backgroundImage.slice(0, 15), getComputedStyle(document.documentElement).getPropertyValue('--dur').trim()].join('|')",
+    )
+    .await;
+    shots.push(shot12c(main_hwnd, "4-font-gradient"));
+    let parts: Vec<&str> = probe.split('|').collect();
+    let ok = parts.len() == 4
+        && parts[0].contains("Comic Sans MS")
+        && parts[1] == "500"
+        && parts[2].starts_with("radial-gradient")
+        && parts[3].trim_start_matches('0') == ".36s";
+    r.step("customize-center: any font, bold, gradient fill, slow animations", Some(ok), json!({"probe": probe}));
+
+    // 7. Background image: an image in the data folder fills the window behind the bars.
+    let img = core.paths.root.join("ui-background");
+    let made = diag::capture_window(main_hwnd, &img);
+    look("{appearance: {chromeFill: 'image', fontFamily: '', bold: false, imageDim: 35}}");
+    sleep(400).await;
+    ui_eval(app, "window.__novaShell.loadBackground()");
+    sleep(900).await;
+    let bg = ui_read(app, "getComputedStyle(document.body).backgroundImage.includes('data:image/png')").await;
+    let bg_dbg = ui_read(app, "[document.documentElement.dataset.fill, (window.__novaShell.backgroundUrl ?? 'null').slice(0, 30), window.__novaShell.settings.appearance.chromeFill, getComputedStyle(document.body).backgroundImage.slice(0, 60)].join('|')").await;
+    shots.push(shot12c(main_hwnd, "5-image"));
+    let cleared = crate::look::look_background_clear(app.clone(), app.state()).await;
+    r.step(
+        "customize-center: background image (shown, then removed)",
+        Some(
+            bg == "true"
+                && !img.exists()
+                && cleared.is_ok_and(|s| s.appearance.chrome_fill == nova_data::settings::ChromeFill::Theme),
+        ),
+        json!({"capture": made, "shown": bg, "debug": bg_dbg}),
+    );
+    ui_eval(app, "window.__novaShell.updateSettings({})");
+    sleep(500).await;
+
+    // 8. User CSS reaches NOVA's interface and stops when turned off.
+    look("{advanced: {cssEnabled: true, customCss: '[data-nova=\"sidebar\"] { outline: 3px solid rgb(1, 2, 3); outline-offset: -3px; }'}}");
+    sleep(600).await;
+    let on = ui_read(app, "getComputedStyle(document.querySelector('[data-nova=sidebar]')).outlineColor").await;
+    shots.push(shot12c(main_hwnd, "6-user-css"));
+    look("{advanced: {cssEnabled: false}}");
+    sleep(600).await;
+    let off = ui_read(app, "getComputedStyle(document.querySelector('[data-nova=sidebar]')).outlineColor").await;
+    r.step(
+        "customize-center: user CSS applied and turned off",
+        Some(on == "rgb(1, 2, 3)" && off != "rgb(1, 2, 3)"),
+        json!({"on": on, "off": off}),
+    );
+
+    // 9. Saved setups: save, change, apply back, duplicate, rename, delete.
+    look("{appearance: {preset: 'forest', corners: 'round'}, toolbar: {history: false}}");
+    sleep(500).await;
+    let saved = crate::look::setup_save(app.state(), "Selftest".into()).await;
+    look("{appearance: {preset: 'ocean', corners: 'sharp'}, toolbar: {history: true}}");
+    sleep(500).await;
+    let mut ok = false;
+    let mut detail = json!({});
+    if let Ok(st) = saved {
+        // Through the UI (the IPC permission path), like the Zestawy list does.
+        let via_ui = ui_read(
+            app,
+            &format!("window.__novaShell.replaceLook(() => window.__TAURI_INTERNALS__.invoke('setup_apply', {{ id: '{}' }}))", st.id),
+        )
+        .await;
+        sleep(500).await;
+        let s = core.settings();
+        let applied = s.appearance.preset == nova_data::settings::ThemePreset::Forest
+            && s.appearance.corners == nova_data::settings::Corners::Round
+            && !s.toolbar.history;
+        let ren = match crate::look::setup_duplicate(app.state(), st.id).await {
+            Ok(d) => crate::look::setup_rename(app.state(), d.id, "Selftest 2".into()).await.map(|x| x.name).ok(),
+            Err(_) => None,
+        };
+        let del = crate::look::setup_delete(app.state(), st.id).await;
+        let left =
+            crate::look::setups_list(app.state()).await.map(|l| l.into_iter().map(|x| x.name).collect::<Vec<_>>());
+        ok = applied
+            && ren.as_deref() == Some("Selftest 2")
+            && del.is_ok()
+            && left.as_ref().is_ok_and(|l| l == &["Selftest 2"]);
+        detail = json!({"applied": applied, "renamed": ren, "left": left.ok(), "viaUi": via_ui, "saved": st.look.get("appearance").and_then(|a| a.get("preset")).cloned()});
+    }
+    r.step("customize-center: saved setups (save, apply, duplicate, rename, delete)", Some(ok), detail);
+
+    // 10. Theme schedule: inside the light window the theme turns light.
+    let now = chrono_like_now();
+    let from = (now + 24 * 60 - 60) % (24 * 60);
+    let to = (now + 60) % (24 * 60);
+    let hm = |m: u32| format!("{:02}:{:02}", m / 60, m % 60);
+    look(&format!(
+        "{{appearance: {{preset: 'halpha', theme: 'dark', schedule: {{enabled: true, lightFrom: '{}', darkFrom: '{}'}}}}}}",
+        hm(from),
+        hm(to)
+    ));
+    sleep(500).await;
+    ui_eval(app, "window.__novaShell.applySchedule()");
+    sleep(800).await;
+    let theme = core.settings().appearance.theme;
+    r.step(
+        "customize-center: light/dark schedule switches the theme",
+        Some(theme == nova_data::settings::Theme::Light),
+        json!({"theme": format!("{theme:?}"), "lightFrom": hm(from), "darkFrom": hm(to)}),
+    );
+
+    // 11. The drawer: sections, search and per-section reset; captures for the report.
+    look("{appearance: {schedule: {enabled: false}, theme: 'dark', preset: 'halpha', corners: 'round'}}");
+    sleep(400).await;
+    ui_eval(app, "window.__novaShell.openOverlay('customize')");
+    sleep(1200).await;
+    shots.push(shot12c(main_hwnd, "7-drawer-colors"));
+    for (i, name) in [(1, "8-drawer-layout"), (5, "9-drawer-setups"), (6, "10-drawer-css")] {
+        ui_eval(app, &format!("document.querySelectorAll('.drawer .tabs button')[{i}]?.click()"));
+        sleep(500).await;
+        shots.push(shot12c(main_hwnd, name));
+    }
+    ui_set(app, ".drawer .search", "rogi");
+    sleep(500).await;
+    let rows =
+        ui_read(app, "[...document.querySelectorAll('.drawer .row > span')].map(e => e.textContent).join(',')").await;
+    ui_set(app, ".drawer .search", "");
+    sleep(300).await;
+    ui_eval(app, "document.querySelectorAll('.drawer .tabs button')[2]?.click()");
+    sleep(400).await;
+    let reset_dbg = ui_read(app, "[document.querySelector('.drawer .shead .link')?.disabled, document.querySelector('.drawer .shead h3')?.textContent, document.querySelector('.drawer .err')?.textContent].join('|')").await;
+    ui_eval(app, "document.querySelector('.drawer .shead .link')?.click()");
+    sleep(800).await;
+    let reset_corners = core.settings().appearance.corners;
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    sleep(500).await;
+    r.step(
+        "customize-center: drawer search finds one option; section reset restores it",
+        Some(rows == "Rogi" && reset_corners == nova_data::settings::Corners::Normal),
+        json!({"rows": rows, "corners": format!("{reset_corners:?}"), "debug": reset_dbg}),
+    );
+
+    let _ = crate::look::look_reset(app.clone(), app.state()).await;
+    ui_eval(app, "window.__novaShell.updateSettings({})");
+    sleep(600).await;
+    ui_eval(app, "window.__novaShell.startFresh()");
+    sleep(800).await;
+    r.step("customize-center: window captures", None, json!(shots));
+}
+
+/// Minutes since local midnight (no date crate: Win32 local time).
+fn chrono_like_now() -> u32 {
+    // SAFETY: GetLocalTime only writes the struct.
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    t.wHour as u32 * 60 + t.wMinute as u32
 }
 
 fn shot11(main_hwnd: isize, name: &str) -> String {

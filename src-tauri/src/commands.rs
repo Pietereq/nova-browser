@@ -58,6 +58,14 @@ pub async fn ui_ready(core: State<'_, AppCore>) -> AppResult<()> {
 
 #[tauri::command]
 pub async fn log_from_ui(level: UiLogLevel, message: String) -> AppResult<()> {
+    // Debug builds only: the self-test reads values from the UI this way ("probe <key> <value>").
+    #[cfg(debug_assertions)]
+    if let Some(rest) = message.strip_prefix("probe ") {
+        if let Some((k, v)) = rest.split_once(' ') {
+            crate::selftest::PROBES.lock().unwrap_or_else(|e| e.into_inner()).insert(k.to_string(), v.to_string());
+            return Ok(());
+        }
+    }
     let msg = sanitize_ui_message(&message);
     match level {
         UiLogLevel::Error => tracing::error!(target: "ui", "{msg}"),
