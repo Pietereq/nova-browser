@@ -6,18 +6,21 @@
   import BookmarksPanel from "./BookmarksPanel.svelte";
   import HistoryPanel from "./HistoryPanel.svelte";
   import ImportWizard from "./ImportWizard.svelte";
+  import LoginPicker from "./LoginPicker.svelte";
+  import PasswordsPanel from "./PasswordsPanel.svelte";
   import SettingsPanel from "./SettingsPanel.svelte";
   import Suggestions from "./Suggestions.svelte";
   import TabList from "./TabList.svelte";
   import TabMenu from "./TabMenu.svelte";
   import TabSearch from "./TabSearch.svelte";
+  import VaultDialog from "./VaultDialog.svelte";
   import WorkspaceEditor from "./WorkspaceEditor.svelte";
 
   let leaveTimer = 0;
   function keydown(e: KeyboardEvent) {
     if (e.key === "Escape" && shell.overlay) void shell.closeOverlay();
   }
-  const modal = $derived(shell.overlay === "settings" || shell.overlay === "history" || shell.overlay === "bookmarks" || shell.overlay === "workspace" || shell.overlay === "import");
+  const modal = $derived(shell.overlay === "settings" || shell.overlay === "history" || shell.overlay === "bookmarks" || shell.overlay === "workspace" || shell.overlay === "import" || shell.overlay === "passwords" || shell.overlay === "vault");
 </script>
 
 <svelte:window onkeydown={keydown} />
@@ -46,6 +49,9 @@
 {:else if shell.overlay === "tabsearch"}<TabSearch />
 {:else if shell.overlay === "workspace"}<WorkspaceEditor />
 {:else if shell.overlay === "import"}<ImportWizard />
+{:else if shell.overlay === "passwords"}<PasswordsPanel />
+{:else if shell.overlay === "vault"}<VaultDialog />
+{:else if shell.overlay === "logins"}<LoginPicker />
 {:else if shell.overlay === "flyout"}
   <div
     class="flyout"

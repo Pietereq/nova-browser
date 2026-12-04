@@ -250,3 +250,23 @@ as the fallback if a live page under a non-modal overlay is ever required.
 - New dependencies approved: `aes-gcm`, `argon2`, `rand`, `zeroize`, `secrecy`, `csv`.
 - One stage (no a/b split, owner's workflow choice); the owner reviews security at the end.
 
+**Implementation choices (Stage 7, for the owner's review):**
+- `rand` was not needed: random bytes come from `getrandom` 0.4 (the same crate `aes-gcm` uses).
+- **Web messaging is now enabled on content views, only for the save prompt (amends D-008).** A script added with
+  `AddScriptToExecuteOnDocumentCreated` runs before page scripts, keeps `chrome.webview.postMessage` in a closure and
+  deletes `chrome.webview` from the page; only the top frame reports. Page scripts therefore see no channel (verified:
+  `typeof chrome.webview` is `undefined`, which also removes the old WebView2 fingerprinting object). Rust accepts
+  exactly one message format (`nova-login&u=…&p=…`, size-limited), takes the page address from WebView2 (never from the
+  message) and only offers a prompt for that site; the password stays in Rust. WebView2's own password autosave is
+  explicitly off.
+- Fill runs a fixed script (values JSON-quoted) in the active tab only after `fills(entry, tab URL)`; the script
+  re-checks `location.origin` before writing, so a navigation in between writes nothing.
+- Clipboard: copied passwords are marked `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory=0`,
+  `CanUploadToCloudClipboard=0` and cleared after 30 s if the clipboard still holds them.
+- Autolock: 15 min default (1–240, setting `vault.autolockMinutes`) without keyboard/mouse input (`GetLastInputInfo`),
+  on Windows lock (`WM_WTSSESSION_CHANGE`), on sleep (`PBT_APMSUSPEND`) and on exit. Locking forgets waiting prompts.
+- CSV import and backups use the native Windows open/save dialogs; Rust holds the chosen path, the UI never sends one.
+  After a CSV import the UI offers to delete the CSV file permanently.
+- Not built in this stage: plain CSV export (SECURITY.md §3.4), "never for this site" in the save prompt, save prompt
+  for logins inside iframes.
+

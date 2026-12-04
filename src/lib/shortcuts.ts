@@ -4,7 +4,7 @@ import type { TabShortcut } from "./bindings/TabShortcut";
 
 export type UiShortcut =
   | { tab: TabShortcut }
-  | { ui: "focusAddress" | "bookmark" | "history" | "searchTabs" | "reload" | "back" | "forward" };
+  | { ui: "focusAddress" | "bookmark" | "history" | "searchTabs" | "passwords" | "reload" | "back" | "forward" };
 
 type Keys = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey"> & {
   getModifierState?: (key: string) => boolean;
@@ -23,7 +23,7 @@ export function shortcutFor(e: Keys): UiShortcut | null {
   if (c && !a) {
     if (k === "KeyT") return { tab: s ? { kind: "reopenClosedTab" } : { kind: "newTab" } };
     if (k === "Tab") return { tab: s ? { kind: "previousTab" } : { kind: "nextTab" } };
-    if (s) return k === "KeyA" ? { ui: "searchTabs" } : null;
+    if (s) return k === "KeyA" ? { ui: "searchTabs" } : k === "KeyL" ? { ui: "passwords" } : null;
     if (k === "KeyW") return { tab: { kind: "closeTab" } };
     const digit = /^Digit([1-9])$/.exec(k);
     if (digit) {

@@ -86,6 +86,12 @@
     </section>
 
     <section>
+      <h3>Hasła</h3>
+      <p class="hint">Loginy są w zaszyfrowanym sejfie chronionym hasłem głównym. Tam też import z CSV, kopia zapasowa i automatyczna blokada.</p>
+      <button class="imp" onclick={() => shell.switchOverlay("passwords")}>Otwórz menedżer haseł</button>
+    </section>
+
+    <section>
       <h3>Import danych</h3>
       <p class="hint">Zakładki i historia z Chrome, Edge, Brave, Opery lub Firefoksa. Pliki tamtej przeglądarki są tylko czytane.</p>
       <button class="imp" onclick={() => shell.switchOverlay("import")}>Importuj z innej przeglądarki</button>

@@ -22,6 +22,16 @@ import type { Suggestion } from "../bindings/Suggestion";
 import type { TabShortcut } from "../bindings/TabShortcut";
 import type { Workspace } from "../bindings/Workspace";
 import type { PageCapture } from "../bindings/PageCapture";
+import type { CopyField } from "../bindings/CopyField";
+import type { CsvImportReport } from "../bindings/CsvImportReport";
+import type { EntryInput } from "../bindings/EntryInput";
+import type { EntrySummary } from "../bindings/EntrySummary";
+import type { FillResult } from "../bindings/FillResult";
+import type { GeneratorOptions } from "../bindings/GeneratorOptions";
+import type { SaveOffer } from "../bindings/SaveOffer";
+import type { VaultImportStats } from "../bindings/VaultImportStats";
+import type { VaultLocked } from "../bindings/VaultLocked";
+import type { VaultStatus } from "../bindings/VaultStatus";
 import { toApiError } from "./errors";
 
 export { ApiError, toApiError } from "./errors";
@@ -135,3 +145,36 @@ export const splitCreate = (tab: number, withTab: number | null) => call<number>
 export const splitEnd = (tab: number) => call<void>("split_end", { tab });
 /** Width of the left page in per mille (200–800). */
 export const splitSetRatio = (tab: number, ratio: number) => call<void>("split_set_ratio", { tab, ratio });
+
+// Password vault (D-020). Passwords reach the UI only for "show" and the generator.
+export const vaultStatus = () => call<VaultStatus>("vault_status");
+/** Returns the recovery key (shown once). */
+export const vaultCreate = (password: string) => call<string>("vault_create", { password });
+export const vaultUnlock = (password: string) => call<void>("vault_unlock", { password });
+export const vaultRecover = (recoveryKey: string, newPassword: string) => call<void>("vault_recover", { recoveryKey, newPassword });
+export const vaultChangePassword = (current: string, newPassword: string) =>
+  call<void>("vault_change_password", { current, newPassword });
+export const vaultLock = () => call<void>("vault_lock");
+export const vaultEntries = () => call<EntrySummary[]>("vault_entries");
+export const vaultAdd = (entry: EntryInput) => call<EntrySummary>("vault_add", { entry });
+/** An empty password keeps the saved one. */
+export const vaultUpdate = (id: string, entry: EntryInput) => call<EntrySummary>("vault_update", { id, entry });
+export const vaultDelete = (id: string) => call<void>("vault_delete", { id });
+export const vaultReveal = (id: string) => call<string>("vault_reveal", { id });
+export const vaultNotes = (id: string) => call<string>("vault_notes", { id });
+export const vaultCopy = (id: string, field: CopyField) => call<void>("vault_copy", { id, field });
+export const vaultCopyText = (text: string) => call<void>("vault_copy_text", { text });
+export const vaultGenerate = (options: GeneratorOptions) => call<string>("vault_generate", { options });
+export const vaultImportCsv = () => call<CsvImportReport | null>("vault_import_csv");
+export const vaultDeleteCsv = () => call<void>("vault_delete_csv");
+export const vaultExportBackup = (password: string) => call<string | null>("vault_export_backup", { password });
+export const vaultPickBackup = () => call<string | null>("vault_pick_backup");
+export const vaultImportBackup = (password: string) => call<VaultImportStats>("vault_import_backup", { password });
+export const vaultMatches = () => call<EntrySummary[]>("vault_matches");
+export const vaultFill = (id: string) => call<FillResult>("vault_fill", { id });
+export const vaultSaveOffer = (id: string, save: boolean) => call<EntrySummary | null>("vault_save_offer", { id, save });
+
+export const onVaultLocked = (handler: (e: VaultLocked) => void): Promise<UnlistenFn> =>
+  listen<VaultLocked>("vault://locked", (e) => handler(e.payload));
+export const onSaveOffer = (handler: (e: SaveOffer) => void): Promise<UnlistenFn> =>
+  listen<SaveOffer>("vault://save-offer", (e) => handler(e.payload));

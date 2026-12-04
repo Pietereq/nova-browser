@@ -83,6 +83,9 @@ each entry: AES-256-GCM(VK, nonce=96-bit random, AAD = entry_id || schema_versio
 - An injected script in content webviews detects form submissions with password fields and posts
   **only** to a dedicated, narrow `WebMessageReceived` channel (not Tauri IPC) → Rust validates sender origin
   → UI shows "Save password?". The script never receives vault data.
+- **As built (Stage 7):** the script runs before page scripts, captures `postMessage` in a closure and deletes
+  `chrome.webview`, so pages cannot use or see the channel; only the top frame reports; Rust parses one fixed,
+  size-limited format and takes the origin from WebView2. Details and test results: DECISIONS D-020.
 
 ## 4. Import security
 

@@ -14,7 +14,9 @@ use std::time::{Duration, Instant};
 
 use nova_engine::{PageSecret, ViewId};
 use nova_tabs::TabId;
-use nova_vault::{EntryInput, EntrySummary, ExposeSecret, GeneratorOptions, SecretString, Vault, VaultError, VaultImportStats};
+use nova_vault::{
+    EntryInput, EntrySummary, ExposeSecret, GeneratorOptions, SecretString, Vault, VaultError, VaultImportStats,
+};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 use ts_rs::TS;
@@ -26,10 +28,24 @@ use crate::core::AppCore;
 use crate::error::{AppError, AppResult, ErrorCode};
 use crate::os;
 
-pub const LOCKED_EVENT: &str = "vault-locked";
-pub const SAVE_OFFER_EVENT: &str = "vault-save-offer";
+pub const LOCKED_EVENT: &str = "vault://locked";
+pub const SAVE_OFFER_EVENT: &str = "vault://save-offer";
 /// How long a copied password stays on the clipboard.
 pub const CLIPBOARD_SECONDS: u64 = 30;
+
+/// The debug self-test shortens the clipboard timeout (`NOVA_CLIPBOARD_SECONDS`); release builds always use 30 s.
+fn clipboard_seconds() -> u64 {
+    #[cfg(debug_assertions)]
+    if let Some(s) = std::env::var("NOVA_CLIPBOARD_SECONDS").ok().and_then(|v| v.parse().ok()) {
+        return s;
+    }
+    CLIPBOARD_SECONDS
+}
+
+/// True when the user has been away for at least `minutes` (autolock).
+pub fn idle_expired(idle_ms: u64, minutes: u32) -> bool {
+    idle_ms >= minutes as u64 * 60_000
+}
 const OFFER_TTL: Duration = Duration::from_secs(10 * 60);
 const MAX_OFFERS: usize = 5;
 
@@ -92,6 +108,12 @@ impl VaultState {
 
     fn pending(&self) -> MutexGuard<'_, Vec<PendingLogin>> {
         self.pending.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Number of waiting save prompts (debug self-test).
+    #[cfg(debug_assertions)]
+    pub fn pending_len(&self) -> usize {
+        self.pending().len()
     }
 
     /// Locks and forgets waiting save prompts (the user is away or asked to lock).
@@ -167,8 +189,12 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> AppResult<T> + Send + '
 }
 
 /// Runs `f` on the main thread with the main window handle and waits without a time limit (dialogs are modal).
-async fn on_main<R: Send + 'static>(app: &AppHandle, f: impl FnOnce(HWND) -> R + Send + 'static) -> AppResult<R> {
-    let window = app.get_webview_window("main").ok_or_else(|| AppError::new(ErrorCode::Internal, "main window missing"))?;
+pub(crate) async fn on_main<R: Send + 'static>(
+    app: &AppHandle,
+    f: impl FnOnce(HWND) -> R + Send + 'static,
+) -> AppResult<R> {
+    let window =
+        app.get_webview_window("main").ok_or_else(|| AppError::new(ErrorCode::Internal, "main window missing"))?;
     let raw = window.hwnd().map_err(|e| AppError::internal("hwnd", e))?.0 as isize;
     let (tx, rx) = std::sync::mpsc::channel();
     app.run_on_main_thread(move || {
@@ -313,7 +339,7 @@ async fn copy_secret(app: &AppHandle, text: Zeroizing<String>, clear_later: bool
     if clear_later {
         let app = app.clone();
         std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs(CLIPBOARD_SECONDS));
+            std::thread::sleep(Duration::from_secs(clipboard_seconds()));
             let _ = tauri::async_runtime::block_on(on_main(&app, move |hwnd| os::clipboard_clear_if(hwnd, seq)));
         });
     }
@@ -339,7 +365,8 @@ pub async fn vault_import_csv(app: AppHandle) -> AppResult<Option<CsvImportRepor
     let Some(path) = picked else { return Ok(None) };
     blocking(move || {
         let vs = app.state::<VaultState>();
-        let meta = std::fs::metadata(&path).map_err(|_| AppError::new(ErrorCode::Storage, "The file cannot be read."))?;
+        let meta =
+            std::fs::metadata(&path).map_err(|_| AppError::new(ErrorCode::Storage, "The file cannot be read."))?;
         if meta.len() > 32 * 1024 * 1024 {
             return Err(AppError::new(ErrorCode::Validation, "The file is too large.").with_field("file"));
         }
@@ -350,7 +377,12 @@ pub async fn vault_import_csv(app: AppHandle) -> AppResult<Option<CsvImportRepor
             .map_err(|_| AppError::new(ErrorCode::Validation, "The file is not UTF-8 text.").with_field("file"))?;
         let (rows, invalid) = nova_vault::parse_csv(text)?;
         let stats = vs.vault.import(rows, invalid)?;
-        tracing::info!(added = stats.added, duplicates = stats.duplicates, invalid = stats.invalid, "passwords imported from CSV");
+        tracing::info!(
+            added = stats.added,
+            duplicates = stats.duplicates,
+            invalid = stats.invalid,
+            "passwords imported from CSV"
+        );
         let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         *vs.last_csv.lock().unwrap_or_else(|e| e.into_inner()) = Some(path);
         Ok(Some(CsvImportReport { stats, file_name }))
@@ -421,7 +453,8 @@ pub async fn vault_import_backup(app: AppHandle, password: String) -> AppResult<
         let vs = app.state::<VaultState>();
         let path = vs.picked_backup.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let path = path.ok_or_else(|| AppError::new(ErrorCode::NotFound, "Pick a backup file first."))?;
-        let meta = std::fs::metadata(&path).map_err(|_| AppError::new(ErrorCode::Storage, "The file cannot be read."))?;
+        let meta =
+            std::fs::metadata(&path).map_err(|_| AppError::new(ErrorCode::Storage, "The file cannot be read."))?;
         if meta.len() > 64 * 1024 * 1024 {
             return Err(AppError::new(ErrorCode::Validation, "The file is too large.").with_field("file"));
         }
@@ -489,8 +522,7 @@ pub fn fill_script(origin: &str, username: &str, password: &str) -> Zeroizing<St
 #[tauri::command]
 pub async fn vault_fill(app: AppHandle, id: Uuid) -> AppResult<FillResult> {
     let core = app.state::<AppCore>();
-    let (_, view, url) =
-        active_page(&core).ok_or_else(|| AppError::new(ErrorCode::NotFound, "No page to fill."))?;
+    let (_, view, url) = active_page(&core).ok_or_else(|| AppError::new(ErrorCode::NotFound, "No page to fill."))?;
     let (username, password) = app.state::<VaultState>().vault.fill(&id, &url)?;
     let origin = url::Url::parse(&url).map(|u| u.origin().ascii_serialization()).unwrap_or_default();
     let script = fill_script(&origin, &username, password.expose_secret());
@@ -537,7 +569,12 @@ pub fn on_login_submitted(app: &AppHandle, view: ViewId, url: &str, username: St
         Ok(Some((id, false))) => Some(id),
         Ok(None) | Err(_) => None, // locked: decided when the user answers
     };
-    let offer = SaveOffer { id: Uuid::new_v4(), site: nova_vault::site_label(url), username: username.clone(), update: update.is_some() };
+    let offer = SaveOffer {
+        id: Uuid::new_v4(),
+        site: nova_vault::site_label(url),
+        username: username.clone(),
+        update: update.is_some(),
+    };
     {
         let mut p = vs.pending();
         p.retain(|x| x.tab != tab && x.at.elapsed() < OFFER_TTL);
@@ -571,7 +608,10 @@ pub async fn vault_save_offer(vs: State<'_, VaultState>, id: Uuid, save: bool) -
     let item = {
         let mut p = vs.pending();
         p.retain(|x| x.at.elapsed() < OFFER_TTL);
-        let i = p.iter().position(|x| x.id == id).ok_or_else(|| AppError::new(ErrorCode::NotFound, "This prompt has expired."))?;
+        let i = p
+            .iter()
+            .position(|x| x.id == id)
+            .ok_or_else(|| AppError::new(ErrorCode::NotFound, "This prompt has expired."))?;
         p.remove(i)
     };
     // Decide add vs update now that the vault is open (the prompt may have come while it was locked).
@@ -620,8 +660,8 @@ pub fn start_autolock(app: &AppHandle) {
         if !vs.vault.is_unlocked() {
             continue;
         }
-        let minutes = a.state::<AppCore>().settings().vault.autolock_minutes as u64;
-        if os::idle_ms() >= minutes * 60_000 {
+        let minutes = a.state::<AppCore>().settings().vault.autolock_minutes;
+        if idle_expired(os::idle_ms(), minutes) {
             vs.lock_now();
             tracing::info!(reason = "idle", "vault locked");
             emit_locked(&a, "idle");
@@ -638,6 +678,13 @@ mod tests {
         let s = fill_script("https://a.example", "jan\"</script>", "p'\"\\\n`${x}");
         assert!(s.starts_with("(() => {\n  if (location.origin !== \"https://a.example\") return 'origin';"));
         assert!(s.contains(r#"const U = "jan\"</script>", P = "p'\"\\\n`${x}";"#));
+    }
+
+    #[test]
+    fn autolock_threshold() {
+        assert!(!idle_expired(14 * 60_000 + 59_999, 15));
+        assert!(idle_expired(15 * 60_000, 15));
+        assert!(idle_expired(60_000, 1));
     }
 
     #[test]

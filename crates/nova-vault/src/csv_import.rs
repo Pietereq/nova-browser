@@ -62,7 +62,10 @@ mod tests {
         let chrome = "\u{feff}name,url,username,password,note\nExample,https://example.com/login,jan,p@ss\"1,\n,,x,y,\nBez hasła,https://a.example/,u,,\n";
         let (r, skipped) = parse_csv(chrome).unwrap();
         assert_eq!((r.len(), skipped), (1, 2));
-        assert_eq!((r[0].title.as_str(), r[0].username.as_str(), r[0].password.as_str()), ("Example", "jan", "p@ss\"1"));
+        assert_eq!(
+            (r[0].title.as_str(), r[0].username.as_str(), r[0].password.as_str()),
+            ("Example", "jan", "p@ss\"1")
+        );
 
         let firefox = "\"url\",\"username\",\"password\",\"httpRealm\",\"formActionOrigin\",\"guid\"\n\"https://mozilla.org\",\"a\",\"b,c\",,\"\",\"{1}\"\n";
         let (r, _) = parse_csv(firefox).unwrap();
@@ -70,7 +73,10 @@ mod tests {
 
         let bw = "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n,,login,GitHub,moja notatka,,0,https://github.com/login,me,secret,\n";
         let (r, _) = parse_csv(bw).unwrap();
-        assert_eq!((r[0].title.as_str(), r[0].notes.as_str(), r[0].username.as_str()), ("GitHub", "moja notatka", "me"));
+        assert_eq!(
+            (r[0].title.as_str(), r[0].notes.as_str(), r[0].username.as_str()),
+            ("GitHub", "moja notatka", "me")
+        );
     }
 
     #[test]

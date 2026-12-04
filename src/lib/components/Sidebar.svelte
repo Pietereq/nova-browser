@@ -43,6 +43,7 @@
     </button>
     <button class="icon-btn" aria-label="Historia (Ctrl+H)" title="Historia (Ctrl+H)" onclick={() => shell.openOverlay("history")}><Icon name="clock" /></button>
     <button class="icon-btn" aria-label="Zakładki" title="Zakładki" onclick={() => shell.openOverlay("bookmarks")}><Icon name="star" /></button>
+    <button class="icon-btn" aria-label="Hasła" title="Hasła" onclick={() => shell.openOverlay("passwords")}><Icon name="key" /></button>
     <button class="icon-btn" aria-label="Ustawienia" title="Ustawienia" onclick={() => shell.openOverlay("settings")}><Icon name="settings" /></button>
     <button class="icon-btn" aria-label={shell.collapsed ? "Rozwiń pasek boczny" : "Zwiń pasek boczny"} onclick={toggle}>
       <Icon name="sidebar" />

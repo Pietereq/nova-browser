@@ -333,6 +333,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
     workspace_checks(&app, &mut r, main_hwnd).await;
     split_checks(&app, &mut r, main_hwnd, scale).await;
     import_checks(&app, &mut r, main_hwnd).await;
+    vault_checks(&app, &mut r, main_hwnd).await;
 
     finish(&app, r, started, "stage2-selftest.json").await;
 }
@@ -1354,4 +1355,242 @@ async fn import_real(app: &AppHandle) {
         }
     }
     finish(app, r, started, "stage6-import-real.json").await;
+}
+
+fn shot7(main_hwnd: isize, name: &str) -> String {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("test-results").join("stage7-ui");
+    let _ = std::fs::create_dir_all(&dir);
+    diag::capture_window(main_hwnd, &dir.join(format!("{name}.png"))).unwrap_or_else(|e| e)
+}
+
+/// Sets an input in the UI document and fires `input` so Svelte bindings update.
+fn ui_set(app: &AppHandle, selector: &str, value: &str) {
+    let (sel, val) =
+        (serde_json::to_string(selector).unwrap_or_default(), serde_json::to_string(value).unwrap_or_default());
+    ui_eval(app, &format!("(() => {{ const e = document.querySelector({sel}); if (e) {{ e.value = {val}; e.dispatchEvent(new Event('input', {{ bubbles: true }})); }} }})()"));
+}
+
+/// Stage 7: the password vault (D-020) in the real app. Test passwords only; the clipboard is restored.
+async fn vault_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
+    use crate::vault::{self, VaultState};
+    use nova_vault::{EntryInput, ExposeSecret, SecretString};
+    const MASTER: &str = "Selftest-Master-7731";
+    const PW: &str = "Fill-Me-Pa55!x";
+    const SAVED: &str = "N0we-Haslo-From-Page";
+    let core = app.state::<AppCore>();
+    let vs = app.state::<VaultState>();
+    let _ = ui_eval(app, "window.__novaShell.closeOverlay()");
+    sleep(300).await;
+
+    // 1. Create the vault from the UI; the recovery key screen is captured.
+    r.step("vault: no vault at first start", Some(!vs.vault.exists().unwrap_or(true)), json!({}));
+    ui_eval(app, "window.__novaShell.openOverlay('passwords')");
+    until(5000, || core.browser().overlay).await;
+    sleep(400).await;
+    let mut shots = vec![shot7(main_hwnd, "1-create")];
+    ui_set(app, ".gate input[autocomplete=new-password]", MASTER);
+    ui_eval(app, &format!("(() => {{ const i = document.querySelectorAll('.gate input[type=password]'); i[1].value = {MASTER:?}; i[1].dispatchEvent(new Event('input', {{ bubbles: true }})); }})()"));
+    sleep(200).await;
+    ui_eval(app, "document.querySelector('.gate button.primary').click()");
+    let created = until(15_000, || vs.vault.exists().unwrap_or(false) && vs.vault.is_unlocked()).await;
+    sleep(500).await;
+    shots.push(shot7(main_hwnd, "2-recovery-key"));
+    r.step("vault: created from the UI (Argon2id 64 MiB), unlocked, recovery key shown once", Some(created), json!({}));
+    ui_eval(app, "(() => { const c = document.querySelector('.gate input[type=checkbox]'); c.click(); setTimeout(() => document.querySelector('.gate button.primary').click(), 100); })()");
+    sleep(800).await;
+
+    // 2. Add a login from the panel form.
+    ui_eval(app, "document.querySelector('.panel .actions .tool').click()");
+    sleep(400).await;
+    ui_set(app, ".panel form label:nth-of-type(1) input", "Example");
+    ui_set(app, ".panel form label:nth-of-type(2) input", "https://example.com/login");
+    ui_set(app, ".panel form label:nth-of-type(3) input", "jan@example.com");
+    ui_set(app, ".panel form label:nth-of-type(4) input", PW);
+    sleep(200).await;
+    ui_eval(app, "document.querySelector('.panel form button.primary').click()");
+    let added = until(5000, || vs.vault.entries().map(|e| e.len() == 1).unwrap_or(false)).await;
+    sleep(400).await;
+    shots.push(shot7(main_hwnd, "3-panel"));
+    let entry = vs.vault.entries().ok().and_then(|e| e.into_iter().next());
+    let stored_ok = entry.as_ref().is_some_and(|e| {
+        e.site == "example.com" && vs.vault.password(&e.id).map(|p| p.expose_secret() == PW).unwrap_or(false)
+    });
+    r.step(
+        "vault: login added from the panel form",
+        Some(added && stored_ok),
+        json!({"entries": vs.vault.entries().map(|e| e.len()).unwrap_or(0)}),
+    );
+    let other = vs
+        .vault
+        .add(EntryInput {
+            title: String::new(),
+            url: "https://other.example/".into(),
+            username: "x".into(),
+            password: "Other-Pa55".into(),
+            notes: String::new(),
+        })
+        .ok();
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    sleep(500).await;
+
+    // 3. Fill on request: a login form on example.com, the key list (Ctrl+Shift+L), click the login.
+    ui_eval(app, "window.__novaShell.go('https://example.com/?login=1')");
+    until(15_000, || core.browser().strip.active_tab().is_some_and(|t| t.url.contains("login=1") && t.view.is_some()))
+        .await;
+    sleep(2500).await;
+    let view = core.browser().strip.active_tab().and_then(|t| t.view);
+    let Some(view) = view else {
+        r.step("vault: login page open", Some(false), json!({}));
+        return;
+    };
+    let form = "(() => { document.body.insertAdjacentHTML('beforeend', '<form id=f onsubmit=\"event.preventDefault()\"><input id=u type=email><input id=p type=password><button id=b>Zaloguj</button></form>'); return 'ok'; })()";
+    let _ = run_js(app, view, form).await;
+    let hidden = run_js(app, view, "typeof (window.chrome && window.chrome.webview)").await;
+    r.step(
+        "vault: pages cannot see the web-message channel (chrome.webview hidden)",
+        Some(hidden == "\"undefined\""),
+        json!({"typeof": hidden}),
+    );
+    ui_eval(app, "window.__novaShell.uiAction('passwords')");
+    let listed = until(5000, || core.browser().overlay).await;
+    sleep(600).await;
+    shots.push(shot7(main_hwnd, "4-logins-for-page"));
+    ui_eval(app, "document.querySelector('.pop li button')?.click()");
+    let mut filled = String::new();
+    for _ in 0..40 {
+        sleep(150).await;
+        filled =
+            run_js(app, view, "document.getElementById('u').value + '|' + document.getElementById('p').value").await;
+        if filled.contains(PW) {
+            break;
+        }
+    }
+    r.step(
+        "vault: key list shows the page's login; a click fills username and password",
+        Some(listed && filled == format!("\"jan@example.com|{PW}\"")),
+        json!({"filled_username": filled.split('|').next(), "password_filled": filled.contains(PW)}),
+    );
+
+    // 4. A login for another site is refused and nothing is written.
+    let _ = run_js(
+        app,
+        view,
+        "(() => { document.getElementById('u').value = ''; document.getElementById('p').value = ''; return 'ok'; })()",
+    )
+    .await;
+    let refused = match other {
+        Some(o) => vault::vault_fill(app.clone(), o.id).await.err().map(|e| e.code),
+        None => None,
+    };
+    let after =
+        run_js(app, view, "document.getElementById('u').value + '|' + document.getElementById('p').value").await;
+    r.step(
+        "vault: filling another site's login is refused, page untouched",
+        Some(refused == Some(crate::error::ErrorCode::Blocked) && after == "\"|\""),
+        json!({"code": format!("{refused:?}"), "page": after}),
+    );
+
+    // 5. "Save password?": the page submits a new login; the prompt's button saves it.
+    let submit = format!("(() => {{ document.getElementById('u').value = 'ola@example.com'; document.getElementById('p').value = {SAVED:?}; document.getElementById('b').click(); return 'ok'; }})()");
+    let _ = run_js_owned(app, view, submit).await;
+    let offered = until(5000, || vs.pending_len() == 1).await;
+    sleep(400).await;
+    shots.push(shot7(main_hwnd, "5-save-prompt"));
+    ui_eval(app, "document.querySelector('.notice .act')?.click()");
+    let saved =
+        until(5000, || vs.vault.entries().map(|e| e.iter().any(|x| x.username == "ola@example.com")).unwrap_or(false))
+            .await;
+    let saved_pw = vs
+        .vault
+        .entries()
+        .ok()
+        .and_then(|e| e.into_iter().find(|x| x.username == "ola@example.com"))
+        .and_then(|e| vs.vault.password(&e.id).ok())
+        .is_some_and(|p| p.expose_secret() == SAVED);
+    r.step(
+        "vault: submitted login offered and saved from the prompt",
+        Some(offered && saved && saved_pw),
+        json!({"offered": offered, "saved": saved}),
+    );
+
+    // 6. Clipboard: copied password is outside clipboard history and is cleared (2 s in this test).
+    let before = vault::on_main(app, |h| crate::os::clipboard_probe(h).0).await.ok().flatten();
+    std::env::set_var("NOVA_CLIPBOARD_SECONDS", "2");
+    let id = entry.map(|e| e.id).unwrap_or_default();
+    let copied =
+        vault::vault_copy(app.clone(), app.state::<VaultState>(), id, vault::CopyField::Password).await.is_ok();
+    let (text, excluded) = vault::on_main(app, crate::os::clipboard_probe).await.unwrap_or((None, false));
+    sleep(3000).await;
+    let (cleared, _) = vault::on_main(app, crate::os::clipboard_probe).await.unwrap_or((Some("?".into()), false));
+    std::env::remove_var("NOVA_CLIPBOARD_SECONDS");
+    if let Some(t) = before {
+        let _ = vault::on_main(app, move |h| crate::os::clipboard_restore(h, &t)).await;
+    }
+    r.step(
+        "vault: copied password excluded from clipboard history and cleared after the timeout",
+        Some(copied && text.as_deref() == Some(PW) && excluded && cleared.is_none()),
+        json!({"copied": copied, "matched": text.as_deref() == Some(PW), "history_excluded": excluded, "cleared": cleared.is_none()}),
+    );
+
+    // 7. Windows lock locks the vault (simulated session-lock message to the window).
+    let locked_by_windows = {
+        use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
+        let raw = main_hwnd;
+        // SAFETY: a notification message to our own window.
+        let _ = vault::on_main(app, move |_| unsafe {
+            SendMessageW(HWND(raw as _), 0x02B1, Some(WPARAM(7)), Some(LPARAM(0)))
+        })
+        .await;
+        until(2000, || !vs.vault.is_unlocked()).await
+    };
+    r.step("vault: locks when Windows is locked (WM_WTSSESSION_CHANGE)", Some(locked_by_windows), json!({}));
+
+    // 8. Wrong passwords: growing wait, shown in the unlock dialog.
+    let wrong = SecretString::from("wrong-password-1".to_string());
+    let mut codes = vec![];
+    for _ in 0..3 {
+        codes.push(format!("{:?}", vs.vault.unlock(&wrong).err()));
+    }
+    let wait = vs.vault.wait_seconds().unwrap_or(0);
+    let too_soon =
+        matches!(vs.vault.unlock(&SecretString::from(MASTER.to_string())), Err(nova_vault::VaultError::TooSoon(_)));
+    ui_eval(app, "window.__novaShell.unlockVault()");
+    sleep(800).await;
+    shots.push(shot7(main_hwnd, "6-unlock-wait"));
+    r.step(
+        "vault: 3 wrong passwords → wait before the next try (even the right one)",
+        Some(wait >= 1 && too_soon),
+        json!({"wait_s": wait, "codes": codes}),
+    );
+    sleep(wait * 1000 + 300).await;
+    ui_set(app, ".panel .gate input[type=password]", MASTER);
+    sleep(150).await;
+    ui_eval(app, "document.querySelector('.panel .gate button.primary').click()");
+    let unlocked = until(10_000, || vs.vault.is_unlocked()).await;
+    r.step("vault: unlock from the dialog after the wait", Some(unlocked), json!({}));
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    sleep(300).await;
+
+    // 9. Nothing secret in the logs or the vault file.
+    let logs: String = std::fs::read_dir(&core.paths.logs)
+        .map(|d| d.flatten().filter_map(|f| std::fs::read_to_string(f.path()).ok()).collect())
+        .unwrap_or_default();
+    // The database file and its write-ahead log (recent writes live there first).
+    let file: Vec<u8> = ["vault.db", "vault.db-wal"]
+        .iter()
+        .flat_map(|f| std::fs::read(core.paths.root.join(f)).unwrap_or_default())
+        .collect();
+    let in_file = |s: &str| file.windows(s.len()).any(|w| w == s.as_bytes());
+    let leaks: Vec<&str> = [MASTER, PW, SAVED, "jan@example.com", "ola@example.com"]
+        .into_iter()
+        .filter(|s| logs.contains(s) || in_file(s))
+        .collect();
+    r.step(
+        "vault: no password, username or master password in logs or vault.db",
+        Some(!logs.is_empty() && !file.is_empty() && leaks.is_empty()),
+        json!({"log_bytes": logs.len(), "vault_db_bytes": file.len(), "leaks": leaks}),
+    );
+    vs.lock_now();
+    r.step("ui: Stage 7 window captures", None, json!(shots));
 }

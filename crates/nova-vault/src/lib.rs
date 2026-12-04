@@ -319,7 +319,8 @@ impl Vault {
 
     fn load_entries(&self, key: &[u8; 32]) -> Result<Vec<Entry>> {
         let conn = self.db.conn();
-        let mut stmt = conn.prepare("SELECT id, blob, created_at, updated_at FROM vault_entries ORDER BY created_at")?;
+        let mut stmt =
+            conn.prepare("SELECT id, blob, created_at, updated_at FROM vault_entries ORDER BY created_at")?;
         let rows = stmt
             .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?, r.get(2)?, r.get(3)?)))?
             .collect::<std::result::Result<Vec<_>, _>>()?;

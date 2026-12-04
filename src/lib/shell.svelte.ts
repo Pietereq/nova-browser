@@ -15,6 +15,7 @@ import type { SplitInfo } from "./bindings/SplitInfo";
 import type { Suggestion } from "./bindings/Suggestion";
 import type { TabInfo } from "./bindings/TabInfo";
 import type { TabShortcut } from "./bindings/TabShortcut";
+import type { VaultStatus } from "./bindings/VaultStatus";
 import type { Workspace } from "./bindings/Workspace";
 import { blockMessage } from "./messages";
 import { shortcutFor } from "./shortcuts";
@@ -28,7 +29,10 @@ export type OverlayKind =
   | "suggest"
   | "tabsearch"
   | "workspace"
-  | "import";
+  | "import"
+  | "passwords"
+  | "logins"
+  | "vault";
 
 export type Notice = {
   kind: "error" | "info";
@@ -85,6 +89,12 @@ class Shell {
   suggestions = $state<Suggestion[]>([]);
   suggestIndex = $state(-1);
   suggestAnchor = $state<CssRect>(ZERO);
+  /** Password vault state (D-020); refreshed when a vault view opens and on lock events. */
+  vault = $state<VaultStatus>({ exists: false, unlocked: false, waitSeconds: 0 });
+  /** Runs after the "vault" dialog unlocked or created the vault (e.g. saving an offered login). */
+  afterUnlock: (() => unknown) | null = null;
+  /** Where the login list opens (under the address bar). */
+  loginsAnchor = $state<CssRect>(ZERO);
 
   #overlaySeq = 0;
 
@@ -115,6 +125,18 @@ class Shell {
     mq.addEventListener("change", (e) => (this.systemDark = e.matches));
     await api.onTabs((s) => this.#apply(s));
     await api.onBrowserEvent((e) => this.#onEvent(e));
+    await api.onVaultLocked(() => {
+      this.vault = { ...this.vault, unlocked: false };
+      if (this.overlay === "passwords" || this.overlay === "logins") void this.closeOverlay();
+    });
+    await api.onSaveOffer((o) => {
+      const what = o.username ? `${o.site} (${o.username})` : o.site;
+      this.notice = {
+        kind: "info",
+        text: o.update ? `Zaktualizować zapisane hasło do ${what}?` : `Zapisać hasło do ${what} w sejfie NOVA?`,
+        action: { label: o.update ? "Zaktualizuj" : "Zapisz", run: () => this.saveOffered(o.id) },
+      };
+    });
     try {
       const [info, settings, profiles, snap] = await Promise.all([
         api.appInfo(),
@@ -349,12 +371,13 @@ class Shell {
 
   // ---- keyboard ----
 
-  async uiAction(action: "focusAddress" | "bookmark" | "history" | "searchTabs") {
+  async uiAction(action: "focusAddress" | "bookmark" | "history" | "searchTabs" | "passwords") {
     if (action === "focusAddress") {
       if (this.overlay && this.overlay !== "suggest") await this.closeOverlay();
       this.focusAddressTick++;
     } else if (action === "bookmark") await this.toggleBookmark();
     else if (action === "searchTabs") await this.switchOverlay("tabsearch");
+    else if (action === "passwords") await this.openLogins(null);
     else await this.switchOverlay("history");
   }
 
@@ -455,6 +478,58 @@ class Shell {
   async openMenu(target: MenuTarget) {
     this.menu = target;
     await this.openOverlay("menu");
+  }
+
+  // ---- password vault (D-020) ----
+
+  async refreshVault(): Promise<VaultStatus> {
+    try {
+      this.vault = await api.vaultStatus();
+    } catch (e) {
+      this.#fail(e);
+    }
+    return this.vault;
+  }
+
+  /** Opens the vault dialog (create / unlock); `then` runs once it is unlocked. */
+  async unlockVault(then: (() => unknown) | null = null) {
+    this.afterUnlock = then;
+    await this.refreshVault();
+    await this.switchOverlay("vault");
+  }
+
+  /** Called by the vault dialog when the vault is open. */
+  async vaultOpened() {
+    await this.refreshVault();
+    const next = this.afterUnlock;
+    this.afterUnlock = null;
+    await this.closeOverlay();
+    await next?.();
+  }
+
+  /** The key icon / Ctrl+Shift+L: logins for this page. On pages that are not web sites: the passwords panel. */
+  async openLogins(anchor: CssRect | null) {
+    const url = this.page?.url ?? "";
+    if (!/^https?:/i.test(url)) return this.switchOverlay("passwords");
+    if (anchor) this.loginsAnchor = anchor;
+    await this.refreshVault();
+    await this.switchOverlay("logins");
+  }
+
+  async saveOffered(id: string) {
+    try {
+      await api.vaultSaveOffer(id, true);
+      this.notice = { kind: "info", text: "Hasło zapisane w sejfie." };
+    } catch (e) {
+      const err = api.toApiError(e);
+      if (err.code === "locked") await this.unlockVault(() => this.saveOffered(id));
+      else this.#fail(e);
+    }
+  }
+
+  async lockVault() {
+    await this.#call(api.vaultLock());
+    await this.refreshVault();
   }
 
   // ---- address-bar suggestions ----

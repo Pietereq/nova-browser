@@ -89,16 +89,37 @@ mod tests {
             assert!(p.chars().any(|c| SYMBOLS.contains(c)));
             assert!(!p.chars().any(|c| AMBIGUOUS.contains(c)));
         }
-        let digits = GeneratorOptions { lowercase: false, uppercase: false, symbols: false, avoid_ambiguous: false, length: 12, digits: true };
+        let digits = GeneratorOptions {
+            lowercase: false,
+            uppercase: false,
+            symbols: false,
+            avoid_ambiguous: false,
+            length: 12,
+            digits: true,
+        };
         assert!(generate(&digits).unwrap().chars().all(|c| c.is_ascii_digit()));
         assert!(generate(&GeneratorOptions { length: 7, ..Default::default() }).is_err());
-        assert!(generate(&GeneratorOptions { lowercase: false, uppercase: false, digits: false, symbols: false, ..Default::default() }).is_err());
+        assert!(generate(&GeneratorOptions {
+            lowercase: false,
+            uppercase: false,
+            digits: false,
+            symbols: false,
+            ..Default::default()
+        })
+        .is_err());
     }
 
     #[test]
     fn roughly_uniform() {
         // 10 digits, 20 000 draws: each digit should appear about 2 000 times.
-        let o = GeneratorOptions { length: 100, lowercase: false, uppercase: false, symbols: false, avoid_ambiguous: false, digits: true };
+        let o = GeneratorOptions {
+            length: 100,
+            lowercase: false,
+            uppercase: false,
+            symbols: false,
+            avoid_ambiguous: false,
+            digits: true,
+        };
         let mut counts = [0u32; 10];
         for _ in 0..200 {
             for c in generate(&o).unwrap().chars() {

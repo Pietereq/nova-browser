@@ -35,16 +35,21 @@ pub fn clipboard_set_secret(owner: HWND, text: &str) -> windows::core::Result<u3
             EmptyClipboard()?;
             set_global(CF_UNICODETEXT.0 as u32, bytes_of(&units))?;
             let zero = 0u32.to_le_bytes();
-            for name in [w!("ExcludeClipboardContentFromMonitorProcessing"), w!("CanIncludeInClipboardHistory"), w!("CanUploadToCloudClipboard")] {
+            for name in [
+                w!("ExcludeClipboardContentFromMonitorProcessing"),
+                w!("CanIncludeInClipboardHistory"),
+                w!("CanUploadToCloudClipboard"),
+            ] {
                 let fmt = RegisterClipboardFormatW(name);
                 if fmt != 0 {
                     set_global(fmt, &zero)?;
                 }
             }
-            Ok(GetClipboardSequenceNumber())
+            Ok(())
         })();
         let _ = CloseClipboard();
-        r
+        // Read after closing: the number may change on close (e.g. synthesized formats).
+        r.map(|()| GetClipboardSequenceNumber())
     };
     units.iter_mut().for_each(|u| *u = 0);
     result
@@ -85,6 +90,45 @@ unsafe fn set_global(format: u32, data: &[u8]) -> windows::core::Result<()> {
             return Err(e);
         }
         Ok(())
+    }
+}
+
+/// Debug self-test: the clipboard text and whether the history-exclusion format is present.
+#[cfg(debug_assertions)]
+pub fn clipboard_probe(owner: HWND) -> (Option<String>, bool) {
+    use windows::Win32::System::DataExchange::{GetClipboardData, IsClipboardFormatAvailable};
+    // SAFETY: read-only clipboard access on the UI thread.
+    unsafe {
+        let excluded = IsClipboardFormatAvailable(RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory"))).is_ok();
+        if OpenClipboard(Some(owner)).is_err() {
+            return (None, excluded);
+        }
+        let text = GetClipboardData(CF_UNICODETEXT.0 as u32).ok().and_then(|h| {
+            let p = GlobalLock(windows::Win32::Foundation::HGLOBAL(h.0)) as *const u16;
+            if p.is_null() {
+                return None;
+            }
+            let len = (0..).take_while(|&i| *p.add(i) != 0).count();
+            let s = String::from_utf16_lossy(std::slice::from_raw_parts(p, len));
+            let _ = GlobalUnlock(windows::Win32::Foundation::HGLOBAL(h.0));
+            Some(s)
+        });
+        let _ = CloseClipboard();
+        (text, excluded)
+    }
+}
+
+/// Debug self-test: puts plain text back on the clipboard (restores what the user had copied).
+#[cfg(debug_assertions)]
+pub fn clipboard_restore(owner: HWND, text: &str) {
+    let units: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: as in `clipboard_set_secret`.
+    unsafe {
+        if OpenClipboard(Some(owner)).is_ok() {
+            let _ = EmptyClipboard();
+            let _ = set_global(CF_UNICODETEXT.0 as u32, bytes_of(&units));
+            let _ = CloseClipboard();
+        }
     }
 }
 

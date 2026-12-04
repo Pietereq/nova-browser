@@ -5,7 +5,13 @@ fn pw(s: &str) -> SecretString {
 }
 
 fn entry(url: &str, user: &str, pass: &str) -> EntryInput {
-    EntryInput { title: String::new(), url: url.into(), username: user.into(), password: pass.into(), notes: String::new() }
+    EntryInput {
+        title: String::new(),
+        url: url.into(),
+        username: user.into(),
+        password: pass.into(),
+        notes: String::new(),
+    }
 }
 
 fn new_vault() -> (Vault, Zeroizing<String>) {
@@ -83,7 +89,8 @@ fn failed_attempts_slow_down() {
     v.db.conn().execute("UPDATE vault_meta SET last_failed_at = 0", []).unwrap();
     v.unlock(&pw("correct horse")).unwrap();
     assert_eq!(v.wait_seconds().unwrap(), 0);
-    let m = Meta { kdf: KdfParams::TEST, salt: vec![], wrapped: vec![], recovery: vec![], failed: 30, last_failed: 1_000 };
+    let m =
+        Meta { kdf: KdfParams::TEST, salt: vec![], wrapped: vec![], recovery: vec![], failed: 30, last_failed: 1_000 };
     assert_eq!(Vault::wait(&m, 1_000), MAX_DELAY_S, "the wait is capped");
 }
 
@@ -167,7 +174,10 @@ fn backup_roundtrip_and_tamper() {
     assert!(w.import_backup(&bad, &pw("backup password")).is_err());
     let mut costly = file.clone();
     costly[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
-    assert!(matches!(w.import_backup(&costly, &pw("backup password")), Err(VaultError::Corrupt)), "absurd KDF cost refused");
+    assert!(
+        matches!(w.import_backup(&costly, &pw("backup password")), Err(VaultError::Corrupt)),
+        "absurd KDF cost refused"
+    );
     w.lock();
     assert!(matches!(w.import_backup(&file, &pw("backup password")), Err(VaultError::Locked)));
 }

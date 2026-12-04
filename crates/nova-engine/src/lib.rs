@@ -9,9 +9,9 @@
 
 #[cfg(windows)]
 mod host;
+pub mod login;
 #[cfg(windows)]
 mod util;
-pub mod login;
 pub use login::PageSecret;
 
 #[cfg(windows)]
@@ -74,6 +74,8 @@ pub enum Shortcut {
     Workspace(u8),
     /// Ctrl+Shift+A: search open tabs of all workspaces.
     SearchTabs,
+    /// Ctrl+Shift+L: saved logins for this page (D-020).
+    Passwords,
 }
 
 /// Maps a key press to a shortcut. `vk` is a Windows virtual-key code. Pure, so it is unit-tested.
@@ -96,6 +98,7 @@ pub fn shortcut_for(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Short
         (true, false, false, _, Some('H')) => Some(Shortcut::History),
         (true, false, true, _, Some(c @ '1'..='9')) => Some(Shortcut::Workspace(c as u8 - b'0')),
         (true, true, false, _, Some('A')) => Some(Shortcut::SearchTabs),
+        (true, true, false, _, Some('L')) => Some(Shortcut::Passwords),
         _ => None,
     }
 }
@@ -229,6 +232,7 @@ mod tests {
         assert_eq!(shortcut_for(k('9'), true, false, true), Some(Shortcut::Workspace(9)));
         assert_eq!(shortcut_for(k('0'), true, false, true), None);
         assert_eq!(shortcut_for(k('A'), true, true, false), Some(Shortcut::SearchTabs));
+        assert_eq!(shortcut_for(k('L'), true, true, false), Some(Shortcut::Passwords));
         // Left to WebView2 / the page.
         assert_eq!(shortcut_for(k('R'), true, false, false), None);
         assert_eq!(shortcut_for(k('F'), true, false, false), None);

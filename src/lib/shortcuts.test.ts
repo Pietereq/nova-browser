@@ -35,6 +35,7 @@ describe("shortcutFor", () => {
     expect(shortcutFor(k("Digit9", { c: true, a: true }))).toEqual({ tab: { kind: "selectWorkspace", number: 9 } });
     expect(shortcutFor(k("Digit0", { c: true, a: true }))).toBeNull();
     expect(shortcutFor(k("KeyA", { c: true, s: true }))).toEqual({ ui: "searchTabs" });
+    expect(shortcutFor(k("KeyL", { c: true, s: true }))).toEqual({ ui: "passwords" });
     // AltGr reports Ctrl+Alt plus the AltGraph modifier: it types characters, never switches workspaces.
     const altGr = { ...k("Digit2", { c: true, a: true }), getModifierState: (m: string) => m === "AltGraph" };
     expect(shortcutFor(altGr)).toBeNull();

@@ -101,6 +101,18 @@
     spellcheck="false"
     autocomplete="off"
   />
+  {#if /^https?:/i.test(url)}
+    <button
+      type="button"
+      class="star"
+      class:on={shell.overlay === "logins"}
+      aria-label="Zapisane loginy (Ctrl+Shift+L)"
+      title="Zapisane loginy (Ctrl+Shift+L)"
+      onclick={() => shell.openLogins(anchor())}
+    >
+      <Icon name="key" />
+    </button>
+  {/if}
   {#if url}
     <button
       type="button"

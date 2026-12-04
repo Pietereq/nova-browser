@@ -36,11 +36,16 @@ async commands reach it through `bridge::call` (`run_on_main_thread` + channel, 
 `create_environment` initialises COM (STA) itself because Tauri's `setup` runs before wry does.
 
 **Content-view hardening (verified by `--selftest`).**
-`IsWebMessageEnabled=false`, `AreHostObjectsAllowed=false`, no `__TAURI__`/`__TAURI_INTERNALS__`/`ipc` in pages,
+`AreHostObjectsAllowed=false`, no `__TAURI__`/`__TAURI_INTERNALS__`/`ipc` in pages,
 every top-level and frame navigation checked by `nova_security::check_navigation` (javascript:, file:, dangerous and
 unknown schemes cancelled; external protocols cancelled until a consent prompt exists), `window.open` suppressed
-and reported, a tripwire `WebMessageReceived` handler that drops and logs anything that ever arrives.
-Note: WebView2 still exposes an inert `window.chrome.webview` object to pages (fingerprinting surface, not a channel).
+and reported. Since Stage 7 web messaging is on only for the login-capture script (D-020): it hides `chrome.webview`
+from page scripts, and the `WebMessageReceived` handler accepts only a size-limited login report from the top frame
+(page address from WebView2); anything else is dropped and logged.
+
+**Password vault (Stage 7, D-020).** `crates/nova-vault` (Argon2id + AES-256-GCM, `vault.db` next to `app.db`) has no
+Tauri or WebView2 code. `src-tauri/src/vault.rs` holds the IPC commands, autolock, clipboard, fill and save-prompt
+logic; `src-tauri/src/os.rs` the Windows clipboard, file dialogs, idle time and lock/sleep notifications.
 
 **Stage 3 additions.**
 - **Content host windows.** Each content controller lives in its own `NovaContentHost` child window that is raised

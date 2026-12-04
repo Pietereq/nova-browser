@@ -2,7 +2,8 @@
   // Small stroke icon set used by the browser chrome.
   type Name =
     | "back" | "forward" | "reload" | "stop" | "lock" | "globe" | "settings" | "sidebar" | "plus" | "close" | "warning" | "info"
-    | "star" | "starFill" | "clock" | "pin" | "reopen" | "folder" | "chevron" | "import";
+    | "star" | "starFill" | "clock" | "pin" | "reopen" | "folder" | "chevron" | "import"
+    | "key" | "copy" | "eye" | "eyeOff" | "dice" | "trash" | "unlock";
   let { name }: { name: Name } = $props();
 </script>
 
@@ -26,7 +27,14 @@
   {:else if name === "reopen"}<path d="M3 8a5 5 0 1 0 1.5-3.6M3 2.5V5h2.5" />
   {:else if name === "folder"}<path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.8l1.4 1.5h4.8A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" />
   {:else if name === "chevron"}<path d="m6 4 4 4-4 4" />
-  {:else if name === "import"}<path d="M8 2.5v7.5M5 7l3 3 3-3M3 12.5h10" />{/if}
+  {:else if name === "import"}<path d="M8 2.5v7.5M5 7l3 3 3-3M3 12.5h10" />
+  {:else if name === "key"}<circle cx="5.5" cy="10.5" r="3" /><path d="m7.6 8.4 5.4-5.4M11 5l1.6 1.6M9.6 6.4l1.2 1.2" />
+  {:else if name === "copy"}<rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5" />
+  {:else if name === "eye"}<path d="M1.8 8S4 3.8 8 3.8 14.2 8 14.2 8 12 12.2 8 12.2 1.8 8 1.8 8z" /><circle cx="8" cy="8" r="2" />
+  {:else if name === "eyeOff"}<path d="M1.8 8S4 3.8 8 3.8 14.2 8 14.2 8 12 12.2 8 12.2 1.8 8 1.8 8z" /><path d="m3 13 10-10" />
+  {:else if name === "dice"}<rect x="2.5" y="2.5" width="11" height="11" rx="2.5" /><path d="M5.6 5.6v.1M10.4 5.6v.1M8 8v.1M5.6 10.4v.1M10.4 10.4v.1" />
+  {:else if name === "trash"}<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" />
+  {:else if name === "unlock"}<rect x="3.5" y="7" width="9" height="6.5" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 4.8-1" />{/if}
 </svg>
 
 <style>

@@ -149,6 +149,7 @@ pub enum UiAction {
     Bookmark,
     History,
     SearchTabs,
+    Passwords,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -629,6 +630,7 @@ impl BrowserState {
             Shortcut::Bookmark => ui(UiAction::Bookmark),
             Shortcut::History => ui(UiAction::History),
             Shortcut::SearchTabs => ui(UiAction::SearchTabs),
+            Shortcut::Passwords => ui(UiAction::Passwords),
         }
     }
 
