@@ -207,3 +207,14 @@ as the fallback if a live page under a non-modal overlay is ever required.
 - **Switcher:** a row of workspace icons at the bottom of the sidebar, above the profile button; Ctrl+Alt+1..9.
 - **After a crash:** restore tabs lazily as on a normal start and show a notice "NOVA nie została poprawnie
   zamknięta. Przywrócono karty." with "Zacznij od pustej".
+
+## D-018 — Stage 5b split view (2026-12-04)
+**Decisions (owner):**
+- **Two pages, side by side** (left/right) with a draggable divider; the ratio is saved. No vertical layout, no grid.
+- **A split is a pair of tabs.** The two tabs form one row in the tab list; activating either shows both and gives
+  that one the focus. Switching to another tab hides the pair; coming back shows it again. A workspace may hold several
+  pairs. Closing, pinning or moving either tab to another workspace ends the split.
+- **Created from the tab menu:** "Podziel z…" (another tab of the workspace or a new tab) and "Zakończ podział".
+  No shortcut and no drag-onto-page (that would need a snapshot overlay during every tab drag).
+- **Focus:** the active tab is the focused half; the address bar, back/forward, bookmarks and shortcuts act on it.
+  Clicking into the other page moves the focus there.
