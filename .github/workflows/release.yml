@@ -1,0 +1,58 @@
+# Builds NOVA for Windows x64 and publishes a GitHub release when a version tag (v1.2.3) is pushed.
+# Release notes come from docs/releases/<version>.md. Uses only the repository's own GITHUB_TOKEN.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.26.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Install UI dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build UI
+        run: pnpm build
+
+      - name: Build NOVA (release)
+        run: cargo build --release -p nova-browser --features custom-protocol
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart("v")
+          $name = "nova-browser-$version-windows-x64.zip"
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item target\release\nova-browser.exe out\
+          Copy-Item LICENSE out\LICENSE.txt
+          Compress-Archive -Path out\nova-browser.exe, out\LICENSE.txt -DestinationPath $name
+          $hash = (Get-FileHash $name -Algorithm SHA256).Hash.ToLower()
+          Set-Content -Path "$name.sha256" -Value "$hash  $name" -Encoding ascii -NoNewline
+          "ZIP=$name" >> $env:GITHUB_ENV
+          "VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" $env:ZIP "$env:ZIP.sha256" `
+            --title "NOVA Browser $env:VERSION" `
+            --notes-file "docs/releases/$env:VERSION.md" `
+            --verify-tag
