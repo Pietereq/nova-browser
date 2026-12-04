@@ -135,4 +135,5 @@ bench/             The benchmark URL list
 
 ## License
 
-Not chosen yet. All rights reserved until a license is added.
+[MIT](LICENSE). The ad-blocking filter lists (EasyList, EasyPrivacy, Polish lists) are downloaded at run time and
+keep their own licenses.
