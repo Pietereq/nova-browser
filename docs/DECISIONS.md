@@ -311,3 +311,19 @@ app private memory +7.4 MB with the engine. Matching: 2.08 µs per request in a 
 about 42 µs in the debug app. Whole request handler on the UI thread in the debug app: 150–330 µs average,
 4–20 ms per page load. Page loads (warm cache, medians of 3, ±50 ms polling): no measurable difference between
 blocking off and on on onet.pl, wp.pl, theguardian.com and cnn.com.
+
+---
+
+## D-022 — Stage 9 extensions (2026-12-04)
+**Decisions (owner):** D-002 accepted with these choices:
+- **Install sources:** an "Install in NOVA" button on Chrome Web Store / Edge Add-ons pages, a pasted store link, a
+  `.crx` file and an unpacked folder. The store button is enabled only after the owner reviews the stores' terms.
+- **Toolbar:** one extensions ("puzzle") button by the address bar opens the list of all extensions; chosen ones can
+  be pinned next to the address bar. Nothing is pinned by default (the sidebar is narrow).
+- **Updates:** automatic, checked once a day through each extension's `update_url`; every update is verified like a
+  new install. An update that asks for more permissions is not installed until the user accepts it.
+- **Dependencies:** CRX3 signatures (RSA, SHA-256) are checked with Windows CNG through the `windows` crate; the only
+  new crate is `zip` (deflate) for unpacking. No `rsa` crate (RUSTSEC-2023-0071).
+
+**Details decided during the stage:** extensions belong to a profile (WebView2 installs them per profile, each with its
+own data). If an ad blocker extension is installed, NOVA says it has its own blocking but changes nothing by itself.
