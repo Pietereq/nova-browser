@@ -23,6 +23,7 @@ nova-security.workspace = true
 nova-storage.workspace = true
 nova-vault.workspace = true
 nova-adblock.workspace = true
+nova-extensions.workspace = true
 url.workspace = true
 zeroize.workspace = true
 serde.workspace = true

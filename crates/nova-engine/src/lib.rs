@@ -15,7 +15,7 @@ mod util;
 pub use login::PageSecret;
 
 #[cfg(windows)]
-pub use host::{create_environment, EngineHost, EnvironmentConfig};
+pub use host::{create_environment, EngineHost, EnvironmentConfig, ExtensionInfo};
 
 /// Identifier of a content view, unique for the life of the process.
 pub type ViewId = u64;
@@ -230,6 +230,10 @@ pub enum EngineEvent {
     },
     /// The top-level document's DOM is ready (cosmetic filtering runs then).
     DomContentLoaded {
+        view: ViewId,
+    },
+    /// The page called `window.close()` (extension popups close themselves this way).
+    CloseRequested {
         view: ViewId,
     },
     /// A message on the web-message channel that is not a valid login report (logged and dropped).

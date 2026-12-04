@@ -3,6 +3,7 @@
 
 pub mod adblock;
 pub mod bookmarks;
+pub mod extensions;
 pub mod history;
 pub mod profiles;
 pub mod session;

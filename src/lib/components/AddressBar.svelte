@@ -1,6 +1,8 @@
 <script lang="ts">
   import { shell } from "../shell.svelte";
   import { displayUrl, isSecure } from "../messages";
+  import { STORE_PAGE_BUTTON, storeExtensionId } from "../extensions";
+  import ExtensionStrip from "./ExtensionStrip.svelte";
   import Icon from "./Icon.svelte";
 
   let { compact = false }: { compact?: boolean } = $props();
@@ -34,6 +36,14 @@
       input?.select();
     }
   });
+
+  const storeId = $derived(STORE_PAGE_BUTTON ? storeExtensionId(url) : null);
+  const installed = $derived(storeId !== null && shell.extensions.some((e) => e.id === storeId));
+
+  async function installFromPage() {
+    const err = await shell.prepareStoreLink(url);
+    if (err) shell.notice = { kind: "error", text: err };
+  }
 
   function anchor() {
     const r = form?.getBoundingClientRect();
@@ -145,6 +155,10 @@
       <Icon name={shell.activeBookmarked ? "starFill" : "star"} />
     </button>
   {/if}
+  {#if storeId && !installed}
+    <button type="button" class="store" onclick={installFromPage}>Zainstaluj w NOVA</button>
+  {/if}
+  {#if compact}<span class="sep" aria-hidden="true"></span><ExtensionStrip />{/if}
 </form>
 
 <style>
@@ -161,6 +175,11 @@
   .star:hover { background: var(--hover); color: var(--text); }
   .star.on { color: var(--accent); }
   .shield { position: relative; }
+  .sep { width: 1px; height: 16px; background: var(--line); flex: none; margin: 0 2px; }
+  .store {
+    flex: none; height: 24px; padding: 0 10px; border-radius: 6px; font-size: 12px; font-weight: 600;
+    background: var(--accent); color: var(--accent-ink);
+  }
   .count {
     position: absolute; right: -2px; bottom: 0; min-width: 14px; height: 13px; padding: 0 3px; border-radius: 7px;
     background: var(--accent); color: var(--accent-ink); font-size: 9px; font-weight: 700; line-height: 13px;

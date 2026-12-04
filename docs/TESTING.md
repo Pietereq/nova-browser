@@ -171,12 +171,19 @@ Chrome 158 580 MB for the same URLs. Proper 5-run medians come with the benchmar
 - Each measurement: 5 runs, report median + min/max, machine spec recorded. **No invented numbers.**
 - Reference comparison: same URL list in Edge and Chrome on the same machine.
 
-## Extension compatibility matrix (Stage 1 PoC, WebView2 158; re-verify in Stage 9)
-| Extension | Version | Install | Content scripts | Popup | Service worker | Notes |
-|---|---|---|---|---|---|---|
-| uBlock Origin Lite | 2026.x | ✅ | ✅ (DNR blocking + registered scripts) | ✅ | ✅ | permissions granted silently |
-| Dark Reader | 4.9.135 | ✅ | ✅ (manifest, ISOLATED + MAIN world) | ✅ | ✅ | |
-| Bitwarden | 2026.11.0 | ✅ | not verified (login flow needs account) | ✅ | ✅ | side panel untested |
-| React DevTools | current | ✅ | ✅ (chrome.scripting) | ✅ | ✅ | DevTools panel untested |
+## Extension compatibility matrix (Stage 9, WebView2 158, installed through NOVA)
+Installed from Chrome Web Store links (CRX3 verified with two signatures, store id kept), selftest phase
+`--selftest-phase=extensions` (also part of the full `--selftest`).
 
-Source of truth: `poc/results/selftest.json`, `poc/results/selftest-ext-relaunch.json`.
+| Extension | Version | Install (ms) | Content scripts | Popup | Popup tab actions | Notes |
+|---|---|---|---|---|---|---|
+| uBlock Origin Lite | 2026.1127.1828 | ✅ ~3000–5500 | ✅ | ✅ 65 elements | ⚠️ | consent shows the ad-blocker note |
+| Dark Reader | 4.9.135 | ✅ ~500 | ✅ (styles iana.org) | ✅ 336 elements | ⚠️ site toggle shows "about:" | skips pages that are already dark |
+| Bitwarden | 2026.11.0 | ✅ ~3000–14000 | not verified (needs account) | ✅ 127 elements | ⚠️ fill from popup | side panel unsupported |
+| React DevTools | 8.0.0 | ✅ ~450 | ✅ | ✅ 10 elements | – | DevTools panel unsupported |
+| Local test extension | 1.0 → 2.0 | ✅ 12–22 | ✅ | ✅ + chrome.storage | – | in-place update keeps data |
+
+**Known limitation (WebView2):** each WebView is its own window for the extension APIs. In a popup
+`chrome.tabs.query({active: true, currentWindow: true})` returns the popup itself (measured: 4 NOVA tabs + popup +
+helpers = 6 windows). Popup actions that target "the current page" therefore do not reach it. Content scripts,
+service workers and storage work normally. Install times depend on the store download.

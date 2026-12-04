@@ -643,7 +643,8 @@ impl BrowserState {
     pub fn on_engine_event(&mut self, ev: &EngineEvent) -> Vec<Effect> {
         if let EngineEvent::WebMessageDropped { .. }
         | EngineEvent::LoginSubmitted { .. }
-        | EngineEvent::DomContentLoaded { .. } = ev
+        | EngineEvent::DomContentLoaded { .. }
+        | EngineEvent::CloseRequested { .. } = ev
         {
             return vec![]; // logged by the engine / handled by the vault (crate::vault)
         }
@@ -663,7 +664,8 @@ impl BrowserState {
             | EngineEvent::Focused { view }
             | EngineEvent::WebMessageDropped { view }
             | EngineEvent::LoginSubmitted { view, .. }
-            | EngineEvent::DomContentLoaded { view } => *view,
+            | EngineEvent::DomContentLoaded { view }
+            | EngineEvent::CloseRequested { view } => *view,
         };
         let Some(tab) = self.strip.tab_for_view(view).map(|t| (t.id, t.profile)) else { return vec![] };
         let (id, profile) = tab;
@@ -740,7 +742,8 @@ impl BrowserState {
             }
             EngineEvent::WebMessageDropped { .. }
             | EngineEvent::LoginSubmitted { .. }
-            | EngineEvent::DomContentLoaded { .. } => vec![],
+            | EngineEvent::DomContentLoaded { .. }
+            | EngineEvent::CloseRequested { .. } => vec![],
         }
     }
 }

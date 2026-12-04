@@ -109,6 +109,20 @@ each entry: AES-256-GCM(VK, nonce=96-bit random, AAD = entry_id || schema_versio
 - Privacy: list servers see the IP address once a day. Only daily totals are stored, never URLs or sites (except the
   sites the user chose to exempt, in that profile's database).
 
+## 4b. Extensions (D-022)
+- Packages are untrusted input. A CRX3 must carry a valid RSA-SHA256 proof by the key whose SHA-256 is the extension
+  id (verified with Windows CNG, no third-party RSA code); a store download must also have the expected id. Size
+  limits: 64 MB package, 256 MB unpacked. ZIP entries with absolute paths or `..` are refused; symlinks in folders
+  are skipped; `_metadata` is removed.
+- Only Manifest V3. Nothing is loaded before the consent screen: the package waits in `Extensions/staging/<uuid>`,
+  and declining (or closing the screen) deletes it.
+- The consent screen lists permissions in plain Polish, risky ones first, with an extra warning for access to all
+  sites. Updates that add permissions are parked until the user accepts them; other updates install automatically
+  (once a day, HTTPS update URLs only, the same id and signature checks).
+- Extensions are per profile and never run in InPrivate windows. Links opened by popups or background pages become
+  normal tabs and go through the usual navigation policy.
+- Privacy: the update check sends the store the extension ids and versions (like Chrome). Nothing else is sent.
+
 ## 5. Security tests (per stage)
 - IPC: content webview attempts to call `__TAURI__`/`invoke` → must fail.
 - Scheme policy unit tests (table-driven).

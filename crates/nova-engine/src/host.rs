@@ -24,6 +24,9 @@ use crate::util::{take_pwstr, take_pwstr_secret};
 use crate::{shortcut_for, Bounds, ColorScheme, EngineError, EngineEvent, HistoryAction, ProfileSpec, Result, ViewId};
 use crate::{FilterStats, RequestFilter, RequestInfo, ResourceKind};
 
+mod extensions;
+pub use extensions::ExtensionInfo;
+
 pub struct EnvironmentConfig<'a> {
     /// WebView2 user data folder; all profiles live inside it.
     pub user_data_dir: &'a Path,
@@ -93,6 +96,13 @@ struct Inner {
     /// Content blocking (D-021); shared with every view's request handler, so it can be set or cleared any time.
     filter: Rc<RefCell<Option<RequestFilter>>>,
     filter_stats: Rc<RefCell<FilterStats>>,
+    /// Profile name of each non-InPrivate view (D-022). A profile object is taken fresh from a live view for
+    /// every extension call: one kept from a view that later closed stops working.
+    view_profiles: HashMap<ViewId, String>,
+    /// Extension operations waiting for a profile's first view.
+    profile_waiting: HashMap<String, Vec<extensions::ProfileOp>>,
+    /// Hidden views opened only to reach a profile.
+    profile_helpers: Vec<ViewId>,
 }
 
 /// Owns all content views of one parent window. `!Send`: lives on the UI thread.
@@ -178,6 +188,9 @@ impl EngineHost {
                 color_scheme: ColorScheme::Auto,
                 filter: Rc::new(RefCell::new(None)),
                 filter_stats: Rc::new(RefCell::new(FilterStats::default())),
+                view_profiles: HashMap::new(),
+                profile_waiting: HashMap::new(),
+                profile_helpers: Vec::new(),
             })),
         }
     }
@@ -220,6 +233,7 @@ impl EngineHost {
         };
         let weak: Weak<RefCell<Inner>> = Rc::downgrade(&self.inner);
         let profile_name: Rc<str> = Rc::from(profile.engine_name.as_str());
+        let in_private = profile.in_private;
         let handler = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |hr, controller| {
             let Some(inner_rc) = weak.upgrade() else { return Ok(()) };
             let sink = inner_rc.borrow().sink.clone();
@@ -277,6 +291,13 @@ impl EngineHost {
                     if let Ok(core) = controller.CoreWebView2() {
                         let _ = core.Navigate(&HSTRING::from(url));
                     }
+                }
+            }
+            // Extension operations that waited for this profile can run now.
+            if !in_private {
+                let ops = inner_rc.borrow_mut().profile_ready(id, &profile_name, extensions::profile_of(&controller));
+                for (op, p) in ops {
+                    op(p);
                 }
             }
             sink(EngineEvent::Ready { view: id });
@@ -438,7 +459,12 @@ impl EngineHost {
     }
 
     pub fn close(&self, id: ViewId) -> Result<()> {
-        let v = self.inner.borrow_mut().views.remove(&id).ok_or(EngineError::NoSuchView(id))?;
+        let v = {
+            let mut i = self.inner.borrow_mut();
+            i.profile_helpers.retain(|h| *h != id);
+            i.view_profiles.remove(&id);
+            i.views.remove(&id).ok_or(EngineError::NoSuchView(id))?
+        };
         // SAFETY: valid controller and our own window, UI thread. A view still being created fails its
         // creation once the host window is gone, and its callback cleans up.
         unsafe {
@@ -719,6 +745,15 @@ fn configure(
                 &mut token,
             )?;
         }
+
+        let s = sink.clone();
+        core.add_WindowCloseRequested(
+            &WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+                s(EngineEvent::CloseRequested { view: id });
+                Ok(())
+            })),
+            &mut token,
+        )?;
 
         let s = sink.clone();
         core.add_NavigationCompleted(

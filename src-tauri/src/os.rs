@@ -20,7 +20,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINF
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
     DefSubclassProc, FileOpenDialog, FileSaveDialog, IFileOpenDialog, IFileSaveDialog, SetWindowSubclass,
-    FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST, SIGDN_FILESYSPATH,
+    FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
 };
 
 /// Puts `text` on the clipboard, marked so Windows keeps it out of clipboard history, cloud clipboard and
@@ -157,6 +157,23 @@ pub fn pick_open_file(owner: HWND, title: &str, filter: &FileFilter) -> windows:
         d.SetOptions(d.GetOptions()? | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)?;
         let (name, spec) = (HSTRING::from(filter.name), HSTRING::from(filter.pattern));
         d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: PCWSTR(spec.as_ptr()) }])?;
+        d.SetTitle(&HSTRING::from(title))?;
+        if let Err(e) = d.Show(Some(owner)) {
+            return if e.code() == ERROR_CANCELLED.to_hresult() { Ok(None) } else { Err(e) };
+        }
+        let p = d.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+        let s = p.to_string().unwrap_or_default();
+        CoTaskMemFree(Some(p.0 as *const _));
+        Ok(Some(PathBuf::from(s)))
+    }
+}
+
+/// The native folder picker. `None` when cancelled.
+pub fn pick_folder(owner: HWND, title: &str) -> windows::core::Result<Option<PathBuf>> {
+    // SAFETY: as above.
+    unsafe {
+        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+        d.SetOptions(d.GetOptions()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)?;
         d.SetTitle(&HSTRING::from(title))?;
         if let Err(e) = d.Show(Some(owner)) {
             return if e.code() == ERROR_CANCELLED.to_hresult() { Ok(None) } else { Err(e) };

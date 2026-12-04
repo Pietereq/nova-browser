@@ -96,6 +96,18 @@
     "allow-adblock-set-site",
     "allow-adblock-exceptions",
     "allow-adblock-remove-exception",
-    "allow-adblock-clear-stats"
+    "allow-adblock-clear-stats",
+    "allow-ext-prepare-store",
+    "allow-ext-prepare-file",
+    "allow-ext-prepare-folder",
+    "allow-ext-confirm",
+    "allow-ext-list",
+    "allow-ext-set-enabled",
+    "allow-ext-set-pinned",
+    "allow-ext-remove",
+    "allow-ext-open-popup",
+    "allow-ext-close-popup",
+    "allow-ext-update-now",
+    "allow-ext-accept-update"
   ]
 }

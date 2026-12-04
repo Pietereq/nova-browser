@@ -56,7 +56,7 @@
   }
 </script>
 
-<svelte:window onkeydown={(e) => shell.onKeydown(e)} />
+<svelte:window onkeydown={(e) => shell.onKeydown(e)} onpointerdown={() => shell.closeExtPopup()} />
 
 {#if shell.settings}
   <div class="app {shell.layout}" style:--sidebar-w={width}>

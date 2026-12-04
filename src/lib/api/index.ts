@@ -34,6 +34,9 @@ import type { VaultLocked } from "../bindings/VaultLocked";
 import type { VaultStatus } from "../bindings/VaultStatus";
 import type { AdblockStatus } from "../bindings/AdblockStatus";
 import type { PageBlock } from "../bindings/PageBlock";
+import type { ExtensionView } from "../bindings/ExtensionView";
+import type { PendingInstall } from "../bindings/PendingInstall";
+import type { UpdateReport } from "../bindings/UpdateReport";
 import { toApiError } from "./errors";
 
 export { ApiError, toApiError } from "./errors";
@@ -197,3 +200,24 @@ export const onAdblockCount = (handler: (tab: number, n: number) => void): Promi
   listen<[number, number]>("adblock://count", (e) => handler(e.payload[0], e.payload[1]));
 /** Lists or engine changed (download started/finished, rebuild). */
 export const onAdblockStatus = (handler: () => void): Promise<UnlistenFn> => listen<null>("adblock://status", () => handler());
+
+// ---- extensions (D-022) ----
+export const extList = (profileId: string) => call<ExtensionView[]>("ext_list", { profileId });
+export const extPrepareStore = (profileId: string, link: string) => call<PendingInstall>("ext_prepare_store", { profileId, link });
+export const extPrepareFile = (profileId: string) => call<PendingInstall | null>("ext_prepare_file", { profileId });
+export const extPrepareFolder = (profileId: string) => call<PendingInstall | null>("ext_prepare_folder", { profileId });
+export const extConfirm = (token: string, accept: boolean) => call<ExtensionView | null>("ext_confirm", { token, accept });
+export const extSetEnabled = (profileId: string, id: string, enabled: boolean) =>
+  call<void>("ext_set_enabled", { profileId, id, enabled });
+export const extSetPinned = (profileId: string, id: string, pinned: boolean) =>
+  call<void>("ext_set_pinned", { profileId, id, pinned });
+export const extRemove = (profileId: string, id: string) => call<void>("ext_remove", { profileId, id });
+export const extOpenPopup = (profileId: string, id: string, anchor: CssRect) =>
+  call<void>("ext_open_popup", { profileId, id, anchor });
+export const extClosePopup = () => call<void>("ext_close_popup");
+export const extUpdateNow = () => call<UpdateReport>("ext_update_now");
+export const extAcceptUpdate = (profileId: string, id: string) => call<ExtensionView>("ext_accept_update", { profileId, id });
+export const onExtensionsChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen<null>("extensions://changed", () => handler());
+export const onExtensionPopup = (handler: (open: boolean) => void): Promise<UnlistenFn> =>
+  listen<boolean>("extensions://popup", (e) => handler(e.payload));

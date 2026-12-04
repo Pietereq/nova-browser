@@ -32,6 +32,8 @@ pub enum Phase {
     ImportReal,
     /// Only the Stage 8 ad-blocking checks (quick runs while working on them).
     Adblock,
+    /// Only the Stage 9 extension checks.
+    Extensions,
 }
 
 #[derive(Debug, Clone)]
@@ -54,6 +56,7 @@ impl Mode {
                     "clean-check" => Some(Phase::CleanCheck),
                     "import-real" => Some(Phase::ImportReal),
                     "adblock" => Some(Phase::Adblock),
+                    "extensions" => Some(Phase::Extensions),
                     _ => None,
                 };
             } else if let Some(d) = a.strip_prefix("--selftest-dir=") {
@@ -160,6 +163,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
         Phase::CleanCheck => return clean_check(&app).await,
         Phase::ImportReal => return import_real(&app).await,
         Phase::Adblock => return adblock_only(&app).await,
+        Phase::Extensions => return extensions_only(&app).await,
     }
     let mut r = Report(vec![]);
     let started = Instant::now();
@@ -339,6 +343,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
     import_checks(&app, &mut r, main_hwnd).await;
     vault_checks(&app, &mut r, main_hwnd).await;
     adblock_checks(&app, &mut r, main_hwnd).await;
+    extension_checks(&app, &mut r, main_hwnd).await;
 
     finish(&app, r, started, "stage2-selftest.json").await;
 }
@@ -1910,4 +1915,389 @@ async fn adblock_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
         json!({"daily": daily}),
     );
     r.step("ui: Stage 8 window captures", None, json!(shots));
+}
+
+async fn extensions_only(app: &AppHandle) {
+    let started = Instant::now();
+    let mut r = Report(vec![]);
+    let ok = wait_ui(app).await;
+    r.step("ipc: UI ready", Some(ok), json!({}));
+    let main_hwnd = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize).unwrap_or(0);
+    sleep(1500).await;
+    extension_checks(app, &mut r, main_hwnd).await;
+    finish(app, r, started, "stage9-extensions.json").await;
+}
+
+fn shot9(main_hwnd: isize, name: &str) -> String {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("test-results").join("stage9-ui");
+    let _ = std::fs::create_dir_all(&dir);
+    diag::capture_window(main_hwnd, &dir.join(format!("{name}.png"))).unwrap_or_else(|e| e)
+}
+
+/// Public key of the local test extension (test fixture; nothing is signed with it).
+const TEST_EXT_KEY: &str = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArGSiS+8AohD1aDECmJ6q+dawZwIeCmfARgCUXYmElTfp1ojsI8zTld07XYVQY/jwtRugC5M1pYMfJSpeNjxPkW7+vh60DrL27DdL5ihVnI6kNor4YwunKcwSkU7pfbRAtpzXoKd4/14yM6eREnwFH/8A8P87Cb53eVz1UIHmRp9Yk+ey6/R0hoK6N9PtmTRBxzIS1hsc5h0HKTqbLknKnE1HDl9nrhfa7Cn2GkOMShOEhRtc5SsYQfvdRjLb2/QiCha0YpqiEZ8F7MGUpmmMxooDJfIrC4Krl5vvUb9Fk71MyHplgeaHdwV9CCsKiHXBzQTetc9zvqaZF2SvQ1+KiQIDAQAB";
+const TEST_EXT_ID: &str = "edheipkmmndhdpekfcdkhmblakhppemd";
+
+/// Writes the local test extension (MV3: storage, a content script on example.com, a popup).
+fn write_test_extension(dir: &std::path::Path, version: &str) {
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir).unwrap();
+    let manifest = json!({
+        "manifest_version": 3, "name": "NOVA Test Extension", "version": version, "key": TEST_EXT_KEY,
+        "permissions": ["storage"],
+        "action": {"default_popup": "popup.html", "default_title": "NOVA test"},
+        "content_scripts": [{"matches": ["https://example.com/*"], "js": ["content.js"], "run_at": "document_end"}]
+    });
+    std::fs::write(dir.join("manifest.json"), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+    std::fs::write(dir.join("content.js"), format!("document.documentElement.dataset.novaExt = '{version}';")).unwrap();
+    std::fs::write(
+        dir.join("popup.html"),
+        format!("<!doctype html><meta charset=utf-8><body style=\"margin:0\"><div id=box style=\"width:260px;height:150px;padding:8px\">NOVA test popup {version}</div>"),
+    )
+    .unwrap();
+}
+
+/// Stage 9: extensions (D-022) in the real app.
+async fn extension_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
+    use crate::extensions::{self as ext, ExtState};
+    let core = app.state::<AppCore>();
+    let st = app.state::<ExtState>();
+    let mut shots = vec![];
+    let Some(profile) = core.browser().current_profile() else {
+        r.step("extensions: profile", Some(false), json!({}));
+        return;
+    };
+    let anchor = crate::core::CssRect { x: 900.0, y: 40.0, width: 30.0, height: 30.0 };
+    let tmp = core.paths.root.join("selftest-ext");
+
+    // 1. Local folder install with consent.
+    write_test_extension(&tmp, "1.0");
+    let t = Instant::now();
+    let pending = ext::prepare_folder_path(app.clone(), profile, tmp.clone()).await;
+    let Ok(pending) = pending else {
+        r.step("extensions: local folder prepared", Some(false), json!({"error": format!("{:?}", pending.err())}));
+        return;
+    };
+    let perms = format!("{:?} {:?}", pending.manifest.permissions, pending.manifest.sites);
+    let installed = ext::ext_confirm(app.clone(), pending.token.clone(), true).await;
+    let list = ext::ext_list(app.clone(), profile).await.unwrap_or_default();
+    let me = list.iter().find(|e| e.id == TEST_EXT_ID);
+    r.step(
+        "extensions: unpacked folder → consent data → installed in the profile, id fixed by the manifest key, enabled",
+        Some(installed.is_ok() && me.is_some_and(|e| e.enabled && !e.broken && e.has_popup)),
+        json!({"permissions": perms, "ms": round(t.elapsed().as_secs_f64() * 1000.0), "error": installed.err().map(|e| e.message)}),
+    );
+
+    // 2. Content script runs on example.com.
+    ui_eval(app, "window.__novaShell.go('https://example.com/')");
+    until(15_000, || {
+        let b = core.browser();
+        b.strip.active_tab().is_some_and(|t| t.url.starts_with("https://example.com") && t.view.is_some())
+            && !b.active_loading()
+    })
+    .await;
+    sleep(1500).await;
+    let page = core.browser().strip.active_tab().and_then(|t| t.view);
+    let marker = match page {
+        Some(v) => run_js(app, v, "document.documentElement.dataset.novaExt || ''").await,
+        None => "no view".into(),
+    };
+    r.step("extensions: content script ran on the matching page", Some(marker == "\"1.0\""), json!({"marker": marker}));
+
+    // 3. Popup: opens as a view of the profile, sizes to its content, chrome.storage works.
+    let opened = ext::ext_open_popup(app.clone(), profile, TEST_EXT_ID.into(), anchor).await;
+    sleep(2500).await;
+    let popup = st.popup_view();
+    let (text, stored) = match popup {
+        Some(v) => {
+            let text = run_js(app, v, "document.body.innerText").await;
+            let _ = run_js(app, v, "(chrome.storage.local.set({nova: 'kept'}), 1)").await;
+            sleep(500).await;
+            let _ = run_js(
+                app,
+                v,
+                "(chrome.storage.local.get('nova').then(x => window.__novaProbe = x.nova || 'missing'), 1)",
+            )
+            .await;
+            sleep(500).await;
+            (text, run_js(app, v, "window.__novaProbe || ''").await)
+        }
+        None => (String::new(), String::new()),
+    };
+    // Children are listed top first: the popup is the topmost content host.
+    let size =
+        diag::child_windows(main_hwnd).into_iter().find(|c| c.class == "NovaContentHost" && c.visible).map(|c| c.rect);
+    shots.push(shot9(main_hwnd, "1-test-popup"));
+    r.step(
+        "extensions: popup opens in its own view, sized to the page, chrome.storage works",
+        Some(opened.is_ok() && text.contains("NOVA test popup 1.0") && stored == "\"kept\""),
+        json!({"text": text, "storage": stored, "host_rect": format!("{size:?}")}),
+    );
+
+    // 4. A new version (the same code path as an automatic update): replaced in place, data kept.
+    ext::close_popup(app).await;
+    write_test_extension(&tmp, "2.0");
+    let p2 = ext::prepare_folder_path(app.clone(), profile, tmp.clone()).await;
+    let replaces = p2.as_ref().ok().and_then(|p| p.replaces.clone());
+    let up = match p2 {
+        Ok(p) => ext::ext_confirm(app.clone(), p.token, true).await.map(|_| ()),
+        Err(e) => Err(e),
+    };
+    let _ = ext::ext_open_popup(app.clone(), profile, TEST_EXT_ID.into(), anchor).await;
+    sleep(2000).await;
+    let (text2, kept) = match st.popup_view() {
+        Some(v) => {
+            let t = run_js(app, v, "document.body.innerText").await;
+            let _ = run_js(app, v, "(window.__novaProbe = '', chrome.storage.local.get('nova').then(x => window.__novaProbe = x.nova || 'missing'), 1)").await;
+            sleep(600).await;
+            (t, run_js(app, v, "window.__novaProbe || ''").await)
+        }
+        None => (String::new(), String::new()),
+    };
+    ext::close_popup(app).await;
+    ui_eval(app, "window.__novaShell.history('reload')");
+    sleep(2500).await;
+    let marker2 = match page {
+        Some(v) => run_js(app, v, "document.documentElement.dataset.novaExt || 'none'").await,
+        None => String::new(),
+    };
+    let ver = ext::ext_list(app.clone(), profile)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .find(|e| e.id == TEST_EXT_ID)
+        .map(|e| e.version);
+    r.step(
+        "extensions: new version replaces the old one in place (same id): popup and content script updated, data kept",
+        Some(up.is_ok() && replaces.as_deref() == Some("1.0") && ver.as_deref() == Some("2.0") && text2.contains("2.0") && kept == "\"kept\"" && marker2 == "\"2.0\""),
+        json!({"replaces": replaces, "version": ver, "popup": text2, "content_script": marker2, "storage_after": kept, "error": up.err().map(|e| e.message)}),
+    );
+
+    // 5. Disable / enable.
+    let off = ext::ext_set_enabled(app.clone(), profile, TEST_EXT_ID.into(), false).await;
+    ui_eval(app, "window.__novaShell.history('reload')");
+    sleep(2500).await;
+    let m_off = match page {
+        Some(v) => run_js(app, v, "document.documentElement.dataset.novaExt || 'none'").await,
+        None => String::new(),
+    };
+    let on = ext::ext_set_enabled(app.clone(), profile, TEST_EXT_ID.into(), true).await;
+    ui_eval(app, "window.__novaShell.history('reload')");
+    sleep(2500).await;
+    let m_on = match page {
+        Some(v) => run_js(app, v, "document.documentElement.dataset.novaExt || 'none'").await,
+        None => String::new(),
+    };
+    r.step(
+        "extensions: disabled → content script stops; enabled → runs again",
+        Some(off.is_ok() && on.is_ok() && m_off == "\"none\"" && m_on == "\"2.0\""),
+        json!({"disabled": m_off, "enabled": m_on}),
+    );
+
+    // 6. Remove: gone from the engine, the records and the disk.
+    let dir = nova_data::extensions::get(&core.profile_db(profile).unwrap(), TEST_EXT_ID).ok().flatten().map(|r| r.dir);
+    let removed = ext::ext_remove(app.clone(), profile, TEST_EXT_ID.into()).await;
+    let still = ext::ext_list(app.clone(), profile).await.unwrap_or_default().iter().any(|e| e.id == TEST_EXT_ID);
+    let folder_left =
+        dir.is_some_and(|d| core.paths.root.join("Extensions").join(profile.simple().to_string()).join(d).exists());
+    r.step(
+        "extensions: removed from the engine, the profile records and the disk",
+        Some(removed.is_ok() && !still && !folder_left),
+        json!({"folder_left": folder_left}),
+    );
+
+    // 7. A tampered package is refused before any consent screen.
+    let bad = ext::ext_prepare_store(
+        app.clone(),
+        profile,
+        "https://chromewebstore.google.com/detail/x/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
+    )
+    .await;
+    r.step(
+        "extensions: unknown store id refused (no package, nothing installed)",
+        Some(bad.is_err()),
+        json!({"error": bad.err().map(|e| e.message)}),
+    );
+
+    // 8. Real store extensions (same set as the Stage 1 PoC), installed through store links.
+    let set = [
+        ("uBlock Origin Lite", "ddkjiahejlhfcafbddmgiahcphecmpfh"),
+        ("Dark Reader", "eimadpbcbfnmbkopoojfekhnkhdbieeh"),
+        ("Bitwarden", "nngceckbapebfimnlniiiahkandclblb"),
+        ("React Developer Tools", "fmkadmapgofadopljbjfkapdkoienihi"),
+    ];
+    let mut rows = vec![];
+    for (name, id) in set {
+        let t = Instant::now();
+        let link = format!("https://chromewebstore.google.com/detail/x/{id}");
+        let res = match ext::ext_prepare_store(app.clone(), profile, link).await {
+            Ok(p) => {
+                let perms = p.manifest.permissions.clone();
+                let ad = p.is_ad_blocker;
+                ext::ext_confirm(app.clone(), p.token, true).await.map(|v| (v, perms, ad))
+            }
+            Err(e) => Err(e),
+        };
+        let ms = round(t.elapsed().as_secs_f64() * 1000.0);
+        match res {
+            Ok((Some(v), perms, ad)) => rows.push(json!({"name": name, "ok": v.id == id && v.enabled, "version": v.version, "install_ms": ms, "permissions": format!("{perms:?}"), "ad_blocker_note": ad})),
+            Ok((None, ..)) => rows.push(json!({"name": name, "ok": false})),
+            Err(e) => rows.push(json!({"name": name, "ok": false, "error": e.message})),
+        }
+    }
+    r.step(
+        "extensions: store installs (Chrome Web Store links): CRX3 verified, store id kept, enabled",
+        Some(rows.iter().all(|r| r["ok"] == true)),
+        json!(rows),
+    );
+
+    // 9. They work: Dark Reader styles a page; popups of all four open with content.
+    sleep(3000).await; // welcome tabs opened by the extensions arrive first
+    ui_eval(app, "window.__novaShell.openInNewTab('https://www.iana.org/help/example-domains')");
+    until(15_000, || {
+        let b = core.browser();
+        b.strip.active_tab().is_some_and(|t| t.url.starts_with("https://www.iana.org") && t.view.is_some())
+            && !b.active_loading()
+    })
+    .await;
+    sleep(2500).await;
+    let page = core.browser().strip.active_tab().and_then(|t| t.view);
+    let dark = match page {
+        Some(v) => run_js(app, v, "!!document.querySelector('style[class*=darkreader], meta[name=darkreader]')").await,
+        None => String::new(),
+    };
+    let tabs_open = core.browser().strip.tabs().iter().map(|t| t.url.clone()).collect::<Vec<_>>();
+    // What a popup sees as "the active tab" (tab-aware extensions depend on it).
+    let _ = ext::ext_open_popup(app.clone(), profile, "eimadpbcbfnmbkopoojfekhnkhdbieeh".into(), anchor).await;
+    sleep(2000).await;
+    let seen = match st.popup_view() {
+        Some(v) => {
+            let _ = run_js(app, v, "(window.__novaProbe = '', Promise.all([chrome.tabs.query({active: true, currentWindow: true}), chrome.tabs.query({}), chrome.windows.getAll()]).then(([a, all, w]) => window.__novaProbe = JSON.stringify({active: a.map(t => t.url || t.pendingUrl || '?'), all: all.length, windows: w.length})), 1)").await;
+            sleep(800).await;
+            run_js(app, v, "window.__novaProbe || ''").await
+        }
+        None => String::new(),
+    };
+    ext::close_popup(app).await;
+    r.step(
+        "INFO extensions: what popups see through chrome.tabs / chrome.windows",
+        None,
+        json!({"seen": seen, "nova_tabs": tabs_open}),
+    );
+    let mut pops = vec![];
+    for (name, id) in set {
+        let opened = ext::ext_open_popup(app.clone(), profile, id.into(), anchor).await;
+        sleep(3000).await;
+        let n = match st.popup_view() {
+            Some(v) => run_js(app, v, "document.querySelectorAll('*').length").await,
+            None => "0".into(),
+        };
+        if name == "Dark Reader" {
+            shots.push(shot9(main_hwnd, "2-dark-reader-popup"));
+        }
+        pops.push(json!({"name": name, "opened": opened.is_ok(), "elements": n.parse::<u32>().unwrap_or(0), "error": opened.err().map(|e| e.message)}));
+        ext::close_popup(app).await;
+    }
+    r.step(
+        "extensions: Dark Reader content script works; all four popups open with content",
+        Some(dark == "true" && pops.iter().all(|p| p["opened"] == true && p["elements"].as_u64().unwrap_or(0) > 5)),
+        json!({"dark_reader_style": dark, "popups": pops}),
+    );
+
+    // 10. Update check against the stores' update service (nothing newer expected right after install).
+    let rep = ext::ext_update_now(app.clone()).await;
+    r.step(
+        "extensions: update check through the store update service answers for every store extension",
+        Some(rep.as_ref().is_ok_and(|x| x.checked == 4 && x.errors.is_empty())),
+        json!(rep.ok()),
+    );
+
+    // 11. The UI: pin → icon by the address bar → popup; popups close on a click in the UI, on page focus and on a
+    // tab switch; the puzzle menu opens popups; a store link shows the consent screen, leaving it declines.
+    let dr = "eimadpbcbfnmbkopoojfekhnkhdbieeh";
+    let is_pinned = || async {
+        ext::ext_list(app.clone(), profile)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .find(|e| e.id == dr)
+            .is_some_and(|e| e.pinned)
+    };
+    ui_eval(app, &format!("window.__novaShell.setExtPinned('{dr}', true)"));
+    sleep(1500).await;
+    let pinned = is_pinned().await;
+    shots.push(shot9(main_hwnd, "3-pinned-icon"));
+    let click_pin = "document.querySelector('.strip button.ext')?.click()";
+    ui_eval(app, click_pin);
+    sleep(2500).await;
+    let from_pin = st.popup_view().is_some();
+    shots.push(shot9(main_hwnd, "4-pinned-popup"));
+    ui_eval(app, "window.dispatchEvent(new PointerEvent('pointerdown'))");
+    sleep(1000).await;
+    let by_click = st.popup_view().is_none();
+    ui_eval(app, click_pin);
+    sleep(2500).await;
+    let again = st.popup_view().is_some();
+    if let Some(v) = page {
+        let _ = bridge::call(app, move |h| h.focus(v)).await;
+    }
+    sleep(1000).await;
+    let by_focus = st.popup_view().is_none();
+    ui_eval(app, click_pin);
+    sleep(2500).await;
+    let again2 = st.popup_view().is_some();
+    ui_eval(app, "window.__novaShell.activate(window.__novaShell.tabs[0].id)");
+    sleep(1200).await;
+    let by_tab = st.popup_view().is_none();
+    let back = core.browser().strip.tabs().iter().find(|t| t.view == page).map(|t| t.id);
+    if let Some(t) = back {
+        ui_eval(app, &format!("window.__novaShell.activate({t})"));
+        sleep(1500).await;
+    }
+    r.step(
+        "extensions UI: pinned icon opens the popup; it closes on a click in the UI, on page focus and on a tab switch",
+        Some(pinned && from_pin && by_click && again && by_focus && again2 && by_tab),
+        json!({"pinned": pinned, "opened_from_pin": from_pin, "closed_by_ui_click": by_click, "closed_by_page_focus": by_focus, "closed_by_tab_switch": by_tab}),
+    );
+
+    ui_eval(app, "document.querySelector('.strip button.puzzle')?.click()");
+    sleep(1500).await;
+    shots.push(shot9(main_hwnd, "5-puzzle-menu"));
+    ui_eval(app, "document.querySelector('.pop li button.item')?.click()");
+    sleep(2500).await;
+    let from_menu = st.popup_view().is_some();
+    ext::close_popup(app).await;
+    sleep(500).await;
+    r.step("extensions UI: the puzzle menu lists extensions and opens a popup", Some(from_menu), json!({}));
+
+    let before = st.pending_count();
+    ui_eval(app, "window.__novaShell.prepareStoreLink('https://chromewebstore.google.com/detail/x/ddkjiahejlhfcafbddmgiahcphecmpfh')");
+    until(20_000, || st.pending_count() > before).await;
+    sleep(1500).await;
+    let waiting = st.pending_count();
+    shots.push(shot9(main_hwnd, "6-consent"));
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    until(5_000, || st.pending_count() == before).await;
+    let after = st.pending_count();
+    let staging = core.paths.root.join("Extensions").join("staging");
+    let left = || {
+        std::fs::read_dir(&staging)
+            .map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect::<Vec<_>>())
+            .unwrap_or_default()
+    };
+    until(5_000, || left().is_empty()).await;
+    let staging_left = left();
+    r.step(
+        "extensions UI: a store link shows the consent screen; closing it declines (staged files deleted)",
+        Some(waiting == before + 1 && after == before && staging_left.is_empty()),
+        json!({"waiting": waiting, "after_close": after, "staging_left": staging_left}),
+    );
+
+    ui_eval(app, "window.__novaShell.openOverlay('extensions')");
+    sleep(1500).await;
+    shots.push(shot9(main_hwnd, "7-panel"));
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    sleep(800).await;
+    let _ = std::fs::remove_dir_all(&tmp);
+    r.step("ui: Stage 9 window captures", None, json!(shots));
 }
