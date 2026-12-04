@@ -3,7 +3,7 @@
   type Name =
     | "back" | "forward" | "reload" | "stop" | "lock" | "globe" | "settings" | "sidebar" | "plus" | "close" | "warning" | "info"
     | "star" | "starFill" | "clock" | "pin" | "reopen" | "folder" | "chevron" | "import"
-    | "key" | "copy" | "eye" | "eyeOff" | "dice" | "trash" | "unlock";
+    | "key" | "copy" | "eye" | "eyeOff" | "dice" | "trash" | "unlock" | "shield" | "shieldOff";
   let { name }: { name: Name } = $props();
 </script>
 
@@ -34,7 +34,9 @@
   {:else if name === "eyeOff"}<path d="M1.8 8S4 3.8 8 3.8 14.2 8 14.2 8 12 12.2 8 12.2 1.8 8 1.8 8z" /><path d="m3 13 10-10" />
   {:else if name === "dice"}<rect x="2.5" y="2.5" width="11" height="11" rx="2.5" /><path d="M5.6 5.6v.1M10.4 5.6v.1M8 8v.1M5.6 10.4v.1M10.4 10.4v.1" />
   {:else if name === "trash"}<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" />
-  {:else if name === "unlock"}<rect x="3.5" y="7" width="9" height="6.5" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 4.8-1" />{/if}
+  {:else if name === "unlock"}<rect x="3.5" y="7" width="9" height="6.5" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 4.8-1" />
+  {:else if name === "shield"}<path d="M8 1.8 13 3.6v4c0 3.1-2.1 5.4-5 6.6-2.9-1.2-5-3.5-5-6.6v-4z" />
+  {:else if name === "shieldOff"}<path d="M8 1.8 13 3.6v4c0 3.1-2.1 5.4-5 6.6-2.9-1.2-5-3.5-5-6.6v-4z" /><path d="m2.5 13.5 11-11" />{/if}
 </svg>
 
 <style>

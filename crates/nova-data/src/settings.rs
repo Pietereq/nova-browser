@@ -213,7 +213,11 @@ impl Settings {
             return Err(DataError::invalid("vault.autolockMinutes", format!("must be 1–{AUTOLOCK_MAX_MINUTES}")));
         }
         let l = &self.adblock.lists;
-        let well_formed = |id: &String| !id.is_empty() && id.len() <= 32 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+        let well_formed = |id: &String| {
+            !id.is_empty()
+                && id.len() <= 32
+                && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        };
         if l.len() > 20 || !l.iter().all(well_formed) || (1..l.len()).any(|i| l[..i].contains(&l[i])) {
             return Err(DataError::invalid("adblock.lists", "list ids"));
         }

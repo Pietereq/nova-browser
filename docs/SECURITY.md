@@ -99,6 +99,16 @@ each entry: AES-256-GCM(VK, nonce=96-bit random, AAD = entry_id || schema_versio
   we offer **to delete the CSV** (normal delete + reminder about Recycle Bin / cloud sync folders); we never copy the CSV elsewhere.
 - Source DBs are opened **read-only from a temp copy**, never modified.
 
+## 4a. Ad blocking (D-021)
+- Filter lists are untrusted input: downloaded over HTTPS only, size-limited (20 MB), must be UTF-8 list text (HTML
+  error pages are refused), parsed by the `adblock` crate. A bad download keeps the previous list.
+- Cosmetic rules become CSS only; selectors with `{ } ; < \ @` are dropped so a rule cannot close the style block or
+  add at-rules. No scriptlets and no list JavaScript run in pages.
+- The top-level document is never blocked, so a broken list cannot make a site unreachable; per-site exceptions
+  turn blocking off.
+- Privacy: list servers see the IP address once a day. Only daily totals are stored, never URLs or sites (except the
+  sites the user chose to exempt, in that profile's database).
+
 ## 5. Security tests (per stage)
 - IPC: content webview attempts to call `__TAURI__`/`invoke` → must fail.
 - Scheme policy unit tests (table-driven).

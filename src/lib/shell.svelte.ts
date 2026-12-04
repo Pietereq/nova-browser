@@ -32,7 +32,8 @@ export type OverlayKind =
   | "import"
   | "passwords"
   | "logins"
-  | "vault";
+  | "vault"
+  | "shield";
 
 export type Notice = {
   kind: "error" | "info";
@@ -95,6 +96,12 @@ class Shell {
   afterUnlock: (() => unknown) | null = null;
   /** Where the login list opens (under the address bar). */
   loginsAnchor = $state<CssRect>(ZERO);
+  /** Blocked requests on the active tab's page (D-021), pushed by Rust; `tab` says which tab it belongs to. */
+  blocked = $state<{ tab: number; n: number }>({ tab: -1, n: 0 });
+  /** Bumped on `adblock://status` so open views reload the list state. */
+  adblockTick = $state(0);
+  /** Settings section to scroll to when the panel opens (cleared by the panel). */
+  settingsFocus = $state<"adblock" | null>(null);
 
   #overlaySeq = 0;
 
@@ -129,6 +136,8 @@ class Shell {
       this.vault = { ...this.vault, unlocked: false };
       if (this.overlay === "passwords" || this.overlay === "logins") void this.closeOverlay();
     });
+    await api.onAdblockCount((tab, n) => (this.blocked = { tab, n }));
+    await api.onAdblockStatus(() => this.adblockTick++);
     await api.onSaveOffer((o) => {
       const what = o.username ? `${o.site} (${o.username})` : o.site;
       this.notice = {
@@ -530,6 +539,25 @@ class Shell {
   async lockVault() {
     await this.#call(api.vaultLock());
     await this.refreshVault();
+  }
+
+  // ---- ad blocking (D-021) ----
+
+  /** The shield popover under the address bar (shares the login list's anchor). */
+  async openShield(anchor: CssRect) {
+    this.loginsAnchor = anchor;
+    await this.switchOverlay("shield");
+  }
+
+  /** Turns blocking off or on for the active tab's site, then reloads the page so the change applies. */
+  async setSiteBlocking(allowed: boolean) {
+    try {
+      await api.adblockSetSite(allowed);
+      await this.closeOverlay();
+      await this.history("reload");
+    } catch (e) {
+      this.#fail(e);
+    }
   }
 
   // ---- address-bar suggestions ----

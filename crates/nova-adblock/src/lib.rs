@@ -38,7 +38,12 @@ pub struct ListDef {
 }
 
 pub const LISTS: &[ListDef] = &[
-    ListDef { id: "easylist", name: "EasyList (reklamy)", url: "https://easylist.to/easylist/easylist.txt", default: true },
+    ListDef {
+        id: "easylist",
+        name: "EasyList (reklamy)",
+        url: "https://easylist.to/easylist/easylist.txt",
+        default: true,
+    },
     ListDef {
         id: "easyprivacy",
         name: "EasyPrivacy (śledzenie)",
@@ -84,7 +89,8 @@ pub fn validate_list(bytes: &[u8]) -> Result<String> {
     let text = std::str::from_utf8(bytes).map_err(|_| AdblockError::NotAList)?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let head: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).take(50).collect();
-    let looks = head.first().is_some_and(|l| l.starts_with("[Adblock")) || head.iter().filter(|l| l.starts_with('!')).count() >= 2;
+    let looks = head.first().is_some_and(|l| l.starts_with("[Adblock"))
+        || head.iter().filter(|l| l.starts_with('!')).count() >= 2;
     if !looks || text.lines().count() < 10 || text.trim_start().starts_with('<') {
         return Err(AdblockError::NotAList);
     }
@@ -333,7 +339,10 @@ mod tests {
         assert!(b.should_block("https://tracker.example/p.gif", "https://news.example/", "image"));
         assert!(!b.should_block("https://tracker.example/p.gif", "https://tracker.example/", "image"), "first party");
         assert!(!b.should_block("https://news.example/app.js", "https://news.example/", "script"));
-        assert!(!Blocker::new(Path::new("x")).should_block("https://ads.example/", "https://a/", "script"), "no engine");
+        assert!(
+            !Blocker::new(Path::new("x")).should_block("https://ads.example/", "https://a/", "script"),
+            "no engine"
+        );
     }
 
     #[test]
@@ -349,7 +358,13 @@ mod tests {
 
     #[test]
     fn hide_css_drops_anything_that_could_escape_the_rule() {
-        let css = hide_css(&[".ad".into(), "div > .x".into(), "a{color:red}".into(), "x</style><script>".into(), "@import".into()]);
+        let css = hide_css(&[
+            ".ad".into(),
+            "div > .x".into(),
+            "a{color:red}".into(),
+            "x</style><script>".into(),
+            "@import".into(),
+        ]);
         assert_eq!(css, ".ad,div > .x{display:none!important}\n");
         assert_eq!(hide_css(&[]), "");
     }
@@ -370,5 +385,36 @@ mod tests {
         let st = again.status(&["easylist".into()]);
         assert!(st.iter().any(|s| s.id == "easylist" && s.enabled && s.rules == 7 && s.updated_at.is_some()));
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// Matching speed with the real downloaded lists. Run with
+    /// `NOVA_ADBLOCK_DIR=<data>/AdBlock cargo test -p nova-adblock --release -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn bench_real_lists() {
+        let dir = std::env::var("NOVA_ADBLOCK_DIR").expect("NOVA_ADBLOCK_DIR");
+        let b = Blocker::new(Path::new(&dir));
+        let ids: Vec<String> = default_lists();
+        let t = std::time::Instant::now();
+        assert!(b.load(&ids).unwrap());
+        let load_ms = t.elapsed().as_secs_f64() * 1000.0;
+        let page = "https://news.example.com/article";
+        let urls = [
+            ("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", "script"),
+            ("https://www.googletagmanager.com/gtm.js?id=GTM-XXXX", "script"),
+            ("https://news.example.com/style.css", "stylesheet"),
+            ("https://upload.wikimedia.org/wikipedia/commons/a/a9/Example.jpg", "image"),
+            ("https://cdn.jsdelivr.net/npm/vue@3/dist/vue.global.js", "script"),
+            ("https://fonts.gstatic.com/s/roboto/v30/font.woff2", "font"),
+        ];
+        let t = std::time::Instant::now();
+        let mut n = 0;
+        for _ in 0..5000 {
+            for (u, k) in urls {
+                n += b.should_block(u, page, k) as u32;
+            }
+        }
+        let us = t.elapsed().as_secs_f64() * 1e6 / (5000.0 * urls.len() as f64);
+        println!("engine load {load_ms:.1} ms, matching {us:.2} us/request, blocked {n}");
     }
 }

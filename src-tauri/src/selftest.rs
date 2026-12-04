@@ -30,6 +30,8 @@ pub enum Phase {
     /// Stage 6, with the owner's consent: reads the real Chrome and Edge profiles of this Windows user into a
     /// throwaway in-memory database. Only counts and timings are written.
     ImportReal,
+    /// Only the Stage 8 ad-blocking checks (quick runs while working on them).
+    Adblock,
 }
 
 #[derive(Debug, Clone)]
@@ -51,6 +53,7 @@ impl Mode {
                     "crash-restore" => Some(Phase::CrashRestore),
                     "clean-check" => Some(Phase::CleanCheck),
                     "import-real" => Some(Phase::ImportReal),
+                    "adblock" => Some(Phase::Adblock),
                     _ => None,
                 };
             } else if let Some(d) = a.strip_prefix("--selftest-dir=") {
@@ -156,6 +159,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
         Phase::CrashRestore => return crash_restore(&app).await,
         Phase::CleanCheck => return clean_check(&app).await,
         Phase::ImportReal => return import_real(&app).await,
+        Phase::Adblock => return adblock_only(&app).await,
     }
     let mut r = Report(vec![]);
     let started = Instant::now();
@@ -334,6 +338,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
     split_checks(&app, &mut r, main_hwnd, scale).await;
     import_checks(&app, &mut r, main_hwnd).await;
     vault_checks(&app, &mut r, main_hwnd).await;
+    adblock_checks(&app, &mut r, main_hwnd).await;
 
     finish(&app, r, started, "stage2-selftest.json").await;
 }
@@ -1593,4 +1598,305 @@ async fn vault_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
     );
     vs.lock_now();
     r.step("ui: Stage 7 window captures", None, json!(shots));
+}
+
+async fn adblock_only(app: &AppHandle) {
+    let started = Instant::now();
+    let mut r = Report(vec![]);
+    let ok = wait_ui(app).await;
+    r.step("ipc: UI ready", Some(ok), json!({}));
+    let main_hwnd = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize).unwrap_or(0);
+    sleep(1500).await;
+    adblock_checks(app, &mut r, main_hwnd).await;
+    finish(app, r, started, "stage8-adblock.json").await;
+}
+
+fn shot8(main_hwnd: isize, name: &str) -> String {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("test-results").join("stage8-ui");
+    let _ = std::fs::create_dir_all(&dir);
+    diag::capture_window(main_hwnd, &dir.join(format!("{name}.png"))).unwrap_or_else(|e| e)
+}
+
+/// Starts a page script that sets `window.__novaProbe` when done, then polls for it (max 15 s).
+async fn run_probe(app: &AppHandle, view: ViewId, start: &'static str) -> String {
+    let _ = run_js(app, view, start).await;
+    for _ in 0..60 {
+        sleep(250).await;
+        let v = run_js(app, view, "window.__novaProbe || ''").await;
+        let v: String = serde_json::from_str(&v).unwrap_or_default();
+        if !v.is_empty() {
+            return v;
+        }
+    }
+    "timeout".into()
+}
+
+/// Navigates the active tab and returns (ms to NavigationCompleted, blocked on that page).
+async fn timed_load(app: &AppHandle, url: &str) -> Option<(f64, u32)> {
+    use crate::adblock::AdblockState;
+    let core = app.state::<AppCore>();
+    let view = core.browser().strip.active_tab().and_then(|t| t.view)?;
+    // Clear the counter of the previous page, then navigate and wait for the engine's completion signal.
+    let t = Instant::now();
+    let u = url.to_string();
+    bridge::call(app, move |h| h.navigate(view, &u)).await.ok()?.ok()?;
+    until(5000, || core.browser().active_loading()).await;
+    let want = url.to_string();
+    let done = until(30_000, || {
+        let b = core.browser();
+        b.strip.active_tab().is_some_and(|t| t.url.starts_with(&want[..want.len().min(20)])) && !b.active_loading()
+    })
+    .await;
+    let ms = t.elapsed().as_secs_f64() * 1000.0;
+    sleep(1500).await; // late requests (ads load after the page) still count
+    let url_now = core.browser().strip.active_tab().map(|t| t.url.clone()).unwrap_or_default();
+    let n = app.state::<AdblockState>().page_count(Some(view), &url_now);
+    done.then_some((ms, n))
+}
+
+/// Stage 8: ad blocking (D-021) with real lists from the internet.
+async fn adblock_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
+    use crate::adblock::{self, AdblockState};
+    use std::sync::atomic::Ordering;
+    let core = app.state::<AppCore>();
+    let st = app.state::<AdblockState>();
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    sleep(300).await;
+    let mut shots = vec![];
+
+    // 1. Download the three default lists (WinHTTP) and build the engine.
+    let mem_before = diag::snapshot().app_private_mb;
+    let t = Instant::now();
+    {
+        let a = app.clone();
+        tauri::async_runtime::spawn_blocking(move || adblock::update_lists(&a, false)).await.ok();
+    }
+    let ready = until(120_000, || st.blocker.is_loaded() && !st.is_updating()).await;
+    let lists = st.blocker.status(&core.settings().adblock.lists);
+    let mem_after = diag::snapshot().app_private_mb;
+    let err = st.last_error();
+    r.step(
+        "adblock: default lists downloaded over HTTPS (WinHTTP), validated, engine built",
+        Some(ready && err.is_none() && lists.iter().filter(|l| l.enabled).all(|l| l.updated_at.is_some() && l.rules > 1000)),
+        json!({
+            "seconds": round(t.elapsed().as_secs_f64()),
+            "lists": lists.iter().filter(|l| l.enabled).map(|l| json!({"id": l.id, "rules": l.rules})).collect::<Vec<_>>(),
+            "error": err,
+            "app_private_mb_before": round(mem_before),
+            "app_private_mb_after": round(mem_after),
+        }),
+    );
+    let engine_bin =
+        std::fs::metadata(core.paths.root.join("AdBlock").join("engine.bin")).map(|m| m.len()).unwrap_or(0);
+    let t = Instant::now();
+    let cached = st.blocker.load(&core.settings().adblock.lists).unwrap_or(false);
+    r.step(
+        "adblock: engine cache on disk loads without downloading",
+        Some(cached && engine_bin > 0),
+        json!({"engine_bin_kb": engine_bin / 1024, "load_ms": round(t.elapsed().as_secs_f64() * 1000.0)}),
+    );
+
+    // 2. Matching: known ad/tracker URLs are blocked, ordinary resources are not.
+    let page = "https://news.example.com/article";
+    let bad = [
+        ("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", "script"),
+        ("https://www.googletagmanager.com/gtm.js?id=GTM-XXXX", "script"),
+        ("https://www.google-analytics.com/analytics.js", "script"),
+        ("https://securepubads.g.doubleclick.net/tag/js/gpt.js", "script"),
+        ("https://connect.facebook.net/en_US/fbevents.js", "script"),
+        ("https://static.criteo.net/js/ld/publishertag.js", "script"),
+        ("https://gemius.pl/gemius.js", "script"),
+    ];
+    let good = [
+        ("https://news.example.com/style.css", "stylesheet"),
+        ("https://upload.wikimedia.org/wikipedia/commons/a/a9/Example.jpg", "image"),
+        ("https://cdn.jsdelivr.net/npm/vue@3/dist/vue.global.js", "script"),
+        ("https://fonts.gstatic.com/s/roboto/v30/font.woff2", "font"),
+        ("https://www.youtube.com/embed/abc", "sub_frame"),
+    ];
+    let missed: Vec<&str> = bad.iter().filter(|(u, k)| !st.blocker.should_block(u, page, k)).map(|(u, _)| *u).collect();
+    let wrong: Vec<&str> = good.iter().filter(|(u, k)| st.blocker.should_block(u, page, k)).map(|(u, _)| *u).collect();
+    r.step(
+        "adblock: known ad and tracker URLs blocked, ordinary resources allowed",
+        Some(missed.is_empty() && wrong.is_empty()),
+        json!({"blocked": bad.len() - missed.len(), "of": bad.len(), "missed": missed, "wrongly_blocked": wrong}),
+    );
+    let t = Instant::now();
+    let mut n = 0;
+    for _ in 0..1000 {
+        for (u, k) in bad.iter().chain(good.iter()) {
+            n += st.blocker.should_block(u, page, k) as u32;
+        }
+    }
+    let per = t.elapsed().as_secs_f64() * 1e6 / 12_000.0;
+    r.step(
+        "adblock: matching cost per request (12 000 checks)",
+        None,
+        json!({"us_per_request": round(per), "blocked": n}),
+    );
+
+    // 3. In a real page: a tracker script gets the 403 (onerror), an ordinary one loads; the shield counts it.
+    ui_eval(app, "window.__novaShell.go('https://example.com/')");
+    until(15_000, || {
+        let b = core.browser();
+        b.strip.active_tab().is_some_and(|t| t.url.starts_with("https://example.com") && t.view.is_some())
+            && !b.active_loading()
+    })
+    .await;
+    sleep(1500).await;
+    let Some(view) = core.browser().strip.active_tab().and_then(|t| t.view) else {
+        r.step("adblock: test page open", Some(false), json!({}));
+        return;
+    };
+    let _ = bridge::call(app, |h| h.take_filter_stats()).await;
+    // ExecuteScript does not wait for promises: start the probe, then poll for its result.
+    let probe = r#"(() => {
+  window.__novaProbe = '';
+  const out = {};
+  const load = (k, src) => new Promise((r) => { const s = document.createElement('script'); s.src = src; s.onload = () => { out[k] = 'loaded'; r(); }; s.onerror = () => { out[k] = 'error'; r(); }; document.head.appendChild(s); });
+  Promise.all([
+    load('tracker', 'https://www.googletagmanager.com/gtm.js?id=GTM-NOVA' + Date.now()),
+    load('ads', 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?nova=' + Date.now()),
+    load('ordinary', 'https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js'),
+  ]).then(() => { window.__novaProbe = JSON.stringify(out); });
+  return 1;
+})()"#;
+    let res = run_probe(app, view, probe).await;
+    let url_now = core.browser().strip.active_tab().map(|t| t.url.clone()).unwrap_or_default();
+    sleep(900).await; // the shield counter is pushed every 700 ms
+    let counted = st.page_count(Some(view), &url_now);
+    let ok = res.contains(r#""tracker":"error""#)
+        && res.contains(r#""ads":"error""#)
+        && res.contains(r#""ordinary":"loaded""#);
+    r.step(
+        "adblock: in a page, tracker and ad scripts are refused, an ordinary script loads, the shield counts 2",
+        Some(ok && counted == 2),
+        json!({"result": res, "page_count": counted}),
+    );
+
+    // 4. Cosmetic CSS: the DOMContentLoaded hook injected styles; an ad slot added later is hidden on the next pass.
+    let styles = run_js(app, view, "[...document.querySelectorAll('style')].filter(s => s.textContent.includes('{display:none!important}')).length").await;
+    let _ = run_js(app, view, "(() => { document.body.insertAdjacentHTML('beforeend', '<ins id=nova-ad class=adsbygoogle style=\"display:block\" data-ad-client=ca-pub-1 data-ad-slot=1>ad</ins><div id=nova-ok class=article-body>text</div>'); return 1; })()").await;
+    adblock::on_dom_ready(app, view);
+    sleep(800).await;
+    let hidden = run_js(app, view, "JSON.stringify([getComputedStyle(document.getElementById('nova-ad')).display, getComputedStyle(document.getElementById('nova-ok')).display])").await;
+    r.step(
+        "adblock: cosmetic CSS injected at DOMContentLoaded; an ad slot (ins.adsbygoogle) is hidden, ordinary content stays",
+        Some(styles.trim_matches('"').parse::<u32>().unwrap_or(0) > 0 && hidden.contains(r#"\"none\",\"block\""#)),
+        json!({"style_elements": styles, "display [ad, ordinary]": hidden}),
+    );
+
+    // 5. The shield popover and the per-site switch (UI): blocking off for example.com, the page reloads.
+    ui_eval(app, "(() => { const r = document.querySelector('form.address').getBoundingClientRect(); window.__novaShell.openShield({ x: r.left, y: r.bottom, width: r.width, height: r.height }); })()");
+    until(5000, || core.browser().overlay).await;
+    sleep(700).await;
+    shots.push(shot8(main_hwnd, "1-shield"));
+    let profile_name = core
+        .browser()
+        .strip
+        .active_tab()
+        .map(|t| nova_data::profiles::engine_profile_name(&t.profile))
+        .unwrap_or_default();
+    ui_eval(app, "document.querySelector('.pop .switch')?.click()");
+    let off = until(5000, || st.allowed(&profile_name, "https://example.com/")).await;
+    let sub = st.allowed(&profile_name, "https://www.example.com/x");
+    sleep(500).await;
+    until(15_000, || !core.browser().active_loading()).await;
+    sleep(1200).await;
+    let res = run_probe(app, view, probe).await;
+    let stored = core
+        .browser()
+        .strip
+        .active_tab()
+        .map(|t| t.profile)
+        .and_then(|p| core.profile_db(p).ok())
+        .and_then(|db| nova_data::adblock::exceptions(&db).ok())
+        .unwrap_or_default();
+    r.step(
+        "adblock: shield switch turns blocking off for example.com (and subdomains) in this profile, stored, page reloaded",
+        Some(off && sub && res.contains(r#""tracker":"loaded""#) && stored == vec!["example.com".to_string()]),
+        json!({"probe_after": res, "stored": stored}),
+    );
+
+    // 6. Settings section; the exception is removed with its button.
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    sleep(300).await;
+    ui_eval(
+        app,
+        "(() => { window.__novaShell.settingsFocus = 'adblock'; window.__novaShell.switchOverlay('settings'); })()",
+    );
+    until(5000, || core.browser().overlay).await;
+    sleep(900).await;
+    shots.push(shot8(main_hwnd, "2-settings"));
+    ui_eval(app, "document.querySelector('#settings-adblock .ex li button')?.click()");
+    let back = until(5000, || !st.allowed(&profile_name, "https://example.com/")).await;
+    r.step("adblock: exception removed from settings, blocking back on", Some(back), json!({}));
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    sleep(400).await;
+
+    // 7. Page loads with blocking off and on: one warm-up round, then 3 alternating rounds; medians reported.
+    // `load_ms` = navigation start to the end of loading (the page's own load event).
+    let sites = [
+        "https://www.onet.pl/",
+        "https://www.wp.pl/",
+        "https://www.theguardian.com/international",
+        "https://edition.cnn.com/",
+    ];
+    let median = |v: &mut Vec<f64>| -> Option<f64> {
+        v.sort_by(|a, b| a.total_cmp(b));
+        v.get(v.len() / 2).map(|x| round(*x))
+    };
+    let mut rows = vec![];
+    for site in sites {
+        let (mut off_ms, mut on_ms, mut on_blocked, mut filter) = (vec![], vec![], 0, vec![]);
+        for round_no in 0..4 {
+            for on in [false, true] {
+                st.enabled.store(on, Ordering::Relaxed);
+                let _ = bridge::call(app, |h| h.take_filter_stats()).await;
+                let res = timed_load(app, site).await;
+                let stats = bridge::call(app, |h| h.take_filter_stats()).await.unwrap_or_default();
+                let Some((ms, n)) = res else { continue };
+                if round_no == 0 {
+                    continue;
+                }
+                if on {
+                    on_ms.push(ms);
+                    on_blocked = on_blocked.max(n);
+                    filter.push(stats);
+                } else {
+                    off_ms.push(ms);
+                }
+            }
+        }
+        let calls: u64 = filter.iter().map(|s| s.calls).sum();
+        let total_us: f64 = filter.iter().map(|s| s.total_us).sum();
+        rows.push(json!({
+            "site": site,
+            "load_ms_off_median": median(&mut off_ms),
+            "load_ms_on_median": median(&mut on_ms),
+            "blocked_on": on_blocked,
+            "filter_calls_per_load": if filter.is_empty() { 0 } else { calls / filter.len() as u64 },
+            "filter_avg_us": if calls > 0 { round(total_us / calls as f64) } else { 0.0 },
+            "filter_ui_thread_ms_per_load": if filter.is_empty() { 0.0 } else { round(total_us / 1000.0 / filter.len() as f64) },
+            "filter_max_us": round(filter.iter().map(|s| s.max_us).fold(0.0, f64::max)),
+        }));
+    }
+    st.enabled.store(core.settings().adblock.enabled, Ordering::Relaxed);
+    let all_loaded = rows.iter().all(|r| r["load_ms_off_median"].is_number() && r["load_ms_on_median"].is_number());
+    let some_blocked = rows.iter().filter(|r| r["blocked_on"].as_u64().unwrap_or(0) > 0).count();
+    r.step(
+        "adblock: real sites load with blocking on; requests blocked; filter cost per request (UI thread)",
+        Some(all_loaded && some_blocked >= 3),
+        json!(rows),
+    );
+
+    // 8. Daily total reaches app.db. The table holds only (day, count); no URL or site name is written.
+    st.flush(&core);
+    let daily = nova_data::adblock::daily(core.db(), 7).unwrap_or_default();
+    r.step(
+        "adblock: daily total saved in app.db (day + count only)",
+        Some(daily.first().is_some_and(|(_, n)| *n > 0) && daily.iter().all(|(d, _)| d.len() == 10)),
+        json!({"daily": daily}),
+    );
+    r.step("ui: Stage 8 window captures", None, json!(shots));
 }

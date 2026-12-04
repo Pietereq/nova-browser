@@ -3,11 +3,17 @@
   import type { CaptionPlacement } from "../bindings/CaptionPlacement";
   import type { Layout } from "../bindings/Layout";
   import type { Theme } from "../bindings/Theme";
+  import AdblockSettings from "./AdblockSettings.svelte";
   import Icon from "./Icon.svelte";
 
   let newName = $state("");
   let first: HTMLButtonElement | undefined = $state();
-  $effect(() => first?.focus());
+  $effect(() => {
+    if (shell.settingsFocus === "adblock") {
+      shell.settingsFocus = null;
+      requestAnimationFrame(() => document.getElementById("settings-adblock")?.scrollIntoView({ block: "start" }));
+    } else first?.focus();
+  });
 
   const themes: [Theme, string][] = [["dark", "Ciemny"], ["light", "Jasny"], ["system", "Systemowy"]];
   const layouts: [Layout, string][] = [["vertical", "Pionowy"], ["topBar", "Sidebar + górny pasek"]];
@@ -84,6 +90,8 @@
       </form>
       <p class="hint">Profil z otwartymi kartami nie może zostać usunięty; usunięcie profilu usuwa też jego puste obszary. Usunięcie profilu nie usuwa jeszcze jego danych z dysku (historia, ciasteczka); to pojawi się w kolejnym etapie.</p>
     </section>
+
+    <AdblockSettings />
 
     <section>
       <h3>Hasła</h3>

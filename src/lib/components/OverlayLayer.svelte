@@ -8,6 +8,7 @@
   import ImportWizard from "./ImportWizard.svelte";
   import LoginPicker from "./LoginPicker.svelte";
   import PasswordsPanel from "./PasswordsPanel.svelte";
+  import ShieldPopover from "./ShieldPopover.svelte";
   import SettingsPanel from "./SettingsPanel.svelte";
   import Suggestions from "./Suggestions.svelte";
   import TabList from "./TabList.svelte";
@@ -52,6 +53,7 @@
 {:else if shell.overlay === "passwords"}<PasswordsPanel />
 {:else if shell.overlay === "vault"}<VaultDialog />
 {:else if shell.overlay === "logins"}<LoginPicker />
+{:else if shell.overlay === "shield"}<ShieldPopover />
 {:else if shell.overlay === "flyout"}
   <div
     class="flyout"

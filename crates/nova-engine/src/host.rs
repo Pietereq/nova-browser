@@ -669,6 +669,7 @@ fn configure(
 
         // The current top-level navigation (also after redirects): never filtered as a frame request.
         let top_nav = Rc::new(RefCell::new(String::new()));
+        let (nav_filter, nav_profile) = (blocking.filter.clone(), blocking.profile.clone());
         if let Err(e) = install_blocking(&core, id, blocking, top_nav.clone()) {
             tracing::error!(view = id, error = %e, "request filter not installed");
         }
@@ -677,6 +678,7 @@ fn configure(
         let make_nav_handler = |top_level: bool| {
             let sink = sink.clone();
             let top_nav = top_nav.clone();
+            let (nav_filter, nav_profile) = (nav_filter.clone(), nav_profile.clone());
             NavigationStartingEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
                 let mut uri = PWSTR::null();
@@ -686,6 +688,12 @@ fn configure(
                     NavigationDecision::Allow => {
                         if top_level {
                             top_nav.borrow_mut().clone_from(&uri);
+                            // Same thread and order as the page's requests: per-page counters reset before them.
+                            let f = nav_filter.borrow().clone();
+                            if let Some(f) = f {
+                                let kind = ResourceKind::Document;
+                                f(&RequestInfo { view: id, profile: &nav_profile, url: &uri, page_url: &uri, kind });
+                            }
                             sink(EngineEvent::NavigationStarting { view: id, url: uri });
                         }
                     }

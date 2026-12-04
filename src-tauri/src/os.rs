@@ -265,7 +265,8 @@ pub fn https_get(url: &str, max: usize) -> Result<Vec<u8>, String> {
     let err = |what: &str| format!("{what}: {}", windows::core::Error::from_thread().message());
     // SAFETY: WinHTTP calls with handles kept alive by the guards above until the end of this function.
     unsafe {
-        let session = H(WinHttpOpen(w!("NOVA"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0));
+        let session =
+            H(WinHttpOpen(w!("NOVA"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0));
         if session.0.is_null() {
             return Err(err("open"));
         }
@@ -274,7 +275,15 @@ pub fn https_get(url: &str, max: usize) -> Result<Vec<u8>, String> {
         if conn.0.is_null() {
             return Err(err("connect"));
         }
-        let req = H(WinHttpOpenRequest(conn.0, w!("GET"), &path, PCWSTR::null(), PCWSTR::null(), std::ptr::null(), WINHTTP_FLAG_SECURE));
+        let req = H(WinHttpOpenRequest(
+            conn.0,
+            w!("GET"),
+            &path,
+            PCWSTR::null(),
+            PCWSTR::null(),
+            std::ptr::null(),
+            WINHTTP_FLAG_SECURE,
+        ));
         if req.0.is_null() {
             return Err(err("request"));
         }
@@ -301,7 +310,8 @@ pub fn https_get(url: &str, max: usize) -> Result<Vec<u8>, String> {
         let mut buf = vec![0u8; 64 * 1024];
         loop {
             let mut read = 0u32;
-            WinHttpReadData(req.0, buf.as_mut_ptr().cast(), buf.len() as u32, &mut read).map_err(|e| format!("read: {}", e.message()))?;
+            WinHttpReadData(req.0, buf.as_mut_ptr().cast(), buf.len() as u32, &mut read)
+                .map_err(|e| format!("read: {}", e.message()))?;
             if read == 0 {
                 break;
             }

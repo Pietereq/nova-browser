@@ -9,7 +9,7 @@ use std::time::Duration;
 use nova_adblock::{Blocker, ListStatus};
 use nova_data::adblock as data;
 use nova_data::profiles;
-use nova_engine::{RequestInfo, ViewId};
+use nova_engine::{RequestInfo, ResourceKind, ViewId};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use ts_rs::TS;
@@ -32,7 +32,7 @@ struct PageCount {
 
 pub struct AdblockState {
     pub blocker: Arc<Blocker>,
-    enabled: AtomicBool,
+    pub(crate) enabled: AtomicBool,
     updating: AtomicBool,
     /// WebView2 profile name → sites where blocking is off.
     exceptions: Mutex<HashMap<String, HashSet<String>>>,
@@ -101,7 +101,15 @@ impl AdblockState {
         }
     }
 
-    fn exceptions(&self) -> MutexGuard<'_, HashMap<String, HashSet<String>>> {
+    pub(crate) fn is_updating(&self) -> bool {
+        self.updating.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn last_error(&self) -> Option<String> {
+        self.last_error.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub(crate) fn exceptions(&self) -> MutexGuard<'_, HashMap<String, HashSet<String>>> {
         self.exceptions.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -110,7 +118,7 @@ impl AdblockState {
     }
 
     /// Is blocking off for `page_url` in this profile? Exceptions match the site and its subdomains.
-    fn allowed(&self, profile: &str, page_url: &str) -> bool {
+    pub(crate) fn allowed(&self, profile: &str, page_url: &str) -> bool {
         let Some(site) = site_of(page_url) else { return false };
         let ex = self.exceptions();
         let Some(set) = ex.get(profile) else { return false };
@@ -128,6 +136,11 @@ impl AdblockState {
 
     /// The request filter (UI thread, every request). Counts blocked requests per page.
     pub fn check(&self, r: &RequestInfo) -> bool {
+        if r.kind == ResourceKind::Document {
+            // A new top-level navigation (also a reload of the same address): the page counter starts at 0.
+            self.counts().insert(r.view, PageCount { page: r.url.to_string(), blocked: 0 });
+            return false;
+        }
         if !self.enabled.load(Ordering::Relaxed) || self.allowed(r.profile, r.page_url) {
             return false;
         }
@@ -145,7 +158,7 @@ impl AdblockState {
         block
     }
 
-    fn page_count(&self, view: Option<ViewId>, url: &str) -> u32 {
+    pub(crate) fn page_count(&self, view: Option<ViewId>, url: &str) -> u32 {
         view.and_then(|v| self.counts().get(&v).filter(|c| c.page == url).map(|c| c.blocked)).unwrap_or(0)
     }
 
@@ -220,7 +233,7 @@ pub fn start(app: &AppHandle) {
                 }
             }
             ticks += 1;
-            if ticks % 15 == 0 {
+            if ticks.is_multiple_of(15) {
                 st.flush(&core);
             }
         }
@@ -235,7 +248,8 @@ pub fn update_lists(app: &AppHandle, force: bool) {
     }
     let _ = app.emit_to("main", STATUS_EVENT, ());
     let lists = app.state::<AppCore>().settings().adblock.lists;
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+    let now =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
     let mut changed = false;
     let mut errors = vec![];
     for id in &lists {
@@ -372,9 +386,9 @@ pub async fn adblock_update_now(app: AppHandle) -> AppResult<()> {
     Ok(())
 }
 
-/// Switches a known list on or off.
+/// Switches a known list on or off. Returns the updated settings.
 #[tauri::command]
-pub async fn adblock_set_list(app: AppHandle, id: String, enabled: bool) -> AppResult<()> {
+pub async fn adblock_set_list(app: AppHandle, id: String, enabled: bool) -> AppResult<nova_data::settings::Settings> {
     nova_adblock::list(&id).map_err(|_| AppError::new(ErrorCode::Validation, "unknown list").with_field("id"))?;
     let core = app.state::<AppCore>();
     let before = core.settings().adblock;
@@ -383,9 +397,9 @@ pub async fn adblock_set_list(app: AppHandle, id: String, enabled: bool) -> AppR
     if enabled {
         lists.push(id);
     }
-    core.update_settings(&serde_json::json!({ "adblock": { "lists": lists } }))?;
+    let s = core.update_settings(&serde_json::json!({ "adblock": { "lists": lists } }))?;
     on_settings(&app, &before);
-    Ok(())
+    Ok(s)
 }
 
 /// Shield data for the active tab.
@@ -403,14 +417,24 @@ pub async fn adblock_page(core: State<'_, AppCore>, st: State<'_, AdblockState>)
 
 /// Turns blocking off (`allowed`) or on for the active tab's site in its profile. The UI reloads the page.
 #[tauri::command]
-pub async fn adblock_set_site(core: State<'_, AppCore>, st: State<'_, AdblockState>, allowed: bool) -> AppResult<String> {
+pub async fn adblock_set_site(
+    core: State<'_, AppCore>,
+    st: State<'_, AdblockState>,
+    allowed: bool,
+) -> AppResult<String> {
     let t = core.browser().strip.active_tab().map(|t| (t.url.clone(), t.profile));
     let Some((url, profile)) = t else { return Err(AppError::new(ErrorCode::NotFound, "no tab")) };
     let host = host_of(&url).ok_or_else(|| AppError::new(ErrorCode::Validation, "not a web page"))?;
     set_site(&core, &st, profile, &host, allowed)
 }
 
-fn set_site(core: &AppCore, st: &AdblockState, profile: Uuid, host: &str, allowed: bool) -> AppResult<String> {
+pub(crate) fn set_site(
+    core: &AppCore,
+    st: &AdblockState,
+    profile: Uuid,
+    host: &str,
+    allowed: bool,
+) -> AppResult<String> {
     let site = data::set_exception(&*core.profile_db(profile)?, host, allowed)?;
     let mut ex = st.exceptions();
     let set = ex.entry(profiles::engine_profile_name(&profile)).or_default();
@@ -470,6 +494,14 @@ mod tests {
         assert!(st.check(&req("p", "https://news.example/b")));
         assert_eq!(st.page_count(Some(1), "https://news.example/b"), 1, "new page resets");
         assert_eq!(st.page_count(Some(1), "https://news.example/a"), 0);
+        // Reload of the same address: the navigation start resets the counter.
+        let doc = RequestInfo {
+            kind: ResourceKind::Document,
+            url: "https://news.example/b",
+            ..req("p", "https://news.example/b")
+        };
+        assert!(!st.check(&doc), "the top-level document is never blocked");
+        assert_eq!(st.page_count(Some(1), "https://news.example/b"), 0, "reload resets");
         st.enabled.store(false, Ordering::Relaxed);
         assert!(!st.check(&req("p", "https://news.example/b")));
         assert_eq!(st.unsaved.load(Ordering::Relaxed), 3);

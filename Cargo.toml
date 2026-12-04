@@ -61,6 +61,33 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.polyval]
 opt-level = 3
+# Ad-block matching runs on the UI thread for every request (D-021): keep it fast in debug builds too.
+[profile.dev.package.adblock]
+opt-level = 3
+[profile.dev.package.nova-adblock]
+opt-level = 3
+[profile.dev.package.flatbuffers]
+opt-level = 3
+[profile.dev.package.regex]
+opt-level = 3
+[profile.dev.package.regex-automata]
+opt-level = 3
+[profile.dev.package.regex-syntax]
+opt-level = 3
+[profile.dev.package.aho-corasick]
+opt-level = 3
+[profile.dev.package.memchr]
+opt-level = 3
+[profile.dev.package.seahash]
+opt-level = 3
+[profile.dev.package.addr]
+opt-level = 3
+[profile.dev.package.psl]
+opt-level = 3
+[profile.dev.package.idna]
+opt-level = 3
+[profile.dev.package.rustc-hash]
+opt-level = 3
 
 [profile.release]
 codegen-units = 1

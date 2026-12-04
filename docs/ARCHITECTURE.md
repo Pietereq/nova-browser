@@ -313,7 +313,7 @@ contains only ciphertext.
 | `history_fts` | FTS5 over title+url |
 | `downloads` | id, url, path, state, bytes, total, mime, started_at, finished_at |
 | `settings` | key, value_json, schema_version |
-| `adblock_stats` | day, site, blocked_count |
+| `adblock_daily` | day, blocked (no sites stored, D-021); per-profile `adblock_exceptions` (host, added_at) |
 | `permissions` | origin, permission, decision, updated_at |
 | `search_engines` | id, name, keyword, url_template, is_default |
 

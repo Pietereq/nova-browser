@@ -32,6 +32,8 @@ import type { SaveOffer } from "../bindings/SaveOffer";
 import type { VaultImportStats } from "../bindings/VaultImportStats";
 import type { VaultLocked } from "../bindings/VaultLocked";
 import type { VaultStatus } from "../bindings/VaultStatus";
+import type { AdblockStatus } from "../bindings/AdblockStatus";
+import type { PageBlock } from "../bindings/PageBlock";
 import { toApiError } from "./errors";
 
 export { ApiError, toApiError } from "./errors";
@@ -178,3 +180,20 @@ export const onVaultLocked = (handler: (e: VaultLocked) => void): Promise<Unlist
   listen<VaultLocked>("vault://locked", (e) => handler(e.payload));
 export const onSaveOffer = (handler: (e: SaveOffer) => void): Promise<UnlistenFn> =>
   listen<SaveOffer>("vault://save-offer", (e) => handler(e.payload));
+
+// Ad blocking (D-021). Counts only; no visited sites are stored.
+export const adblockStatus = () => call<AdblockStatus>("adblock_status");
+export const adblockUpdateNow = () => call<void>("adblock_update_now");
+export const adblockSetList = (id: string, enabled: boolean) => call<Settings>("adblock_set_list", { id, enabled });
+export const adblockPage = () => call<PageBlock>("adblock_page");
+/** Turns blocking off (`allowed`) or back on for the active tab's site. Returns the site key. */
+export const adblockSetSite = (allowed: boolean) => call<string>("adblock_set_site", { allowed });
+export const adblockExceptions = (profileId: string) => call<string[]>("adblock_exceptions", { profileId });
+export const adblockRemoveException = (profileId: string, host: string) =>
+  call<void>("adblock_remove_exception", { profileId, host });
+export const adblockClearStats = () => call<void>("adblock_clear_stats");
+/** Blocked requests on the active tab's page: [tab, count]. */
+export const onAdblockCount = (handler: (tab: number, n: number) => void): Promise<UnlistenFn> =>
+  listen<[number, number]>("adblock://count", (e) => handler(e.payload[0], e.payload[1]));
+/** Lists or engine changed (download started/finished, rebuild). */
+export const onAdblockStatus = (handler: () => void): Promise<UnlistenFn> => listen<null>("adblock://status", () => handler());

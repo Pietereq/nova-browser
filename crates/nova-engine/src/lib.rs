@@ -106,7 +106,10 @@ pub fn shortcut_for(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Short
 /// What a page request loads (from WebView2's resource context), for content blocking (D-021).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResourceKind {
-    /// A frame inside the page (the page's own top-level document is never filtered).
+    /// The page's own top-level document. Passed once per top-level navigation start (redirects included)
+    /// so the filter can reset per-page state; the answer is ignored and the document is never blocked.
+    Document,
+    /// A frame inside the page.
     Subdocument,
     Stylesheet,
     Image,
@@ -123,6 +126,7 @@ impl ResourceKind {
     /// The request type name used by filter lists (Adblock Plus syntax).
     pub fn filter_type(self) -> &'static str {
         match self {
+            Self::Document => "document",
             Self::Subdocument => "subdocument",
             Self::Stylesheet => "stylesheet",
             Self::Image => "image",

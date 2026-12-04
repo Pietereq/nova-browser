@@ -11,6 +11,14 @@
   let form: HTMLFormElement | undefined = $state();
 
   const url = $derived(shell.page?.url ?? "");
+  const blocked = $derived(shell.blocked.tab === shell.activeId ? shell.blocked.n : 0);
+  const blockedLabel = $derived(
+    shell.settings?.adblock.enabled === false
+      ? "Blokowanie reklam wyłączone"
+      : blocked > 0
+        ? `Blokowanie reklam: zablokowano ${blocked} na tej stronie`
+        : "Blokowanie reklam",
+  );
 
   // Follow the active tab while the user is not editing.
   $effect(() => {
@@ -104,6 +112,17 @@
   {#if /^https?:/i.test(url)}
     <button
       type="button"
+      class="star shield"
+      class:on={shell.overlay === "shield"}
+      aria-label={blockedLabel}
+      title={blockedLabel}
+      onclick={() => shell.openShield(anchor())}
+    >
+      <Icon name={shell.settings?.adblock.enabled === false ? "shieldOff" : "shield"} />
+      {#if blocked > 0}<span class="count" aria-hidden="true">{blocked > 99 ? "99+" : blocked}</span>{/if}
+    </button>
+    <button
+      type="button"
       class="star"
       class:on={shell.overlay === "logins"}
       aria-label="Zapisane loginy (Ctrl+Shift+L)"
@@ -141,4 +160,10 @@
   .star { width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); flex: none; }
   .star:hover { background: var(--hover); color: var(--text); }
   .star.on { color: var(--accent); }
+  .shield { position: relative; }
+  .count {
+    position: absolute; right: -2px; bottom: 0; min-width: 14px; height: 13px; padding: 0 3px; border-radius: 7px;
+    background: var(--accent); color: var(--accent-ink); font-size: 9px; font-weight: 700; line-height: 13px;
+    font-variant-numeric: tabular-nums; pointer-events: none;
+  }
 </style>

@@ -268,6 +268,11 @@ impl BrowserState {
         Self { strip, workspaces, runtime: HashMap::new(), content: None, overlay: false }
     }
 
+    /// Is the active tab's page still loading?
+    pub fn active_loading(&self) -> bool {
+        self.strip.active().and_then(|id| self.runtime.get(&id)).is_some_and(|r| r.loading)
+    }
+
     pub fn workspace(&self, id: WorkspaceId) -> Option<&Workspace> {
         self.workspaces.iter().find(|w| w.id == id)
     }
@@ -636,7 +641,10 @@ impl BrowserState {
 
     /// Applies an engine event to the model.
     pub fn on_engine_event(&mut self, ev: &EngineEvent) -> Vec<Effect> {
-        if let EngineEvent::WebMessageDropped { .. } | EngineEvent::LoginSubmitted { .. } | EngineEvent::DomContentLoaded { .. } = ev {
+        if let EngineEvent::WebMessageDropped { .. }
+        | EngineEvent::LoginSubmitted { .. }
+        | EngineEvent::DomContentLoaded { .. } = ev
+        {
             return vec![]; // logged by the engine / handled by the vault (crate::vault)
         }
         let view = match ev {
@@ -730,7 +738,9 @@ impl BrowserState {
                     vec![]
                 }
             }
-            EngineEvent::WebMessageDropped { .. } | EngineEvent::LoginSubmitted { .. } | EngineEvent::DomContentLoaded { .. } => vec![],
+            EngineEvent::WebMessageDropped { .. }
+            | EngineEvent::LoginSubmitted { .. }
+            | EngineEvent::DomContentLoaded { .. } => vec![],
         }
     }
 }

@@ -281,3 +281,33 @@ as the fallback if a live page under a non-modal overlay is ever required.
   disappears with the tab. No list of sites is written.
 - **Dependencies:** `adblock` (Brave, MPL-2.0); lists downloaded with Windows WinHTTP through the `windows` crate, no
   new HTTP library.
+
+**Implementation (details decided during the stage):**
+- **Request filter:** WebView2 `WebResourceRequested` for all contexts and request sources (`ICoreWebView2_22`),
+  handled on the UI thread. A blocked request gets an empty `403 Blocked by NOVA` response. The page's own top-level
+  document (also after redirects) is never blocked; its navigation start is passed to the filter as
+  `ResourceKind::Document` so the per-page counter resets in order, before the page's first request (reloads too).
+- **Engine:** compiled from the enabled lists, kept behind an `RwLock`, serialized to `AdBlock/engine.bin` with
+  `meta.json` naming the lists it was built from; on start the cache is used when the list set matches.
+  Before the first download nothing is blocked. Matching dependencies are built optimized in debug builds too.
+- **Updates:** about 5 s after start, then checked hourly; a list older than 24 h is downloaded again; "Aktualizuj
+  teraz" forces it. Downloads go through WinHTTP (system proxy, HTTPS only, no cookies, status 200, max 20 MB) and
+  must be UTF-8 text with a list header and not HTML; a failed download keeps the previous list and is shown in
+  settings.
+- **Cosmetic CSS:** at `DOMContentLoaded` the site's hide rules and generic rules without class/id are injected as
+  one `<style>`; then the page's class names and ids (max 4000) are read and matching generic rules are injected as a
+  second style. Selectors containing `{ } ; < \ @` are dropped. Top frame only; elements added after
+  `DOMContentLoaded` are hidden only by rules already injected (a short flash is possible).
+- **Exceptions:** per profile (profile database table `adblock_exceptions`, site key without `www.`), covering
+  subdomains; set from the shield popover (the page reloads) and removed in settings.
+- **Statistics:** `app.db` table `adblock_daily(day, blocked)`, written about every 10 s and on exit.
+- **UI:** shield in the address bar with the page count (pushed every 700 ms when it changes), popover with the
+  per-site switch, settings section with lists, update, last error, 7-day chart and exceptions.
+- Peter Lowe's list and uBlock filters are optional (off by default).
+
+**Measured (debug build, `--selftest-phase=adblock`, 2026-12-04):** lists downloaded and engine built in about
+1 s (EasyList 80 376 rules, EasyPrivacy 56 945, Polish 5 987); `engine.bin` 6.2 MB, loads from cache in about 3 ms;
+app private memory +7.4 MB with the engine. Matching: 2.08 µs per request in a release build (6 URLs × 5000),
+about 42 µs in the debug app. Whole request handler on the UI thread in the debug app: 150–330 µs average,
+4–20 ms per page load. Page loads (warm cache, medians of 3, ±50 ms polling): no measurable difference between
+blocking off and on on onet.pl, wp.pl, theguardian.com and cnn.com.
