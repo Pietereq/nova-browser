@@ -11,10 +11,8 @@ fn host(u: &Url) -> Option<String> {
 /// True when the login saved for `entry_url` may be filled on `page_url`.
 pub fn fills(entry_url: &str, page_url: &str) -> bool {
     let (Ok(e), Ok(p)) = (Url::parse(entry_url), Url::parse(page_url)) else { return false };
-    let scheme_ok = match (e.scheme(), p.scheme()) {
-        ("https", "https") | ("http", "http") | ("http", "https") => true,
-        _ => false,
-    };
+    // Never an https login on an http page.
+    let scheme_ok = matches!((e.scheme(), p.scheme()), ("https", "https") | ("http", "http") | ("http", "https"));
     scheme_ok
         && host(&e).is_some()
         && host(&e) == host(&p)

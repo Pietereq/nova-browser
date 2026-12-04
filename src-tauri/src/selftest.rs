@@ -1379,7 +1379,7 @@ async fn vault_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
     const SAVED: &str = "N0we-Haslo-From-Page";
     let core = app.state::<AppCore>();
     let vs = app.state::<VaultState>();
-    let _ = ui_eval(app, "window.__novaShell.closeOverlay()");
+    ui_eval(app, "window.__novaShell.closeOverlay()");
     sleep(300).await;
 
     // 1. Create the vault from the UI; the recovery key screen is captured.
