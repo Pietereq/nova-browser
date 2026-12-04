@@ -15,6 +15,7 @@ nova-storage = { path = "crates/nova-storage" }
 nova-data = { path = "crates/nova-data" }
 nova-engine = { path = "crates/nova-engine" }
 nova-tabs = { path = "crates/nova-tabs" }
+nova-import = { path = "crates/nova-import" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

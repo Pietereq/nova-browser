@@ -1947,6 +1947,7 @@ dependencies = [
  "base64 0.23.1",
  "nova-data",
  "nova-engine",
+ "nova-import",
  "nova-security",
  "nova-storage",
  "nova-tabs",
@@ -1988,6 +1989,20 @@ dependencies = [
  "tracing",
  "webview2-com",
  "windows",
+]
+
+[[package]]
+name = "nova-import"
+version = "0.1.0"
+dependencies = [
+ "nova-data",
+ "nova-storage",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+ "ts-rs",
+ "uuid",
 ]
 
 [[package]]
