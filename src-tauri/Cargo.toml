@@ -65,6 +65,9 @@ windows = { workspace = true, features = [
 [features]
 # Set by the Tauri CLI for production builds; enable manually to embed the built UI in a debug build.
 custom-protocol = ["tauri/custom-protocol"]
+# Benchmarks (Stage 12) in a release build: `cargo build --release -p nova-browser --features custom-protocol,bench`.
+# Never enabled for a shipped build.
+bench = []
 
 [lints]
 workspace = true

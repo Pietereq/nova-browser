@@ -86,6 +86,8 @@ struct View {
     bounds: Bounds,
     visible: bool,
     pending_url: Option<String>,
+    /// When the view was last hidden (`None` while shown); background sleep counts from here (D-025).
+    hidden_since: Option<std::time::Instant>,
 }
 
 struct Inner {
@@ -232,7 +234,14 @@ impl EngineHost {
             inner.next_id += 1;
             inner.views.insert(
                 id,
-                View { state: ViewState::Creating, host, bounds, visible, pending_url: Some(url.to_string()) },
+                View {
+                    state: ViewState::Creating,
+                    host,
+                    bounds,
+                    visible,
+                    pending_url: Some(url.to_string()),
+                    hidden_since: (!visible).then(std::time::Instant::now),
+                },
             );
             (inner.env.clone(), id)
         };
@@ -365,6 +374,7 @@ impl EngineHost {
             let mut inner = self.inner.borrow_mut();
             let v = inner.views.get_mut(&id).ok_or(EngineError::NoSuchView(id))?;
             v.visible = visible;
+            v.hidden_since = if visible { None } else { v.hidden_since.or_else(|| Some(std::time::Instant::now())) };
             v.host
         };
         // SAFETY: our own window, UI thread.
@@ -382,6 +392,67 @@ impl EngineHost {
         })?
         .transpose()?;
         Ok(())
+    }
+
+    /// Puts views to sleep that have been hidden for at least `after` (WebView2 `TrySuspend`: scripts and timers
+    /// stop, memory is trimmed). WebView2 refuses pages that play audio; a sleeping view wakes when shown or when
+    /// NOVA navigates or scripts it. Helper views are skipped. Returns how many suspends were requested.
+    pub fn suspend_hidden(&self, after: std::time::Duration) -> usize {
+        let targets: Vec<(ViewId, ICoreWebView2Controller)> = {
+            let inner = self.inner.borrow();
+            inner
+                .views
+                .iter()
+                .filter(|(id, v)| {
+                    !v.visible
+                        && v.hidden_since.is_some_and(|t| t.elapsed() >= after)
+                        && !inner.profile_helpers.contains(id)
+                })
+                .filter_map(|(id, v)| match &v.state {
+                    ViewState::Ready(c) => Some((*id, c.clone())),
+                    ViewState::Creating => None,
+                })
+                .collect()
+        };
+        let mut n = 0;
+        for (id, c) in targets {
+            // SAFETY: valid controller, UI thread.
+            unsafe {
+                let Ok(core) = c.CoreWebView2().and_then(|w| w.cast::<ICoreWebView2_3>()) else { continue };
+                let mut suspended = BOOL(0);
+                if core.IsSuspended(&mut suspended).is_err() || suspended.as_bool() {
+                    continue;
+                }
+                let handler = TrySuspendCompletedHandler::create(Box::new(move |hr, ok| {
+                    tracing::debug!(view = id, ok, hr = ?hr, "background sleep");
+                    Ok(())
+                }));
+                if core.TrySuspend(&handler).is_ok() {
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+
+    /// Is this view asleep? `None` while it is being created or unknown (diagnostics and tests).
+    pub fn is_view_suspended(&self, id: ViewId) -> Option<bool> {
+        // SAFETY: valid controller, UI thread.
+        self.with_controller(id, |c| unsafe { is_suspended(c) }).ok().flatten()
+    }
+
+    /// Views currently asleep (diagnostics and benchmarks).
+    pub fn suspended_views(&self) -> usize {
+        let inner = self.inner.borrow();
+        inner
+            .views
+            .values()
+            .filter(|v| match &v.state {
+                // SAFETY: valid controller, UI thread.
+                ViewState::Ready(c) => unsafe { is_suspended(c) },
+                ViewState::Creating => false,
+            })
+            .count()
     }
 
     /// Sets `prefers-color-scheme` for every profile in use now and for views created later.
@@ -430,7 +501,10 @@ impl EngineHost {
         let done = self
             .with_controller(id, |c| {
                 // SAFETY: valid controller, UI thread.
-                unsafe { c.CoreWebView2().and_then(|core| core.Navigate(&HSTRING::from(url))) }
+                unsafe {
+                    wake(c);
+                    c.CoreWebView2().and_then(|core| core.Navigate(&HSTRING::from(url)))
+                }
             })?
             .transpose()?;
         if done.is_none() {
@@ -446,6 +520,7 @@ impl EngineHost {
         self.with_controller(id, |c| {
             // SAFETY: valid controller, UI thread.
             unsafe {
+                wake(c);
                 let core = c.CoreWebView2()?;
                 match action {
                     HistoryAction::Back => core.GoBack(),
@@ -505,6 +580,7 @@ impl EngineHost {
         let res = self.with_controller(id, |c| {
             // SAFETY: valid controller, UI thread.
             unsafe {
+                wake(c);
                 let core = c.CoreWebView2()?;
                 let cb = done.take().expect("callback");
                 core.ExecuteScript(
@@ -542,6 +618,7 @@ impl EngineHost {
         let res = self.with_controller(id, |c| {
             // SAFETY: valid controller, UI thread.
             unsafe {
+                wake(c);
                 let core = c.CoreWebView2()?;
                 let cb = done.take().expect("callback");
                 core.CallDevToolsProtocolMethod(
@@ -571,6 +648,7 @@ impl EngineHost {
         let res = self.with_controller(id, |c| {
             // SAFETY: valid controller, UI thread; the stream is kept alive by the completion closure.
             unsafe {
+                wake(c);
                 let core = c.CoreWebView2()?;
                 let stream = CreateStreamOnHGlobal(HGLOBAL::default(), true)?;
                 let format = if png {
@@ -621,6 +699,30 @@ fn set_memory_target(c: &ICoreWebView2Controller, visible: bool) {
     unsafe {
         if let Ok(core) = c.CoreWebView2().and_then(|w| w.cast::<ICoreWebView2_19>()) {
             let _ = core.SetMemoryUsageTargetLevel(level);
+        }
+    }
+}
+
+/// # Safety
+/// Valid controller, UI thread.
+unsafe fn is_suspended(c: &ICoreWebView2Controller) -> bool {
+    let mut b = BOOL(0);
+    unsafe {
+        c.CoreWebView2().and_then(|w| w.cast::<ICoreWebView2_3>()).and_then(|w| w.IsSuspended(&mut b)).is_ok()
+            && b.as_bool()
+    }
+}
+
+/// Resumes a sleeping view before NOVA navigates, scripts or captures it (D-025).
+///
+/// # Safety
+/// Valid controller, UI thread.
+unsafe fn wake(c: &ICoreWebView2Controller) {
+    unsafe {
+        if is_suspended(c) {
+            if let Ok(w) = c.CoreWebView2().and_then(|w| w.cast::<ICoreWebView2_3>()) {
+                let _ = w.Resume();
+            }
         }
     }
 }

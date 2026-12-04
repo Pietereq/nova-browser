@@ -23,9 +23,49 @@ use uuid::Uuid;
 
 use crate::core::{AppCore, CssRect};
 
-/// Live engine views kept at most: the active tab plus recently used ones (D-015). Others are discarded and
-/// reload when activated. Becomes a user setting with the performance manager (Stage 12).
+/// Default number of live engine views: the active tab plus recently used ones (D-015). Others are discarded and
+/// reload when activated. The user setting `performance.liveTabs` changes it (D-025).
 pub const MAX_LIVE_VIEWS: usize = 4;
+
+static LIVE_BUDGET: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(MAX_LIVE_VIEWS);
+
+/// Live views kept now (the performance setting, D-025); at least 2 (a split shows two pages).
+pub fn live_budget() -> usize {
+    LIVE_BUDGET.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_live_budget(n: usize) {
+    LIVE_BUDGET.store(n.max(2), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Seconds a loaded tab stays in the background before it is put to sleep; 0 = never (D-025).
+static SLEEP_AFTER_SECS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(300);
+
+pub fn set_sleep_after_secs(secs: u64) {
+    SLEEP_AFTER_SECS.store(secs, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Applies the performance settings (live-tab budget, background sleep).
+pub fn apply_performance(p: &nova_data::settings::PerformanceSettings) {
+    set_live_budget(p.live_tabs as usize);
+    set_sleep_after_secs(u64::from(p.sleep_after_minutes) * 60);
+}
+
+/// Background sleep: every few seconds, hidden views past the setting are suspended on the UI thread.
+pub fn start_sleep_timer(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        let secs = SLEEP_AFTER_SECS.load(std::sync::atomic::Ordering::Relaxed);
+        std::thread::sleep(std::time::Duration::from_secs(if secs > 0 && secs < 60 { 2 } else { 15 }));
+        let secs = SLEEP_AFTER_SECS.load(std::sync::atomic::Ordering::Relaxed);
+        if secs == 0 {
+            continue;
+        }
+        let _ = app.run_on_main_thread(move || {
+            crate::bridge::with_host_on_main(|h| h.suspend_hidden(std::time::Duration::from_secs(secs)));
+        });
+    });
+}
 
 /// Space between the two pages of a split (CSS px); the UI draws the divider in it.
 pub const SPLIT_GAP: f64 = 8.0;
@@ -62,6 +102,8 @@ struct Runtime {
     can_go_back: bool,
     can_go_forward: bool,
     crashed: bool,
+    /// Completed top-level navigations of the current view (benchmarks wait on this).
+    loads: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -269,6 +311,11 @@ fn favicon_data_url(png: &[u8]) -> Option<String> {
 impl BrowserState {
     pub fn new(strip: TabStrip, workspaces: Vec<Workspace>) -> Self {
         Self { strip, workspaces, runtime: HashMap::new(), content: None, overlay: false }
+    }
+
+    /// Completed navigations of a tab (0 until its first page has loaded).
+    pub fn loads_of(&self, tab: TabId) -> u32 {
+        self.runtime.get(&tab).map_or(0, |r| r.loads)
     }
 
     /// Is the active tab's page still loading?
@@ -698,6 +745,7 @@ impl BrowserState {
             }
             EngineEvent::NavigationCompleted { success, .. } => {
                 rt.loading = false;
+                rt.loads = rt.loads.wrapping_add(1);
                 let t = self.strip.get(id).expect("tab exists");
                 if *success {
                     vec![Effect::RecordVisit { profile, url: t.url.clone(), title: t.title.clone() }, Effect::Publish]
@@ -835,7 +883,7 @@ fn sync(app: &AppHandle, host: &EngineHost) {
         let content = b.content.unwrap_or(CssRect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 });
         // Physical bounds of a tab's page (its half in a split).
         let bounds_of = |b: &BrowserState, tab: TabId| b.rect_for(tab, content).to_physical(scale).unwrap_or_default();
-        let plan = b.strip.plan(MAX_LIVE_VIEWS, hide);
+        let plan = b.strip.plan(live_budget(), hide);
         for op in plan {
             match op {
                 Op::Create { tab, profile, url, visible } => {

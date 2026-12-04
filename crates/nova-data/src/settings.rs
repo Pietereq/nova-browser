@@ -27,6 +27,7 @@ pub struct Settings {
     pub privacy: PrivacySettings,
     pub vault: VaultSettings,
     pub adblock: AdblockSettings,
+    pub performance: PerformanceSettings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -279,6 +280,29 @@ impl Default for AdblockSettings {
     }
 }
 
+/// Tab memory and CPU (D-025).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+#[ts(export)]
+pub struct PerformanceSettings {
+    /// Pages kept loaded at most, the visible ones included (`LIVE_TABS_MIN..=LIVE_TABS_MAX`). Other tabs are
+    /// unloaded and load again when opened.
+    pub live_tabs: u32,
+    /// Put a loaded tab to sleep (WebView2 suspend: no scripts or timers, memory trimmed) after it has been in the
+    /// background this many minutes; 0 = never. Tabs playing sound stay awake.
+    pub sleep_after_minutes: u32,
+}
+
+impl Default for PerformanceSettings {
+    fn default() -> Self {
+        Self { live_tabs: 4, sleep_after_minutes: 5 }
+    }
+}
+
+pub const LIVE_TABS_MIN: u32 = 2;
+pub const LIVE_TABS_MAX: u32 = 16;
+pub const SLEEP_AFTER_MAX_MINUTES: u32 = 240;
+
 pub const AUTOLOCK_MAX_MINUTES: u32 = 240;
 
 pub const SIDEBAR_MIN: u32 = 180;
@@ -295,6 +319,7 @@ impl Default for Settings {
             privacy: PrivacySettings::default(),
             vault: VaultSettings::default(),
             adblock: AdblockSettings::default(),
+            performance: PerformanceSettings::default(),
         }
     }
 }
@@ -354,6 +379,16 @@ impl Settings {
         }
         if !(1..=AUTOLOCK_MAX_MINUTES).contains(&self.vault.autolock_minutes) {
             return Err(DataError::invalid("vault.autolockMinutes", format!("must be 1–{AUTOLOCK_MAX_MINUTES}")));
+        }
+        let perf = &self.performance;
+        if !(LIVE_TABS_MIN..=LIVE_TABS_MAX).contains(&perf.live_tabs) {
+            return Err(DataError::invalid("performance.liveTabs", format!("must be {LIVE_TABS_MIN}–{LIVE_TABS_MAX}")));
+        }
+        if perf.sleep_after_minutes > SLEEP_AFTER_MAX_MINUTES {
+            return Err(DataError::invalid(
+                "performance.sleepAfterMinutes",
+                format!("must be 0–{SLEEP_AFTER_MAX_MINUTES}"),
+            ));
         }
         let l = &self.adblock.lists;
         let well_formed = |id: &String| {
@@ -508,6 +543,9 @@ mod tests {
             json!({"appearance": {"accentColor": "red"}}),
             json!({"sidebar": {"width": 50}}),
             json!({"sidebar": {"width": "wide"}}),
+            json!({"performance": {"liveTabs": 1}}),
+            json!({"performance": {"liveTabs": 17}}),
+            json!({"performance": {"sleepAfterMinutes": 241}}),
             json!({"search": {"urlTemplate": "http://evil.example/?q={query}"}}),
             json!({"search": {"urlTemplate": "https://example.com/"}}),
             json!("not an object"),

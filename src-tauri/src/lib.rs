@@ -1,11 +1,15 @@
 //! NOVA Browser application crate: Tauri setup, IPC commands and the bridge to the engine.
+// A release build with the `bench` feature carries diagnostics whose self-test callers are debug-only.
+#![cfg_attr(all(feature = "bench", not(debug_assertions)), allow(dead_code))]
 
 mod adblock;
+#[cfg(any(debug_assertions, feature = "bench"))]
+mod bench;
 mod bridge;
 mod browser;
 mod commands;
 mod core;
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, feature = "bench"))]
 mod diag;
 mod downloads;
 mod error;
@@ -35,6 +39,10 @@ pub fn run() {
     let selftest = selftest_mode.is_some();
     #[cfg(not(debug_assertions))]
     let selftest = false;
+    #[cfg(any(debug_assertions, feature = "bench"))]
+    let bench_mode = bench::Mode::from_args();
+    #[cfg(any(debug_assertions, feature = "bench"))]
+    let selftest = selftest || bench_mode.is_some();
 
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
@@ -155,6 +163,8 @@ pub fn run() {
             let test_dir = selftest_mode.as_ref().map(|m| m.data_dir());
             #[cfg(not(debug_assertions))]
             let test_dir: Option<std::path::PathBuf> = None;
+            #[cfg(any(debug_assertions, feature = "bench"))]
+            let test_dir = test_dir.or_else(|| bench_mode.as_ref().map(|m| m.dir.clone()));
             let root = match test_dir {
                 Some(d) => d,
                 None => app.path().app_local_data_dir()?,
@@ -173,6 +183,7 @@ pub fn run() {
                 tracing::info!(orphans, "leftover profile folders removed");
             }
             let appearance = core.settings().appearance;
+            browser::apply_performance(&core.settings().performance);
             app.manage(core);
             app.manage(vault::VaultState::open(&paths.root.join("vault.db"))?);
             let adblock_on = app.state::<AppCore>().settings().adblock.enabled;
@@ -212,6 +223,7 @@ pub fn run() {
             });
 
             vault::start_autolock(app.handle());
+            browser::start_sleep_timer(app.handle());
 
             // Session autosave: the tab list is written at most every 1.5 s, and once more on exit.
             let handle = app.handle().clone();
@@ -220,6 +232,11 @@ pub fn run() {
                 handle.state::<AppCore>().save_session_if_dirty();
             });
 
+            #[cfg(any(debug_assertions, feature = "bench"))]
+            if let Some(mode) = bench_mode.clone() {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move { bench::run(handle, mode).await });
+            }
             #[cfg(debug_assertions)]
             if let Some(mode) = selftest_mode.clone() {
                 let handle = app.handle().clone();
