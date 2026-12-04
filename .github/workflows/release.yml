@@ -1,10 +1,13 @@
-# Builds NOVA for Windows x64 and publishes a GitHub release when a version tag (v1.2.3) is pushed.
-# Release notes come from docs/releases/<version>.md. Uses only the repository's own GITHUB_TOKEN.
+# Builds NOVA for Windows x64 and publishes a GitHub release for a version tag (v1.2.3).
+# Runs when a version tag is pushed, or when release notes (docs/releases/<version>.md) land on main for a tag that
+# already exists and has no release yet. The code is always built from the tag itself. Uses only GITHUB_TOKEN.
 name: release
 
 on:
   push:
     tags: ["v*"]
+    branches: [main]
+    paths: ["docs/releases/*.md"]
 
 permissions:
   contents: write
@@ -15,29 +18,56 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Pick the tag
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $tag = "${{ github.ref_name }}"
+          } else {
+            $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"$').Matches[0].Groups[1].Value
+            $tag = "v$version"
+          }
+          $version = $tag.TrimStart("v")
+          if (-not (Test-Path "docs/releases/$version.md")) { throw "docs/releases/$version.md is missing" }
+          gh release view $tag *> $null
+          $exists = $LASTEXITCODE -eq 0
+          "TAG=$tag" >> $env:GITHUB_ENV
+          "VERSION=$version" >> $env:GITHUB_ENV
+          "SKIP=$exists" >> $env:GITHUB_ENV
+          Copy-Item "docs/releases/$version.md" "$env:RUNNER_TEMP/notes.md"
+          if ($exists) { "Release $tag already exists, nothing to do." }
+          exit 0
+
+      - uses: actions/checkout@v4
+        if: env.SKIP != 'True'
+        with:
+          ref: ${{ env.TAG }}
+
       - uses: pnpm/action-setup@v4
+        if: env.SKIP != 'True'
         with:
           version: 12.26.0
 
       - uses: actions/setup-node@v4
+        if: env.SKIP != 'True'
         with:
           node-version: 26
           cache: pnpm
 
-      - name: Install UI dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build UI
-        run: pnpm build
-
-      - name: Build NOVA (release)
-        run: cargo build --release -p nova-browser --features custom-protocol
+      - name: Build
+        if: env.SKIP != 'True'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          cargo build --release -p nova-browser --features custom-protocol
 
       - name: Package
+        if: env.SKIP != 'True'
         shell: pwsh
         run: |
-          $version = "${{ github.ref_name }}".TrimStart("v")
-          $name = "nova-browser-$version-windows-x64.zip"
+          $name = "nova-browser-$env:VERSION-windows-x64.zip"
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item target\release\nova-browser.exe out\
           Copy-Item LICENSE out\LICENSE.txt
@@ -45,14 +75,14 @@ jobs:
           $hash = (Get-FileHash $name -Algorithm SHA256).Hash.ToLower()
           Set-Content -Path "$name.sha256" -Value "$hash  $name" -Encoding ascii -NoNewline
           "ZIP=$name" >> $env:GITHUB_ENV
-          "VERSION=$version" >> $env:GITHUB_ENV
 
       - name: Publish release
+        if: env.SKIP != 'True'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ github.ref_name }}" $env:ZIP "$env:ZIP.sha256" `
+          gh release create $env:TAG $env:ZIP "$env:ZIP.sha256" `
             --title "NOVA Browser $env:VERSION" `
-            --notes-file "docs/releases/$env:VERSION.md" `
+            --notes-file "$env:RUNNER_TEMP/notes.md" `
             --verify-tag
