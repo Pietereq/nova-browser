@@ -163,6 +163,18 @@ Stage 3 (same scenario, Hα UI loaded; 2 runs with memory output): UI only 193.6
 The app process itself is ~10 MB in all runs. For comparison only (different day, live sites change): Stage 1 PoC 766–779 MB,
 Chrome 158 580 MB for the same URLs. Proper 5-run medians come with the benchmark harness (Stage 12).
 
+## Personalization checks (Stage 10, `--selftest-phase=personalization`, also in the full `--selftest`)
+- Theme colours are verified on the real window: a pixel of the sidebar is sampled after each preset/mode and must
+  equal the palette's chrome colour (8 preset/mode pairs + a custom theme).
+- Tab density and styles: the active row's filled height is measured in a pixel column (34 px / 28 px; 0 for outline
+  and minimal).
+- Backdrops through `DWMWA_SYSTEMBACKDROP_TYPE` (2 Mica, 4 Mica Alt, 3 Acrylic, 1 none); the tint changes the
+  painted sidebar.
+- Pages' `prefers-color-scheme` follows a light custom theme even when the mode setting says dark.
+- A real Chrome Web Store theme (Just Black) is downloaded, signature-checked, imported and painted.
+- Unit tests: WCAG contrast of every preset in both modes, accent text ≥ 4.5:1, `.novatheme` round trip and refusals,
+  Chrome theme colour reading.
+
 ## Benchmark methodology (Stage 1 baseline, Stage 12 full)
 - Scenarios: 5 / 10 / 20 / 30 tabs from a fixed URL list (mix of static, news, SPA, video page) — list versioned in repo.
 - Metrics: RAM (private working set) and CPU, **separated**: `nova.exe` vs all `msedgewebview2.exe` children

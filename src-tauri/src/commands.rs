@@ -73,7 +73,7 @@ pub async fn settings_get(core: State<'_, AppCore>) -> AppResult<Settings> {
 
 /// Pages follow the NOVA theme (D-015); "system" lets WebView2 follow Windows.
 pub fn color_scheme(s: &Settings) -> ColorScheme {
-    color_scheme_of(s.appearance.theme)
+    color_scheme_of(s.appearance.effective_theme())
 }
 
 fn color_scheme_of(theme: Theme) -> ColorScheme {
@@ -94,11 +94,11 @@ pub async fn settings_update(
     let old = previous.appearance.clone();
     let s = core.update_settings(&patch)?;
     crate::adblock::on_settings(&app, &previous.adblock);
-    let (before, after) = (color_scheme_of(old.theme), color_scheme(&s));
+    let (before, after) = (color_scheme_of(old.effective_theme()), color_scheme(&s));
     if before != after {
         bridge::call(&app, move |h| h.set_color_scheme(after)).await?;
     }
-    if (old.backdrop, old.theme) != (s.appearance.backdrop, s.appearance.theme) {
+    if (old.backdrop, old.effective_theme()) != (s.appearance.backdrop, s.appearance.effective_theme()) {
         if let Some(window) = app.get_webview_window("main") {
             let appearance = s.appearance.clone();
             let w = window.clone();

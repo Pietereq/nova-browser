@@ -67,9 +67,120 @@ pub enum CaptionPlacement {
 pub enum Backdrop {
     /// Windows 11 Mica: a tint of the desktop wallpaper shows through the sidebar.
     Mica,
+    /// Mica Alt (DWM "tabbed"): a stronger wallpaper colour (D-023).
+    MicaAlt,
+    /// Acrylic (DWM "transient"): blurred see-through background (D-023).
+    Acrylic,
     /// Plain theme colour.
     Solid,
 }
+
+/// Built-in colour themes (D-023); `Custom` uses [`CustomTheme`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ThemePreset {
+    Halpha,
+    Graphite,
+    Forest,
+    Ocean,
+    Paper,
+    Contrast,
+    Custom,
+}
+
+/// Five base colours of a user theme (`#rrggbb`); the UI derives the rest of the palette. Light or dark follows the
+/// background. The accent comes from `Appearance::accent_color`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+#[ts(export)]
+pub struct CustomTheme {
+    pub name: String,
+    pub background: String,
+    pub surface: String,
+    pub line: String,
+    pub text: String,
+    pub muted: String,
+}
+
+impl Default for CustomTheme {
+    fn default() -> Self {
+        Self {
+            name: "Mój motyw".into(),
+            background: "#18202b".into(),
+            surface: "#232d3b".into(),
+            line: "#2b3646".into(),
+            text: "#e6eaf0".into(),
+            muted: "#8b97a9".into(),
+        }
+    }
+}
+
+impl CustomTheme {
+    pub fn validate(&self) -> Result<()> {
+        let n = self.name.trim().chars().count();
+        if n == 0 || n > 40 {
+            return Err(DataError::invalid("appearance.customTheme.name", "1–40 characters"));
+        }
+        for c in [&self.background, &self.surface, &self.line, &self.text, &self.muted] {
+            if !is_hex_color(c) {
+                return Err(DataError::invalid("appearance.customTheme", "expected #rrggbb colours"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Light background (relative luminance above the midpoint)?
+    pub fn is_light(&self) -> bool {
+        luminance(&self.background) > 0.4
+    }
+}
+
+/// WCAG relative luminance of `#rrggbb` (0 for malformed input).
+pub fn luminance(hex: &str) -> f64 {
+    let Some(h) = hex.strip_prefix('#').filter(|h| h.len() == 6) else { return 0.0 };
+    let ch = |i: usize| {
+        let v = u8::from_str_radix(&h[i..i + 2], 16).unwrap_or(0) as f64 / 255.0;
+        if v <= 0.03928 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * ch(0) + 0.7152 * ch(2) + 0.0722 * ch(4)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum TabDensity {
+    /// 34 px rows.
+    Comfortable,
+    /// 28 px rows.
+    Compact,
+}
+
+/// How the active tab is marked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum TabStyle {
+    /// Filled background with the glowing marker (D-013).
+    Filled,
+    Outline,
+    /// Marker only.
+    Minimal,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum AnimationSpeed {
+    Normal,
+    Fast,
+}
+
+pub const TINT_MAX: u32 = 90;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]
@@ -82,6 +193,27 @@ pub struct Appearance {
     pub layout: Layout,
     pub caption_placement: CaptionPlacement,
     pub backdrop: Backdrop,
+    /// Colour theme (D-023). `theme` still picks the light or dark variant of a preset.
+    pub preset: ThemePreset,
+    pub custom_theme: CustomTheme,
+    /// Use `accent_color` instead of the preset's own accent (always on for the custom theme).
+    pub custom_accent: bool,
+    /// How much of the theme colour covers a see-through backdrop, percent `0..=TINT_MAX`.
+    pub tint: u32,
+    pub tab_density: TabDensity,
+    pub tab_style: TabStyle,
+    pub animation_speed: AnimationSpeed,
+}
+
+impl Appearance {
+    /// Light or dark as shown: the custom theme decides by its background; `System` stays system.
+    pub fn effective_theme(&self) -> Theme {
+        match self.preset {
+            ThemePreset::Custom if self.custom_theme.is_light() => Theme::Light,
+            ThemePreset::Custom => Theme::Dark,
+            _ => self.theme,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -175,6 +307,13 @@ impl Default for Appearance {
             layout: Layout::Vertical,
             caption_placement: CaptionPlacement::AbovePage,
             backdrop: Backdrop::Mica,
+            preset: ThemePreset::Halpha,
+            custom_theme: CustomTheme::default(),
+            custom_accent: false,
+            tint: 45,
+            tab_density: TabDensity::Comfortable,
+            tab_style: TabStyle::Filled,
+            animation_speed: AnimationSpeed::Normal,
         }
     }
 }
@@ -205,6 +344,10 @@ impl Settings {
     pub fn validate(&self) -> Result<()> {
         if !is_hex_color(&self.appearance.accent_color) {
             return Err(DataError::invalid("appearance.accentColor", "expected #rrggbb"));
+        }
+        self.appearance.custom_theme.validate()?;
+        if self.appearance.tint > TINT_MAX {
+            return Err(DataError::invalid("appearance.tint", format!("must be 0–{TINT_MAX}")));
         }
         if !(SIDEBAR_MIN..=SIDEBAR_MAX).contains(&self.sidebar.width) {
             return Err(DataError::invalid("sidebar.width", format!("must be {SIDEBAR_MIN}–{SIDEBAR_MAX}")));
@@ -445,6 +588,31 @@ mod tests {
         assert_eq!(loaded.appearance.backdrop, Backdrop::Mica);
         let s = update(&db, &loaded, &serde_json::json!({"appearance": {"backdrop": "solid"}})).unwrap();
         assert_eq!(s.appearance.backdrop, Backdrop::Solid);
-        assert!(update(&db, &s, &serde_json::json!({"appearance": {"backdrop": "acrylic"}})).is_err());
+        assert!(update(&db, &s, &serde_json::json!({"appearance": {"backdrop": "glass"}})).is_err());
+    }
+
+    #[test]
+    fn personalization_defaults_validation_and_mode() {
+        let s = Settings::default();
+        assert_eq!((s.appearance.preset, s.appearance.tint), (ThemePreset::Halpha, 45));
+        assert_eq!(s.appearance.effective_theme(), Theme::Dark);
+        let mut a = s.clone();
+        a.appearance.tint = TINT_MAX + 1;
+        assert!(a.validate().is_err());
+        let mut b = s.clone();
+        b.appearance.custom_theme.text = "white".into();
+        assert!(b.validate().is_err());
+        let mut c = s.clone();
+        c.appearance.custom_theme.name = " ".into();
+        assert!(c.validate().is_err());
+        let mut d = s;
+        d.appearance.preset = ThemePreset::Custom;
+        d.appearance.custom_theme.background = "#f4efe6".into();
+        assert_eq!(d.appearance.effective_theme(), Theme::Light, "light custom background");
+        assert!((luminance("#ffffff") - 1.0).abs() < 1e-9 && luminance("#000000") == 0.0 && luminance("bad") == 0.0);
+        // A document from before Stage 10 loads with the new defaults.
+        let old: Settings =
+            serde_json::from_str(r##"{"schemaVersion":1,"appearance":{"theme":"light","backdrop":"solid"}}"##).unwrap();
+        assert_eq!((old.appearance.tab_style, old.appearance.backdrop), (TabStyle::Filled, Backdrop::Solid));
     }
 }

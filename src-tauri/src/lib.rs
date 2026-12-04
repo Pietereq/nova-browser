@@ -14,6 +14,7 @@ mod os;
 mod paths;
 #[cfg(debug_assertions)]
 mod selftest;
+mod themes;
 mod vault;
 mod window_chrome;
 
@@ -130,6 +131,10 @@ pub fn run() {
             extensions::ext_open_popup,
             extensions::ext_close_popup,
             extensions::ext_update_now,
+            themes::theme_import_file,
+            themes::theme_export_file,
+            themes::theme_import_chrome,
+            themes::theme_import_crx,
             extensions::ext_accept_update,
         ])
         .setup(move |app| {

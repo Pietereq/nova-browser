@@ -34,6 +34,8 @@ pub enum Phase {
     Adblock,
     /// Only the Stage 9 extension checks.
     Extensions,
+    /// Only the Stage 10 personalization checks.
+    Personalization,
 }
 
 #[derive(Debug, Clone)]
@@ -57,6 +59,7 @@ impl Mode {
                     "import-real" => Some(Phase::ImportReal),
                     "adblock" => Some(Phase::Adblock),
                     "extensions" => Some(Phase::Extensions),
+                    "personalization" => Some(Phase::Personalization),
                     _ => None,
                 };
             } else if let Some(d) = a.strip_prefix("--selftest-dir=") {
@@ -164,6 +167,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
         Phase::ImportReal => return import_real(&app).await,
         Phase::Adblock => return adblock_only(&app).await,
         Phase::Extensions => return extensions_only(&app).await,
+        Phase::Personalization => return personalization_only(&app).await,
     }
     let mut r = Report(vec![]);
     let started = Instant::now();
@@ -344,6 +348,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
     vault_checks(&app, &mut r, main_hwnd).await;
     adblock_checks(&app, &mut r, main_hwnd).await;
     extension_checks(&app, &mut r, main_hwnd).await;
+    personalization_checks(&app, &mut r, main_hwnd).await;
 
     finish(&app, r, started, "stage2-selftest.json").await;
 }
@@ -1926,6 +1931,201 @@ async fn extensions_only(app: &AppHandle) {
     sleep(1500).await;
     extension_checks(app, &mut r, main_hwnd).await;
     finish(app, r, started, "stage9-extensions.json").await;
+}
+
+async fn personalization_only(app: &AppHandle) {
+    let started = Instant::now();
+    let mut r = Report(vec![]);
+    let ok = wait_ui(app).await;
+    r.step("ipc: UI ready", Some(ok), json!({}));
+    let main_hwnd = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize).unwrap_or(0);
+    sleep(1500).await;
+    personalization_checks(app, &mut r, main_hwnd).await;
+    finish(app, r, started, "stage10-personalization.json").await;
+}
+
+fn shot10(main_hwnd: isize, name: &str) -> String {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("test-results").join("stage10-ui");
+    let _ = std::fs::create_dir_all(&dir);
+    diag::capture_window(main_hwnd, &dir.join(format!("{name}.png"))).unwrap_or_else(|e| e)
+}
+
+fn hex_rgb(h: &str) -> [u8; 3] {
+    let h = h.trim_start_matches('#');
+    let c = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap_or(0);
+    [c(0), c(2), c(4)]
+}
+
+fn near_rgb(a: Option<[u8; 3]>, b: [u8; 3]) -> bool {
+    a.is_some_and(|a| a.iter().zip(b).all(|(x, y)| (*x as i32 - y as i32).abs() <= 3))
+}
+
+/// Stage 10: themes reach the window (sampled pixels), backdrops reach DWM, tab density and styles change the
+/// active row, pages follow the effective light/dark mode, a real Chrome theme imports.
+async fn personalization_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
+    let core = app.state::<AppCore>();
+    let scale = app.get_webview_window("main").and_then(|w| w.scale_factor().ok()).unwrap_or(1.0);
+    let px = |css: f64| (css * scale).round() as i32;
+    let set = |patch: &str| ui_eval(app, &format!("window.__novaShell.updateSettings({{appearance: {patch}}})"));
+    let mut shots = vec![];
+    set("{backdrop: 'solid', layout: 'vertical', tabDensity: 'comfortable', tabStyle: 'filled'}");
+    ui_eval(app, "window.__novaShell.go('https://example.com/')");
+    until(15_000, || {
+        core.browser().strip.active_tab().is_some_and(|t| t.view.is_some()) && !core.browser().active_loading()
+    })
+    .await;
+    sleep(1000).await;
+    // An empty spot of the sidebar (below the tab list) shows the theme's chrome colour.
+    let (sx, sy) = (px(130.0), px(420.0));
+
+    // 1. Presets in both modes and a custom theme reach the window.
+    let cases = [
+        ("halpha", "dark", "#18202b"),
+        ("halpha", "light", "#dfe5ec"),
+        ("graphite", "dark", "#1b1c1f"),
+        ("forest", "light", "#dde8e1"),
+        ("ocean", "dark", "#151e2a"),
+        ("paper", "light", "#ece4d6"),
+        ("contrast", "dark", "#000000"),
+        ("contrast", "light", "#ffffff"),
+    ];
+    let mut rows = vec![];
+    for (preset, mode, want) in cases {
+        set(&format!("{{preset: '{preset}', theme: '{mode}'}}"));
+        sleep(700).await;
+        let got = diag::pixel(main_hwnd, sx, sy);
+        if matches!((preset, mode), ("forest", "light") | ("ocean", "dark") | ("paper", "light") | ("contrast", "dark"))
+        {
+            shots.push(shot10(main_hwnd, &format!("1-{preset}-{mode}")));
+        }
+        rows.push(json!({"preset": preset, "mode": mode, "want": want, "got": got.map(|c| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])), "ok": near_rgb(got, hex_rgb(want))}));
+    }
+    let custom = r##"{preset: 'custom', customTheme: {name: 'Test', background: '#2a1f3d', surface: '#3a2d52', line: '#4a3b66', text: '#f1ecf8', muted: '#b3a6c7'}, accentColor: '#ffb000'}"##;
+    set(custom);
+    sleep(700).await;
+    let got = diag::pixel(main_hwnd, sx, sy);
+    shots.push(shot10(main_hwnd, "2-custom"));
+    rows.push(json!({"preset": "custom", "want": "#2a1f3d", "ok": near_rgb(got, hex_rgb("#2a1f3d")), "got": format!("{got:?}")}));
+    r.step(
+        "themes: 6 presets (both modes) and a custom theme paint the window",
+        Some(rows.iter().all(|x| x["ok"] == true)),
+        json!(rows),
+    );
+
+    // 2. Pages follow the effective mode: a light custom theme makes pages light although the mode says dark.
+    let page = core.browser().strip.active_tab().and_then(|t| t.view);
+    let scheme = || async {
+        match page {
+            Some(v) => run_js(app, v, "matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'").await,
+            None => String::new(),
+        }
+    };
+    let dark_custom = scheme().await;
+    set(
+        r##"{theme: 'dark', customTheme: {name: 'Jasny', background: '#f4efe6', surface: '#fffdf8', line: '#d8cfbf', text: '#2b2520', muted: '#6f6355'}}"##,
+    );
+    sleep(1000).await;
+    let light_custom = scheme().await;
+    let mode_stored = format!("{:?}", core.settings().appearance.effective_theme());
+    r.step(
+        "themes: pages follow the theme's own light/dark (custom light background → light pages)",
+        Some(dark_custom == "\"dark\"" && light_custom == "\"light\""),
+        json!({"dark_custom": dark_custom, "light_custom": light_custom, "effective": mode_stored}),
+    );
+
+    // 3. Tab density and active-tab styles: the active row's filled height, measured in a pixel column.
+    set("{preset: 'halpha', theme: 'dark'}");
+    sleep(700).await;
+    let surface = hex_rgb("#232d3b");
+    let row_h = || {
+        (px(60.0)..px(400.0)).filter(|y| near_rgb(diag::pixel(main_hwnd, px(150.0), *y), surface)).count() as f64
+            / scale
+    };
+    let filled = row_h();
+    set("{tabDensity: 'compact'}");
+    sleep(700).await;
+    let compact = row_h();
+    shots.push(shot10(main_hwnd, "3-compact-filled"));
+    set("{tabStyle: 'outline'}");
+    sleep(700).await;
+    let outline = row_h();
+    shots.push(shot10(main_hwnd, "4-compact-outline"));
+    set("{tabStyle: 'minimal', tabDensity: 'comfortable'}");
+    sleep(700).await;
+    let minimal = row_h();
+    shots.push(shot10(main_hwnd, "5-minimal"));
+    set("{tabStyle: 'filled'}");
+    r.step(
+        "tabs: comfortable 34 px / compact 28 px rows; outline and minimal drop the filled background",
+        Some((filled - 34.0).abs() <= 1.5 && (compact - 28.0).abs() <= 1.5 && outline < 3.0 && minimal < 3.0),
+        json!({"filled_comfortable_px": filled, "filled_compact_px": compact, "outline_px": outline, "minimal_px": minimal}),
+    );
+
+    // 4. Window backdrops reach DWM (2 Mica, 4 Mica Alt, 3 Acrylic, 1 none); the tint changes what the UI paints.
+    let mut bd = vec![];
+    for (b, want) in [("mica", 2), ("micaAlt", 4), ("acrylic", 3), ("solid", 1)] {
+        set(&format!("{{backdrop: '{b}'}}"));
+        let ok = until(3000, || diag::backdrop_type(main_hwnd) == Some(want)).await;
+        if b == "acrylic" {
+            sleep(500).await;
+            shots.push(shot10(main_hwnd, "6-acrylic"));
+        }
+        bd.push(json!({"backdrop": b, "dwm": diag::backdrop_type(main_hwnd), "want": want, "ok": ok}));
+    }
+    set("{backdrop: 'mica', tint: 10}");
+    sleep(800).await;
+    let low = diag::pixel(main_hwnd, sx, sy);
+    set("{tint: 90}");
+    sleep(800).await;
+    let high = diag::pixel(main_hwnd, sx, sy);
+    let tint_stored = core.settings().appearance.tint;
+    r.step(
+        "window: Mica / Mica Alt / Acrylic / solid reach DWM; the tint slider changes the painted sidebar",
+        Some(bd.iter().all(|x| x["ok"] == true) && low != high && tint_stored == 90),
+        json!({"backdrops": bd, "tint10_pixel": format!("{low:?}"), "tint90_pixel": format!("{high:?}")}),
+    );
+
+    // 5. A real Chrome Web Store theme: signature checked, colours read, applied as the custom theme.
+    let link = "https://chromewebstore.google.com/detail/just-black/aghfnjkcakhmadgdomlmlhhaocbkloab";
+    let t = Instant::now();
+    let imported = tauri::async_runtime::spawn_blocking(move || crate::themes::import_chrome_blocking(link)).await;
+    let ms = round(t.elapsed().as_secs_f64() * 1000.0);
+    match imported {
+        Ok(Ok(it)) => {
+            let js = serde_json::to_string(&it).unwrap_or_default();
+            set("{backdrop: 'solid'}");
+            ui_eval(app, &format!("window.__novaShell.applyImportedTheme({js})"));
+            sleep(1200).await;
+            let got = diag::pixel(main_hwnd, sx, sy);
+            shots.push(shot10(main_hwnd, "7-chrome-theme"));
+            let applied = core.settings().appearance;
+            r.step(
+                "themes: Chrome Web Store theme (Just Black) → colours imported and painted",
+                Some(applied.custom_theme == it.theme && near_rgb(got, hex_rgb(&it.theme.background))),
+                json!({"theme": it, "ms": ms, "pixel": format!("{got:?}")}),
+            );
+        }
+        other => r.step(
+            "themes: Chrome Web Store theme (Just Black) imported",
+            Some(false),
+            json!({"error": format!("{other:?}")}),
+        ),
+    }
+
+    // The settings section itself: the custom theme editor (Just Black active), then a preset in light mode.
+    ui_eval(app, "window.__novaShell.openOverlay('settings')");
+    sleep(1500).await;
+    shots.push(shot10(main_hwnd, "8-settings-custom"));
+    set("{preset: 'forest', theme: 'light', customAccent: false}");
+    sleep(1000).await;
+    shots.push(shot10(main_hwnd, "9-settings-forest-light"));
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    sleep(800).await;
+
+    // Back to the defaults for the following phases.
+    set("{preset: 'halpha', theme: 'dark', customAccent: false, backdrop: 'mica', tint: 45, tabDensity: 'comfortable', tabStyle: 'filled', animationSpeed: 'normal'}");
+    sleep(800).await;
+    r.step("ui: Stage 10 window captures", None, json!(shots));
 }
 
 fn shot9(main_hwnd: isize, name: &str) -> String {

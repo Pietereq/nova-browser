@@ -151,7 +151,7 @@ fn invalid(msg: impl Into<String>) -> AppError {
     AppError::new(ErrorCode::Validation, msg)
 }
 
-fn ext_err(e: nova_extensions::ExtError) -> AppError {
+pub(crate) fn ext_err(e: nova_extensions::ExtError) -> AppError {
     use nova_extensions::ExtError as E;
     match e {
         E::Signature(m) => AppError::new(ErrorCode::Blocked, format!("signature: {m}")),

@@ -108,6 +108,10 @@
     "allow-ext-open-popup",
     "allow-ext-close-popup",
     "allow-ext-update-now",
-    "allow-ext-accept-update"
+    "allow-ext-accept-update",
+    "allow-theme-import-file",
+    "allow-theme-export-file",
+    "allow-theme-import-chrome",
+    "allow-theme-import-crx"
   ]
 }

@@ -327,27 +327,49 @@ pub fn set_buttons(rects: Option<CaptionRects>, scale: f64) -> crate::error::App
     Ok(())
 }
 
-/// Window backdrop from the settings (D-015 trial, kept). The window is always created transparent; with
-/// `Solid` the UI paints the opaque theme colour, with `Mica` it paints a translucent tint over the backdrop.
-/// The Mica variant follows the NOVA theme (`System` lets Windows pick light or dark).
+/// Window backdrop from the settings (D-015 trial, kept; D-023 adds Mica Alt and Acrylic). The window is always
+/// created transparent; with `Solid` the UI paints the opaque theme colour, otherwise it paints a translucent tint
+/// (`appearance.tint`) over the backdrop. The variant follows the effective NOVA theme (`System`: Windows decides).
 pub fn apply_backdrop(window: &tauri::WebviewWindow, appearance: &nova_data::settings::Appearance) {
     use nova_data::settings::{Backdrop, Theme};
     use tauri::window::{Effect, EffectsBuilder};
-    let effects = match appearance.backdrop {
-        Backdrop::Solid => None,
-        Backdrop::Mica => Some(
-            EffectsBuilder::new()
-                .effect(match appearance.theme {
-                    Theme::Dark => Effect::MicaDark,
-                    Theme::Light => Effect::MicaLight,
-                    Theme::System => Effect::Mica,
-                })
-                .build(),
-        ),
+    let theme = appearance.effective_theme();
+    let pick = |dark: Effect, light: Effect, system: Effect| match theme {
+        Theme::Dark => dark,
+        Theme::Light => light,
+        Theme::System => system,
     };
-    // Errors are logged, not fatal: without Mica the window still works with the solid colour tint.
-    match window.set_effects(effects) {
-        Ok(()) => tracing::info!(backdrop = ?appearance.backdrop, theme = ?appearance.theme, "window backdrop applied"),
+    let effect = match appearance.backdrop {
+        Backdrop::Solid => None,
+        Backdrop::Mica => Some(pick(Effect::MicaDark, Effect::MicaLight, Effect::Mica)),
+        Backdrop::MicaAlt => Some(pick(Effect::TabbedDark, Effect::TabbedLight, Effect::Tabbed)),
+        Backdrop::Acrylic => Some(Effect::Acrylic),
+    };
+    // Acrylic has no light/dark variant of its own: it follows the window's dark-mode attribute.
+    if appearance.backdrop == Backdrop::Acrylic && theme != Theme::System {
+        set_dark_mode(window, theme == Theme::Dark);
+    }
+    // Errors are logged, not fatal: without the backdrop the window still works with the colour tint.
+    match window.set_effects(effect.map(|e| EffectsBuilder::new().effect(e).build())) {
+        Ok(()) => tracing::info!(backdrop = ?appearance.backdrop, theme = ?theme, "window backdrop applied"),
         Err(e) => tracing::error!(error = %e, "window backdrop could not be applied"),
+    }
+}
+
+fn set_dark_mode(window: &tauri::WebviewWindow, dark: bool) {
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
+    let Ok(hwnd) = window.hwnd() else { return };
+    let v = windows::core::BOOL::from(dark);
+    // SAFETY: valid top-level window of this process, attribute value is a BOOL on the stack.
+    let r = unsafe {
+        DwmSetWindowAttribute(
+            windows::Win32::Foundation::HWND(hwnd.0),
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            std::ptr::from_ref(&v).cast(),
+            std::mem::size_of::<windows::core::BOOL>() as u32,
+        )
+    };
+    if let Err(e) = r {
+        tracing::warn!(error = %e, "dark mode attribute not set");
     }
 }
