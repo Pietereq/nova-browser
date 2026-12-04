@@ -2,6 +2,7 @@
 import type { AnimationSpeed } from "./AnimationSpeed";
 import type { Backdrop } from "./Backdrop";
 import type { CaptionPlacement } from "./CaptionPlacement";
+import type { ChromeFill } from "./ChromeFill";
 import type { CloseButton } from "./CloseButton";
 import type { Corners } from "./Corners";
 import type { CustomTheme } from "./CustomTheme";
@@ -11,6 +12,7 @@ import type { TabDensity } from "./TabDensity";
 import type { TabStyle } from "./TabStyle";
 import type { Theme } from "./Theme";
 import type { ThemePreset } from "./ThemePreset";
+import type { ThemeSchedule } from "./ThemeSchedule";
 import type { UiFont } from "./UiFont";
 import type { UiTextSize } from "./UiTextSize";
 
@@ -30,4 +32,20 @@ customAccent: boolean,
 /**
  * How much of the theme colour covers a see-through backdrop, percent `0..=TINT_MAX`.
  */
-tint: number, tabDensity: TabDensity, tabStyle: TabStyle, animationSpeed: AnimationSpeed, sidebarSide: SidebarSide, corners: Corners, font: UiFont, textSize: UiTextSize, closeButton: CloseButton, };
+tint: number, tabDensity: TabDensity, tabStyle: TabStyle, animationSpeed: AnimationSpeed, sidebarSide: SidebarSide, corners: Corners, font: UiFont, textSize: UiTextSize, closeButton: CloseButton, 
+/**
+ * Any installed font for the interface; empty = `font` (D-027).
+ */
+fontFamily: string, 
+/**
+ * Bolder interface text.
+ */
+bold: boolean, 
+/**
+ * Shadows under panels and menus.
+ */
+shadows: boolean, chromeFill: ChromeFill, 
+/**
+ * How much the theme colour covers the background image, percent `0..=TINT_MAX`.
+ */
+imageDim: number, schedule: ThemeSchedule, };

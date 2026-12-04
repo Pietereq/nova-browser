@@ -45,6 +45,7 @@ pub async fn app_info(core: State<'_, AppCore>) -> AppResult<AppInfo> {
         log_dir: core.paths.logs.display().to_string(),
         settings_recovered: core.settings_recovered,
         crash_recovered: core.crash_recovered,
+        safe_mode: core.safe_mode(),
     })
 }
 

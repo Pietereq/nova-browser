@@ -1,18 +1,25 @@
 //! The whole look of NOVA as one file (`.novalook`, D-026): colours and theme, layout, buttons shown, new-tab page,
-//! sidebar width. Importing applies it as a settings patch, so the settings validation decides what is accepted;
-//! only the look sections are read from the file (never privacy, vault, ad-blocking or performance settings).
+//! sidebar width, arrangement and user CSS (D-027). Importing applies it as a settings patch, so the settings
+//! validation decides what is accepted; only the look sections are read from the file (never privacy, vault,
+//! ad-blocking or performance settings). Saved setups (D-027) are named snapshots of the same sections, and the
+//! interface background image lives next to them as one file in the data folder.
 
+use base64::Engine as _;
 use nova_data::settings::Settings;
+use nova_data::setups::{self, Setup};
 use serde_json::{json, Map, Value};
 use tauri::{AppHandle, State};
+use uuid::Uuid;
 
 use crate::core::AppCore;
 use crate::error::{AppError, AppResult, ErrorCode};
 use crate::os;
 
 /// Settings sections that make up the look.
-pub const SECTIONS: [&str; 4] = ["appearance", "toolbar", "newTab", "sidebar"];
+pub const SECTIONS: [&str; 6] = ["appearance", "toolbar", "newTab", "sidebar", "arrangement", "advanced"];
 const MAX_FILE: u64 = 256 * 1024;
+const MAX_IMAGE: u64 = 8 * 1024 * 1024;
+const BACKGROUND: &str = "ui-background";
 const KIND: &str = "nova-look";
 
 fn invalid(msg: &str) -> AppError {
@@ -61,6 +68,29 @@ pub fn defaults_patch() -> Value {
     d
 }
 
+/// The look sections of `s` as a settings patch (what a setup stores).
+pub fn snapshot(s: &Settings) -> Value {
+    let mut d = document(s);
+    if let Value::Object(m) = &mut d {
+        m.remove("kind");
+        m.remove("version");
+    }
+    d
+}
+
+/// Image type from the first bytes: PNG, JPEG or WebP only.
+pub fn image_mime(head: &[u8]) -> Option<&'static str> {
+    if head.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if head.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("image/jpeg")
+    } else if head.len() >= 12 && &head[..4] == b"RIFF" && &head[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| AppError::internal("join", e))?
 }
@@ -105,6 +135,102 @@ pub async fn look_reset(app: AppHandle, core: State<'_, AppCore>) -> AppResult<S
     crate::commands::settings_update(app.clone(), core, defaults_patch()).await
 }
 
+/// The default values of the look sections (for resetting one part at a time).
+#[tauri::command]
+pub async fn look_defaults() -> AppResult<Value> {
+    Ok(defaults_patch())
+}
+
+#[tauri::command]
+pub async fn setups_list(core: State<'_, AppCore>) -> AppResult<Vec<Setup>> {
+    Ok(setups::list(core.db())?)
+}
+
+/// Saves the current look as a setup (same name = overwrite).
+#[tauri::command]
+pub async fn setup_save(core: State<'_, AppCore>, name: String) -> AppResult<Setup> {
+    Ok(setups::save(core.db(), &name, snapshot(&core.settings()))?)
+}
+
+/// Applies a saved setup. Sections missing from an older setup are reset to their defaults, so applying always
+/// gives the same result.
+#[tauri::command]
+pub async fn setup_apply(app: AppHandle, core: State<'_, AppCore>, id: Uuid) -> AppResult<Settings> {
+    let setup = setups::get(core.db(), &id)?;
+    let mut patch = defaults_patch();
+    if let (Value::Object(p), Value::Object(look)) = (&mut patch, setup.look) {
+        for k in SECTIONS {
+            if let Some(v @ Value::Object(_)) = look.get(k) {
+                p.insert(k.into(), v.clone());
+            }
+        }
+    }
+    crate::commands::settings_update(app.clone(), core, patch).await
+}
+
+#[tauri::command]
+pub async fn setup_rename(core: State<'_, AppCore>, id: Uuid, name: String) -> AppResult<Setup> {
+    Ok(setups::rename(core.db(), &id, &name)?)
+}
+
+#[tauri::command]
+pub async fn setup_duplicate(core: State<'_, AppCore>, id: Uuid) -> AppResult<Setup> {
+    Ok(setups::duplicate(core.db(), &id)?)
+}
+
+#[tauri::command]
+pub async fn setup_delete(core: State<'_, AppCore>, id: Uuid) -> AppResult<()> {
+    Ok(setups::delete(core.db(), &id)?)
+}
+
+/// Picks an image for the interface background and turns `chromeFill` to `image`. Returns None when cancelled.
+#[tauri::command]
+pub async fn look_background_pick(app: AppHandle, core: State<'_, AppCore>) -> AppResult<Option<Settings>> {
+    let filter = os::FileFilter { name: "Obrazy (*.png, *.jpg, *.webp)", pattern: "*.png;*.jpg;*.jpeg;*.webp" };
+    let path = crate::vault::on_main(&app, move |h| os::pick_open_file(h, "Wybierz obraz tła", &filter))
+        .await?
+        .map_err(|e| AppError::internal("file dialog", e))?;
+    let Some(path) = path else { return Ok(None) };
+    let target = core.paths.root.join(BACKGROUND);
+    blocking(move || {
+        let len = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(u64::MAX);
+        if len > MAX_IMAGE {
+            return Err(invalid("Obraz jest za duży (najwyżej 8 MB)."));
+        }
+        let bytes = std::fs::read(&path).map_err(|_| invalid("Nie można odczytać obrazu."))?;
+        if image_mime(&bytes).is_none() {
+            return Err(invalid("To nie jest obraz PNG, JPEG ani WebP."));
+        }
+        std::fs::write(&target, bytes).map_err(|e| AppError::internal("write background", e))
+    })
+    .await?;
+    crate::commands::settings_update(app.clone(), core, json!({"appearance": {"chromeFill": "image"}})).await.map(Some)
+}
+
+/// The background image as a data URL (the UI may only load `self` and `data:` images), or None.
+#[tauri::command]
+pub async fn look_background_get(core: State<'_, AppCore>) -> AppResult<Option<String>> {
+    let path = core.paths.root.join(BACKGROUND);
+    blocking(move || {
+        let Ok(bytes) = std::fs::read(&path) else { return Ok(None) };
+        Ok(image_mime(&bytes)
+            .map(|m| format!("data:{m};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes))))
+    })
+    .await
+}
+
+/// Removes the background image; an image fill falls back to the theme colour.
+#[tauri::command]
+pub async fn look_background_clear(app: AppHandle, core: State<'_, AppCore>) -> AppResult<Settings> {
+    let path = core.paths.root.join(BACKGROUND);
+    let _ = std::fs::remove_file(path);
+    if core.settings().appearance.chrome_fill == nova_data::settings::ChromeFill::Image {
+        return crate::commands::settings_update(app.clone(), core, json!({"appearance": {"chromeFill": "theme"}}))
+            .await;
+    }
+    Ok(core.settings())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,5 +258,15 @@ mod tests {
         assert_eq!(p["toolbar"]["history"], false);
         let d = defaults_patch();
         assert!(d.get("kind").is_none() && d["appearance"]["sidebarSide"] == "left");
+        assert!(d["arrangement"]["sidebarOrder"].is_array() && d["advanced"]["cssEnabled"] == false);
+    }
+
+    #[test]
+    fn image_types_by_content() {
+        assert_eq!(image_mime(b"\x89PNG\r\n\x1a\n...."), Some("image/png"));
+        assert_eq!(image_mime(&[0xff, 0xd8, 0xff, 0xe0]), Some("image/jpeg"));
+        assert_eq!(image_mime(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));
+        assert_eq!(image_mime(b"<svg onload=alert(1)>"), None);
+        assert_eq!(image_mime(b"GIF89a"), None);
     }
 }

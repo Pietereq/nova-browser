@@ -32,6 +32,9 @@ pub struct AppInfo {
     pub settings_recovered: bool,
     /// The previous run did not end normally and its tabs were restored (D-017).
     pub crash_recovered: bool,
+    /// Started with `--safe-mode`: the default look is shown and user CSS is off; nothing is saved until the user
+    /// changes a setting (D-027).
+    pub safe_mode: bool,
 }
 
 /// A rectangle in CSS pixels of the UI webview (converted to physical pixels before reaching the engine).
@@ -71,6 +74,7 @@ pub struct AppCore {
     /// Set whenever the tab list changes; a background task saves the session (debounced).
     session_dirty: AtomicBool,
     ui_ready: AtomicBool,
+    safe_mode: AtomicBool,
     /// Data read for the import preview (source id, data), reused when the user confirms (Stage 6).
     pub import_cache: Mutex<Option<(String, nova_import::ImportData)>>,
     pub paths: AppPaths,
@@ -123,6 +127,7 @@ impl AppCore {
             in_memory,
             session_dirty: AtomicBool::new(false),
             ui_ready: AtomicBool::new(false),
+            safe_mode: AtomicBool::new(false),
             import_cache: Mutex::new(None),
             paths,
             settings_recovered: loaded.recovered,
@@ -139,6 +144,22 @@ impl AppCore {
         let next = settings::update(&self.db, &guard, patch)?;
         *guard = next.clone();
         Ok(next)
+    }
+
+    /// Safe mode (D-027): the look sections fall back to their defaults in memory only. The stored settings stay as
+    /// they are until the next change, which saves the shown (default) look together with that change.
+    pub fn enter_safe_mode(&self) {
+        let mut guard = self.settings.write().unwrap_or_else(|e| e.into_inner());
+        match settings::patched(&guard, &crate::look::defaults_patch()) {
+            Ok(s) => *guard = s,
+            Err(e) => tracing::warn!(error = %e, "safe mode: defaults rejected"),
+        }
+        self.safe_mode.store(true, Ordering::SeqCst);
+        tracing::warn!("safe mode: default look, user CSS off");
+    }
+
+    pub fn safe_mode(&self) -> bool {
+        self.safe_mode.load(Ordering::SeqCst)
     }
 
     pub fn profiles(&self) -> AppResult<Vec<Profile>> {

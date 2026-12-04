@@ -30,6 +30,10 @@ pub struct Settings {
     pub performance: PerformanceSettings,
     pub toolbar: ToolbarSettings,
     pub new_tab: NewTabSettings,
+    /// Placement of the interface parts (D-027).
+    pub arrangement: Arrangement,
+    /// User CSS for NOVA's own interface (D-027).
+    pub advanced: AdvancedSettings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -181,6 +185,46 @@ pub enum TabStyle {
 pub enum AnimationSpeed {
     Normal,
     Fast,
+    /// Twice the normal duration (D-027).
+    Slow,
+}
+
+/// What fills the window behind the sidebar and bars (D-027).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ChromeFill {
+    /// The theme colour (over the backdrop).
+    Theme,
+    /// A soft gradient from the accent colour.
+    Gradient,
+    /// The picked image (`ui-background` in the data folder), dimmed by `image_dim`.
+    Image,
+}
+
+/// Switch between light and dark at fixed times of day (D-027).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+#[ts(export)]
+pub struct ThemeSchedule {
+    pub enabled: bool,
+    /// `HH:MM`, local time.
+    pub light_from: String,
+    pub dark_from: String,
+}
+
+impl Default for ThemeSchedule {
+    fn default() -> Self {
+        Self { enabled: false, light_from: "07:00".into(), dark_from: "19:00".into() }
+    }
+}
+
+fn is_hh_mm(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 5
+        && b[2] == b':'
+        && s[..2].parse::<u8>().is_ok_and(|h| h < 24 && b[0].is_ascii_digit() && b[1].is_ascii_digit())
+        && s[3..].parse::<u8>().is_ok_and(|m| m < 60 && b[3].is_ascii_digit() && b[4].is_ascii_digit())
 }
 
 /// Which side of the window the sidebar sits on (D-026).
@@ -267,6 +311,16 @@ pub struct Appearance {
     pub font: UiFont,
     pub text_size: UiTextSize,
     pub close_button: CloseButton,
+    /// Any installed font for the interface; empty = `font` (D-027).
+    pub font_family: String,
+    /// Bolder interface text.
+    pub bold: bool,
+    /// Shadows under panels and menus.
+    pub shadows: bool,
+    pub chrome_fill: ChromeFill,
+    /// How much the theme colour covers the background image, percent `0..=TINT_MAX`.
+    pub image_dim: u32,
+    pub schedule: ThemeSchedule,
 }
 
 impl Appearance {
@@ -446,6 +500,84 @@ impl Default for NewTabSettings {
 }
 
 pub const GREETING_MAX: usize = 60;
+pub const FONT_FAMILY_MAX: usize = 60;
+pub const CUSTOM_CSS_MAX: usize = 64 * 1024;
+pub const AUTO_COLLAPSE_MIN: u32 = 500;
+pub const AUTO_COLLAPSE_MAX: u32 = 2000;
+
+/// A part of the vertical sidebar; the order of these is user-defined (D-027).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum SidebarBlock {
+    /// Back, forward, reload (and the caption buttons when they sit in the sidebar).
+    Navigation,
+    Address,
+    Tabs,
+    Workspaces,
+    /// Profile, panels, settings.
+    Footer,
+}
+
+pub const SIDEBAR_BLOCKS: [SidebarBlock; 5] = [
+    SidebarBlock::Navigation,
+    SidebarBlock::Address,
+    SidebarBlock::Tabs,
+    SidebarBlock::Workspaces,
+    SidebarBlock::Footer,
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum BarPosition {
+    Top,
+    Bottom,
+}
+
+/// Placement of the interface parts (D-027). Every order keeps every part, so no layout can hide a basic function.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+#[ts(export)]
+pub struct Arrangement {
+    /// Top-to-bottom order of the vertical sidebar: each block exactly once.
+    pub sidebar_order: Vec<SidebarBlock>,
+    /// Where the top bar sits in the top-bar layout.
+    pub bar_position: BarPosition,
+    /// Collapse the sidebar to its rail while the window is narrower than this many pixels; 0 = never.
+    pub auto_collapse_below: u32,
+    /// Focus mode: the page fills the window, only a thin bar with the window buttons stays.
+    pub focus_mode: bool,
+}
+
+impl Default for Arrangement {
+    fn default() -> Self {
+        Self {
+            sidebar_order: SIDEBAR_BLOCKS.to_vec(),
+            bar_position: BarPosition::Top,
+            auto_collapse_below: 0,
+            focus_mode: false,
+        }
+    }
+}
+
+/// User CSS applied to NOVA's own interface, never to web pages (D-027). The UI's content security policy keeps it
+/// from loading anything from the network; safe mode (`--safe-mode`) turns it off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+#[ts(export)]
+pub struct AdvancedSettings {
+    pub css_enabled: bool,
+    pub custom_css: String,
+}
+
+// Kept explicit: user CSS is off until the user writes some.
+#[allow(clippy::derivable_impls)]
+impl Default for AdvancedSettings {
+    fn default() -> Self {
+        Self { css_enabled: false, custom_css: String::new() }
+    }
+}
 
 pub const LIVE_TABS_MIN: u32 = 2;
 pub const LIVE_TABS_MAX: u32 = 16;
@@ -470,6 +602,8 @@ impl Default for Settings {
             performance: PerformanceSettings::default(),
             toolbar: ToolbarSettings::default(),
             new_tab: NewTabSettings::default(),
+            arrangement: Arrangement::default(),
+            advanced: AdvancedSettings::default(),
         }
     }
 }
@@ -494,6 +628,12 @@ impl Default for Appearance {
             font: UiFont::System,
             text_size: UiTextSize::Normal,
             close_button: CloseButton::Hover,
+            font_family: String::new(),
+            bold: false,
+            shadows: true,
+            chrome_fill: ChromeFill::Theme,
+            image_dim: 55,
+            schedule: ThemeSchedule::default(),
         }
     }
 }
@@ -540,6 +680,37 @@ impl Settings {
         }
         if !is_hex_color(&self.new_tab.color) {
             return Err(DataError::invalid("newTab.color", "expected #rrggbb"));
+        }
+        let a = &self.appearance;
+        let family = a.font_family.trim();
+        if family.chars().count() > FONT_FAMILY_MAX
+            || !family.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
+        {
+            return Err(DataError::invalid("appearance.fontFamily", "a font name: letters, digits, spaces, - _ ."));
+        }
+        if a.image_dim > TINT_MAX {
+            return Err(DataError::invalid("appearance.imageDim", format!("must be 0–{TINT_MAX}")));
+        }
+        if !is_hh_mm(&a.schedule.light_from) || !is_hh_mm(&a.schedule.dark_from) {
+            return Err(DataError::invalid("appearance.schedule", "times as HH:MM"));
+        }
+        if a.schedule.light_from == a.schedule.dark_from {
+            return Err(DataError::invalid("appearance.schedule", "light and dark need different times"));
+        }
+        let ar = &self.arrangement;
+        if ar.sidebar_order.len() != SIDEBAR_BLOCKS.len()
+            || !SIDEBAR_BLOCKS.iter().all(|b| ar.sidebar_order.contains(b))
+        {
+            return Err(DataError::invalid("arrangement.sidebarOrder", "every sidebar part exactly once"));
+        }
+        if ar.auto_collapse_below != 0 && !(AUTO_COLLAPSE_MIN..=AUTO_COLLAPSE_MAX).contains(&ar.auto_collapse_below) {
+            return Err(DataError::invalid(
+                "arrangement.autoCollapseBelow",
+                format!("0 or {AUTO_COLLAPSE_MIN}–{AUTO_COLLAPSE_MAX}"),
+            ));
+        }
+        if self.advanced.custom_css.len() > CUSTOM_CSS_MAX {
+            return Err(DataError::invalid("advanced.customCss", "at most 64 KB"));
         }
         let perf = &self.performance;
         if !(LIVE_TABS_MIN..=LIVE_TABS_MAX).contains(&perf.live_tabs) {
@@ -622,6 +793,13 @@ pub fn save(db: &Database, settings: &Settings) -> Result<()> {
 
 /// Applies a JSON merge patch (only known keys) to `current`, validates and persists the result.
 pub fn update(db: &Database, current: &Settings, patch: &Value) -> Result<Settings> {
+    let next = patched(current, patch)?;
+    save(db, &next)?;
+    Ok(next)
+}
+
+/// `current` with a JSON merge patch (only known keys) applied and validated, without saving it.
+pub fn patched(current: &Settings, patch: &Value) -> Result<Settings> {
     let template = serde_json::to_value(Settings::default()).expect("settings serialize");
     check_known_keys(&template, patch, "")?;
     let mut merged = serde_json::to_value(current).expect("settings serialize");
@@ -629,7 +807,7 @@ pub fn update(db: &Database, current: &Settings, patch: &Value) -> Result<Settin
     let mut next: Settings =
         serde_json::from_value(merged).map_err(|e| DataError::invalid("settings", e.to_string()))?;
     next.schema_version = SETTINGS_SCHEMA_VERSION;
-    save(db, &next)?;
+    next.validate()?;
     Ok(next)
 }
 
@@ -811,6 +989,38 @@ mod tests {
         .unwrap();
         assert_eq!((n.appearance.sidebar_side, n.appearance.font), (SidebarSide::Right, UiFont::Serif));
         assert!(!n.toolbar.history && n.toolbar.downloads && n.new_tab.greeting.is_empty());
+    }
+
+    #[test]
+    fn customize_center_defaults_and_validation() {
+        let s = Settings::default();
+        assert_eq!(s.arrangement.sidebar_order, SIDEBAR_BLOCKS.to_vec());
+        assert!(!s.advanced.css_enabled && s.appearance.font_family.is_empty() && s.appearance.shadows);
+        let old: Settings = serde_json::from_str(r##"{"schemaVersion":1,"appearance":{"corners":"round"}}"##).unwrap();
+        assert_eq!(old.arrangement, Arrangement::default());
+        let ok = patched(
+            &s,
+            &json!({"arrangement": {"sidebarOrder": ["tabs", "navigation", "address", "footer", "workspaces"], "autoCollapseBelow": 900},
+                    "appearance": {"fontFamily": "Comic Sans MS", "chromeFill": "image", "animationSpeed": "slow",
+                                   "schedule": {"enabled": true, "lightFrom": "06:30", "darkFrom": "21:00"}},
+                    "advanced": {"cssEnabled": true, "customCss": ".tab { color: red }"}}),
+        )
+        .unwrap();
+        assert_eq!(ok.arrangement.sidebar_order[0], SidebarBlock::Tabs);
+        assert_eq!(ok.appearance.animation_speed, AnimationSpeed::Slow);
+        let bad = [
+            json!({"arrangement": {"sidebarOrder": ["tabs", "tabs", "address", "footer", "workspaces"]}}),
+            json!({"arrangement": {"sidebarOrder": ["tabs"]}}),
+            json!({"arrangement": {"autoCollapseBelow": 100}}),
+            json!({"appearance": {"fontFamily": "x; } body { display:none"}}),
+            json!({"appearance": {"schedule": {"lightFrom": "25:00"}}}),
+            json!({"appearance": {"schedule": {"lightFrom": "19:00"}}}),
+            json!({"appearance": {"imageDim": 91}}),
+            json!({"advanced": {"customCss": "a".repeat(CUSTOM_CSS_MAX + 1)}}),
+        ];
+        for b in bad {
+            assert!(patched(&s, &b).is_err(), "{b}");
+        }
     }
 
     #[test]
