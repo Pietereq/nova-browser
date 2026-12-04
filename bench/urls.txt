@@ -1,0 +1,12 @@
+# Fixed URL list for the Stage 12 benchmarks (D-025). Mix: static, reference, docs, news, SPA, video page.
+# Cycled when a scenario needs more tabs; repeated entries get a ?nova_bench=<n> suffix.
+https://example.com/
+https://en.wikipedia.org/wiki/Web_browser
+https://pl.wikipedia.org/wiki/Przegl%C4%85darka_internetowa
+https://developer.mozilla.org/en-US/docs/Web/HTML
+https://news.ycombinator.com/
+https://www.bbc.com/news
+https://github.com/microsoft/WebView2Feedback
+https://www.youtube.com/watch?v=aqz-KE-bpKQ
+https://www.onet.pl/
+https://stackoverflow.com/questions

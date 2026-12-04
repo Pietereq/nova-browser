@@ -372,3 +372,25 @@ a local model, which is a privacy decision for the owner.
   now also deletes its data: NOVA's folders (`Profiles/<id>`, `Extensions/<id>`) and the WebView2 profile
   (`ICoreWebView2Profile8::Delete`: cookies, site storage, cache). Leftover folders of deleted profiles are removed
   at the next start; an empty or unreadable profile registry never triggers that cleanup.
+
+## D-025 — Stage 12 optimization (2026-12-04)
+Decided during the stage (owner: continue without approval gates).
+
+- **Benchmarks:** `bench` cargo feature (debug builds, or release with `--features bench`; never in a shipped build)
+  adds `--bench=startup|tabs` to the binary; `scripts/bench.ps1` builds release, runs 5 cold + 5 warm starts and
+  5 runs of 5/10/20/30 tabs from `bench/urls.txt`, reports medians with min–max, and can measure Chrome with a
+  throwaway `--user-data-dir` on the same list (`-Chrome`). Edge is not installed on the test machine (only the
+  WebView2 runtime), so the comparison is Chrome only. Results stay in `test-results/stage12-bench/` (not committed).
+- **Performance settings** (`performance` in settings, new section "Wydajność"): `liveTabs` 2–16 (default 4, was the
+  constant `MAX_LIVE_VIEWS`) and `sleepAfterMinutes` 0–240 (default 5, 0 = never). Lowering `liveTabs` unloads the
+  least recently used tabs at once.
+- **Background sleep:** loaded tabs hidden longer than `sleepAfterMinutes` are suspended with
+  `ICoreWebView2_3::TrySuspend` (checked every 15 s). WebView2 refuses pages that play audio. A sleeping view wakes
+  when shown, and NOVA resumes it before navigating, scripting or capturing it. Measured effect at 20–30 tabs: idle
+  engine CPU from 2.8–6.9 % to 0.5–0.9 % and about 170–400 MB less (median). Five minutes is the default because
+  sleeping pages stop their timers (chat, notifications); the user can shorten it or turn it off.
+- **Startup:** measured, not changed. Of ~410 ms from the first log line to "UI ready", ~340 ms is WebView2 creating
+  the UI's controller (starting its browser process); NOVA's own work (database, migrations, settings) is ~20 ms.
+- **Measurement fix:** Windows reuses process ids and keeps stale parent ids, so walking "children of NOVA's pid" can
+  pick up foreign processes (one baseline run counted ~80, ~7.5 GB). A child now must be created after its parent
+  (`diag.rs`, and the same rule in the Chrome measurement). That baseline run is excluded.

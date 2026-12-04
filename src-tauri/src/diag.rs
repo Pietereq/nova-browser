@@ -36,6 +36,17 @@ fn ft(f: FILETIME) -> u64 {
     ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64
 }
 
+/// Process creation time (FILETIME ticks), or None if the process cannot be opened.
+fn created_at(pid: u32) -> Option<u64> {
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let (mut c, mut e, mut k, mut u) = Default::default();
+        let ok = GetProcessTimes(h, &mut c, &mut e, &mut k, &mut u).is_ok();
+        let _ = CloseHandle(h);
+        ok.then(|| ft(c))
+    }
+}
+
 fn sample(pid: u32, name: String) -> Option<Proc> {
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
@@ -78,18 +89,23 @@ pub fn snapshot() -> Snapshot {
             let _ = CloseHandle(snap);
         }
     }
-    // Collect descendants of our process (breadth-first).
-    let mut tree = vec![me];
+    // Collect descendants of our process (breadth-first). Windows reuses process ids and never updates a child's
+    // parent id, so an unrelated process whose (dead) parent had the id we now have would look like our child: a
+    // real child is always created after its parent (D-025: one benchmark run counted 80 foreign processes).
+    let mut tree = vec![(me, created_at(me).unwrap_or(0))];
     let mut i = 0;
     while i < tree.len() {
-        let parent = tree[i];
+        let (parent, parent_created) = tree[i];
         for (pid, ppid, _) in &all {
-            if *ppid == parent && !tree.contains(pid) && *pid != 0 {
-                tree.push(*pid);
+            if *ppid == parent && *pid != 0 && !tree.iter().any(|t| t.0 == *pid) {
+                if let Some(c) = created_at(*pid).filter(|c| *c >= parent_created) {
+                    tree.push((*pid, c));
+                }
             }
         }
         i += 1;
     }
+    let tree: Vec<u32> = tree.into_iter().map(|t| t.0).collect();
     let mut procs: Vec<Proc> = vec![];
     for pid in &tree {
         let name = all.iter().find(|p| p.0 == *pid).map(|p| p.2.clone()).unwrap_or_default();
@@ -130,6 +146,7 @@ pub fn process_kinds(pids: &[u32]) -> String {
 /// One direct child window: class, screen rect (left, top, width, height), visibility.
 #[derive(Debug, Clone)]
 pub struct ChildWin {
+    pub hwnd: isize,
     pub class: String,
     pub visible: bool,
     pub rect: (i32, i32, i32, i32),
@@ -149,6 +166,7 @@ pub fn child_windows(hwnd_raw: isize) -> Vec<ChildWin> {
             let mut rc = RECT::default();
             let _ = GetWindowRect(h, &mut rc);
             out.push(ChildWin {
+                hwnd: h.0 as isize,
                 class: String::from_utf16_lossy(&cls[..n as usize]),
                 visible: IsWindowVisible(h).as_bool(),
                 rect: (rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top),

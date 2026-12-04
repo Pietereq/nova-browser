@@ -5,6 +5,9 @@ All notable changes to this project are documented here. Format based on Keep a 
 ## [Unreleased]
 
 ### Added
+- Stage 12: optimization (D-025). Settings section "Wydajność": number of loaded tabs (2–16, default 4) and background
+  sleep of hidden tabs (WebView2 suspend, default after 5 minutes, never for tabs playing sound). Benchmark mode
+  (`bench` feature, `scripts/bench.ps1`) with Chrome comparison; selftest phase `performance`.
 - Stage 11: extras (D-024). Command palette (Ctrl+K); DevTools (F12); downloads manager (Ctrl+J) replacing
   WebView2's flyout, per profile, with pause/resume/cancel, open, show in folder and a progress ring on the sidebar
   button (profile migration 0005); reading mode (F9, book icon in the address bar) from an own text-only extractor;
@@ -58,6 +61,7 @@ All notable changes to this project are documented here. Format based on Keep a 
 - `view_*` IPC commands replaced by `tab_*`, `content_*`, `history_*`, `bookmark*` and `suggest` (32 commands).
 
 ### Fixed
+- Process memory diagnostics could count unrelated processes after process-id reuse (D-025).
 - Content views were covered by the UI webview (Stage 2): each view now has its own raised host window.
 
 ### Added (earlier stages)

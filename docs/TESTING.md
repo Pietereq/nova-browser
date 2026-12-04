@@ -197,13 +197,50 @@ Chrome 158 580 MB for the same URLs. Proper 5-run medians come with the benchmar
   dropped, size limits, short pages refused), shortcuts Ctrl+K / Ctrl+J / F9 / F12, palette scoring, download
   formatting.
 
-## Benchmark methodology (Stage 1 baseline, Stage 12 full)
+## Performance checks (Stage 12, `--selftest-phase=performance`, also in the full `--selftest`)
+- A background tab is put to sleep (sleep time set to 2 s for the test), then shown again: it is awake and its page
+  answers a script.
+- Lowering "Załadowane karty" to 2 through `settings_update` unloads tabs at once (4 → ≤2); the setting is restored.
+- Unit tests: performance settings limits (2–16 loaded tabs, 0–240 minutes).
+
+## Benchmark methodology (Stage 1 baseline, Stage 12 full: `scripts/bench.ps1`)
 - Scenarios: 5 / 10 / 20 / 30 tabs from a fixed URL list (mix of static, news, SPA, video page) — list versioned in repo.
 - Metrics: RAM (private working set) and CPU, **separated**: `nova.exe` vs all `msedgewebview2.exe` children
   (identified by process tree / WebView2 `GetProcessInfos`); cold & warm startup to first paint; new tab time;
   tab switch time; memory after suspend/discard.
 - Each measurement: 5 runs, report median + min/max, machine spec recorded. **No invented numbers.**
 - Reference comparison: same URL list in Edge and Chrome on the same machine.
+
+### Stage 12 results (D-025, 2026-12-04)
+AMD Ryzen 7 9800X3D, 31.1 GB RAM, Windows 11, WebView2 158.0.4370.45, release build, `bench/urls.txt` (example.com,
+Wikipedia en/pl, MDN, Hacker News, BBC News, a GitHub repo, a YouTube video, onet.pl, Stack Overflow; cycled with
+`?nova_bench=i` above 10 tabs). Medians (min–max of total private memory); NOVA = `nova-browser.exe` + every WebView2
+child; `scripts/bench.ps1`. Network pages vary between runs: which pages are loaded matters more than their number.
+
+| Tabs | NOVA default (4 loaded) | + sleep after 5 s (test) | 2 loaded | Chrome 158, all loaded |
+|---|---|---|---|---|
+| 5 | 490 MB (484–515) | 489 MB | 364 MB | 553 MB (550–564) |
+| 10 | 1214 MB (1200–1242) | 1166 MB | 819 MB | 1247 MB (1229–1268) |
+| 20 | 1256 MB (1120–1262) | 1087 MB | 795 MB | 1897 MB (1885–1916) |
+| 30 | 1556 MB (1130–1585) | 1157 MB | 834 MB | 2531 MB* |
+
+| Tabs | Idle CPU engine %: default / sleep / Chrome | Load (median per tab) | Switch to loaded / unloaded tab | New tab |
+|---|---|---|---|---|
+| 5 | 0.9 / 2.3 / 0.3 | 362 ms | 5.6 ms / 99 ms | 10 ms |
+| 10 | 2.0 / 1.1 / 1.9 | 329 ms | 5.8 ms / 98 ms | 15 ms |
+| 20 | 2.8 / 0.5 / 2.0 | 355 ms | 5.6 ms / 99 ms | 14 ms |
+| 30 | 6.9 / 0.9 / 3.9 | 245 ms | 5.5 ms / 118 ms | 13 ms |
+
+- Default runs: 5; sleep and 2-loaded variants: 3 runs; Chrome: 5 runs, measured 3 s per tab after opening all at once.
+  \*One of five Chrome 30-tab readings failed (0 MB) and is in the median, which understates Chrome.
+- The NOVA app process stays at 24–29 MB; the rest is WebView2. Switching measures until the page window is shown;
+  an unloaded tab measures until its page has loaded again.
+- Startup (5 cold + 5 warm): baseline cold 471 ms (450–490) to UI ready, 709 ms to the first page; warm 452 ms.
+  Later sessions: 477–597 ms. Log breakdown: NOVA's own setup ~22 ms, UI ready ~47 ms after the window, WebView2
+  creating the UI controller 337–443 ms; the spread is WebView2's. Startup code was not changed.
+- Baseline (before the stage, valid runs 1, 2, 3, 5) matched the default rows within noise: 499 / 1257 / 1202 /
+  1356 MB. Run 4 was excluded (process-id reuse, fixed in `diag.rs`).
+- Small negative CPU values (−0.3 %) happen when an engine process exits between the two readings.
 
 ## Extension compatibility matrix (Stage 9, WebView2 158, installed through NOVA)
 Installed from Chrome Web Store links (CRX3 verified with two signatures, store id kept), selftest phase

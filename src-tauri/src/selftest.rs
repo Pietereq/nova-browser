@@ -38,6 +38,8 @@ pub enum Phase {
     Personalization,
     /// Only the Stage 11 checks (palette, DevTools, downloads, reading mode, PDF, profiles).
     Extras,
+    /// Only the Stage 12 checks (background sleep, live-tab setting).
+    Performance,
 }
 
 #[derive(Debug, Clone)]
@@ -63,6 +65,7 @@ impl Mode {
                     "extensions" => Some(Phase::Extensions),
                     "personalization" => Some(Phase::Personalization),
                     "extras" => Some(Phase::Extras),
+                    "performance" => Some(Phase::Performance),
                     _ => None,
                 };
             } else if let Some(d) = a.strip_prefix("--selftest-dir=") {
@@ -172,6 +175,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
         Phase::Extensions => return extensions_only(&app).await,
         Phase::Personalization => return personalization_only(&app).await,
         Phase::Extras => return extras_only(&app).await,
+        Phase::Performance => return performance_only(&app).await,
     }
     let mut r = Report(vec![]);
     let started = Instant::now();
@@ -354,6 +358,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
     extension_checks(&app, &mut r, main_hwnd).await;
     personalization_checks(&app, &mut r, main_hwnd).await;
     extras_checks(&app, &mut r, main_hwnd).await;
+    performance_checks(&app, &mut r).await;
 
     finish(&app, r, started, "stage2-selftest.json").await;
 }
@@ -2518,6 +2523,96 @@ async fn extras_only(app: &AppHandle) {
     sleep(1500).await;
     extras_checks(app, &mut r, main_hwnd).await;
     finish(app, r, started, "stage11-extras.json").await;
+}
+
+// ---- Stage 12: performance (D-025) ----
+
+async fn performance_only(app: &AppHandle) {
+    let started = Instant::now();
+    let mut r = Report(vec![]);
+    let ok = wait_ui(app).await;
+    r.step("ipc: UI ready", Some(ok), json!({}));
+    sleep(1500).await;
+    performance_checks(app, &mut r).await;
+    finish(app, r, started, "stage12-performance.json").await;
+}
+
+async fn performance_checks(app: &AppHandle, r: &mut Report) {
+    let core = app.state::<AppCore>();
+    let loaded = |prefix: &'static str| {
+        let core = app.state::<AppCore>();
+        move || {
+            let b = core.browser();
+            b.strip.active_tab().is_some_and(|t| t.url.starts_with(prefix) && t.view.is_some()) && !b.active_loading()
+        }
+    };
+    ui_eval(app, "window.__novaShell.startFresh()");
+    sleep(1500).await;
+    ui_eval(app, "window.__novaShell.go('https://example.com/')");
+    until(15_000, loaded("https://example.com")).await;
+    let first = core.browser().strip.active_tab().map(|t| t.id);
+    let first_view = first.and_then(|id| core.browser().strip.get(id).and_then(|t| t.view));
+
+    // 1. A tab in the background goes to sleep after the set time; showing it wakes it and its page answers.
+    crate::browser::set_sleep_after_secs(2);
+    ui_eval(app, "window.__novaShell.openInNewTab('https://example.org/')");
+    until(15_000, loaded("https://example.org")).await;
+    let asleep = match first_view {
+        Some(v) => {
+            let mut ok = false;
+            for _ in 0..30 {
+                if bridge::call(app, move |h| h.is_view_suspended(v)).await.ok().flatten() == Some(true) {
+                    ok = true;
+                    break;
+                }
+                sleep(500).await;
+            }
+            ok
+        }
+        None => false,
+    };
+    // Showing the tab again resumes it before the sleep timer could act on it.
+    crate::browser::set_sleep_after_secs(0);
+    if let Some(id) = first {
+        ui_eval(app, &format!("window.__novaShell.activate({id})"));
+    }
+    sleep(800).await;
+    let (awake, answer) = match first_view {
+        Some(v) => (
+            bridge::call(app, move |h| h.is_view_suspended(v)).await.ok().flatten() == Some(false),
+            run_js(app, v, "1 + 1").await,
+        ),
+        None => (false, String::new()),
+    };
+    r.step(
+        "performance: a background tab goes to sleep and wakes when shown",
+        Some(asleep && awake && answer == "2"),
+        json!({"asleep": asleep, "awake": awake, "script": answer}),
+    );
+
+    // 2. The live-tab setting: lowering it unloads the least recently used tabs at once.
+    for u in ["https://example.com/?p=3", "https://example.com/?p=4"] {
+        ui_eval(app, &format!("window.__novaShell.openInNewTab('{u}')"));
+        sleep(1500).await;
+    }
+    until(10_000, loaded("https://example.com/?p=4")).await;
+    let live = || core.browser().strip.tabs().iter().filter(|t| t.view.is_some()).count();
+    let before = live();
+    let set =
+        |n: u32| crate::commands::settings_update(app.clone(), app.state(), json!({"performance": {"liveTabs": n}}));
+    let res = set(2).await.map(|s| s.performance.live_tabs);
+    let lowered = until(5000, || live() <= 2).await;
+    let after = live();
+    let back = set(4).await.is_ok();
+    let restored = crate::browser::live_budget() == 4;
+    r.step(
+        "performance: lowering the live-tab setting unloads tabs",
+        Some(before == 4 && matches!(res, Ok(2)) && lowered && back && restored),
+        json!({"live_before": before, "live_after": after, "saved": res.map_err(|e| e.message)}),
+    );
+    crate::browser::apply_performance(&core.settings().performance);
+    ui_eval(app, "window.__novaShell.startFresh()");
+    sleep(1000).await;
 }
 
 fn shot11(main_hwnd: isize, name: &str) -> String {

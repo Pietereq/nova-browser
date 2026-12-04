@@ -94,6 +94,13 @@ pub async fn settings_update(
     let old = previous.appearance.clone();
     let s = core.update_settings(&patch)?;
     crate::adblock::on_settings(&app, &previous.adblock);
+    if previous.performance != s.performance {
+        crate::browser::apply_performance(&s.performance);
+        // A smaller budget unloads the least recently used tabs now.
+        let handle = app.clone();
+        bridge::call(&app, move |h| crate::browser::run_effects(&handle, h, vec![crate::browser::Effect::Sync]))
+            .await?;
+    }
     let (before, after) = (color_scheme_of(old.effective_theme()), color_scheme(&s));
     if before != after {
         bridge::call(&app, move |h| h.set_color_scheme(after)).await?;
