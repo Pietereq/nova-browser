@@ -110,7 +110,7 @@
     }}
     onblur={blur}
     onkeydown={keydown}
-    placeholder="Wpisz adres lub szukaj"
+    placeholder={`Wpisz adres lub szukaj w ${shell.settings?.search.engineName ?? "internecie"}`}
     aria-label="Adres lub wyszukiwanie"
     aria-autocomplete="list"
     aria-expanded={shell.overlay === "suggest"}

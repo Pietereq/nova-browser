@@ -4,6 +4,7 @@
   import AppearanceSettings from "./AppearanceSettings.svelte";
   import Icon from "./Icon.svelte";
   import KeySettings from "./KeySettings.svelte";
+  import SearchSettings from "./SearchSettings.svelte";
   import PerformanceSettings from "./PerformanceSettings.svelte";
   import { ACCENTS } from "../themes";
 
@@ -114,6 +115,7 @@
       <p class="hint">Profil z otwartymi kartami nie może zostać usunięty; usunięcie profilu usuwa jego puste obszary i wszystkie jego dane z dysku.</p>
     </section>
 
+    <SearchSettings />
     <AdblockSettings />
 
     <PerformanceSettings />
