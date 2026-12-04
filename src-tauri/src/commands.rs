@@ -1,8 +1,8 @@
 //! IPC commands. Thin by design: convert and validate input, call `AppCore` / the engine bridge, map errors.
 //! Only the UI webview can call these (capabilities/ui.json); web content runs outside Tauri entirely.
 
-use nova_data::bookmarks::{self, Bookmark};
-use nova_data::history::{self, HistoryEntry};
+use nova_data::bookmarks::{self, Bookmark, BookmarkFolder, BookmarkImportStats, BookmarkTree};
+use nova_data::history::{self, HistoryEntry, HistoryImportStats};
 use nova_data::profiles::Profile;
 use nova_data::settings::{Settings, Theme};
 use nova_data::workspaces::Workspace;
@@ -492,9 +492,63 @@ pub async fn history_clear(core: State<'_, AppCore>, profile_id: Uuid) -> AppRes
 }
 
 #[tauri::command]
-pub async fn bookmarks_list(core: State<'_, AppCore>, profile_id: Uuid) -> AppResult<Vec<Bookmark>> {
+pub async fn bookmarks_list(core: State<'_, AppCore>, profile_id: Uuid) -> AppResult<BookmarkTree> {
     let db = core.profile_db(profile_id)?;
-    Ok(bookmarks::list(&db)?)
+    Ok(bookmarks::tree(&db)?)
+}
+
+/// Moves a bookmark to the end of a folder (`None`: top level).
+#[tauri::command]
+pub async fn bookmark_move(
+    core: State<'_, AppCore>,
+    profile_id: Uuid,
+    id: Uuid,
+    folder: Option<Uuid>,
+) -> AppResult<Bookmark> {
+    let db = core.profile_db(profile_id)?;
+    Ok(bookmarks::move_bookmark(&db, &id, folder.as_ref())?)
+}
+
+#[tauri::command]
+pub async fn folder_create(
+    core: State<'_, AppCore>,
+    profile_id: Uuid,
+    parent: Option<Uuid>,
+    title: String,
+) -> AppResult<BookmarkFolder> {
+    let db = core.profile_db(profile_id)?;
+    Ok(bookmarks::create_folder(&db, parent.as_ref(), &title)?)
+}
+
+#[tauri::command]
+pub async fn folder_rename(
+    core: State<'_, AppCore>,
+    profile_id: Uuid,
+    id: Uuid,
+    title: String,
+) -> AppResult<BookmarkFolder> {
+    let db = core.profile_db(profile_id)?;
+    Ok(bookmarks::rename_folder(&db, &id, &title)?)
+}
+
+#[tauri::command]
+pub async fn folder_move(
+    core: State<'_, AppCore>,
+    profile_id: Uuid,
+    id: Uuid,
+    parent: Option<Uuid>,
+) -> AppResult<BookmarkFolder> {
+    let db = core.profile_db(profile_id)?;
+    Ok(bookmarks::move_folder(&db, &id, parent.as_ref())?)
+}
+
+/// Deletes a folder with its contents; returns how many bookmarks went with it.
+#[tauri::command]
+pub async fn folder_delete(app: AppHandle, core: State<'_, AppCore>, profile_id: Uuid, id: Uuid) -> AppResult<u32> {
+    let db = core.profile_db(profile_id)?;
+    let n = bookmarks::delete_folder(&db, &id)?;
+    exec(&app, vec![Effect::Publish]).await?;
+    Ok(n as u32)
 }
 
 /// Bookmarks the active tab's page, or removes the bookmark. Returns whether it is bookmarked now.
@@ -593,4 +647,115 @@ pub async fn split_end(app: AppHandle, core: State<'_, AppCore>, tab: TabId) -> 
 pub async fn split_set_ratio(app: AppHandle, core: State<'_, AppCore>, tab: TabId, ratio: u16) -> AppResult<()> {
     let fx = core.browser().set_split_ratio(tab, ratio);
     exec(&app, fx).await
+}
+
+// ---- import from other browsers (Stage 6, D-019) ----
+
+/// Counts of what a source profile holds, shown before importing.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ImportPreview {
+    pub source_id: String,
+    pub bookmarks: u32,
+    pub folders: u32,
+    pub pages: u32,
+    pub visits: u32,
+    /// Parts that could not be read, in Polish.
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ImportReport {
+    /// Top-level bookmark folder the bookmarks went into.
+    pub folder: String,
+    pub bookmarks: Option<BookmarkImportStats>,
+    pub history: Option<HistoryImportStats>,
+    pub warnings: Vec<String>,
+}
+
+fn import_source(id: &str) -> AppResult<nova_import::SourceProfile> {
+    nova_import::detect()
+        .into_iter()
+        .find(|s| s.id == id)
+        .ok_or_else(|| AppError::new(ErrorCode::NotFound, "Tego profilu przeglądarki już nie ma."))
+}
+
+fn import_failed(e: &nova_import::ImportError, src: &nova_import::SourceProfile) -> AppError {
+    tracing::warn!(source = %src.id, error = %e, "import read failed");
+    let code = match e {
+        nova_import::ImportError::Locked(_) => ErrorCode::Conflict,
+        _ => ErrorCode::Storage,
+    };
+    AppError::new(code, nova_import::describe(e, src))
+}
+
+/// The name of the folder imported bookmarks go into, e.g. "Z Chrome (Osoba 1)".
+pub fn import_folder_name(src: &nova_import::SourceProfile) -> String {
+    format!("Z {} ({})", src.browser_name, src.profile_name)
+}
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| AppError::internal("join", e))?
+}
+
+/// Browsers and profiles found on this computer. Only reads folder listings and small JSON/INI files.
+#[tauri::command]
+pub async fn import_sources() -> AppResult<Vec<nova_import::SourceProfile>> {
+    blocking(|| Ok(nova_import::detect())).await
+}
+
+/// Reads a source profile and returns counts; the data is kept for `import_run`.
+#[tauri::command]
+pub async fn import_preview(app: AppHandle, source_id: String) -> AppResult<ImportPreview> {
+    blocking(move || {
+        let src = import_source(&source_id)?;
+        let what = nova_import::Selection { bookmarks: true, history: true };
+        let data = nova_import::read(&src, what).map_err(|e| import_failed(&e, &src))?;
+        let preview = ImportPreview {
+            source_id: source_id.clone(),
+            bookmarks: data.bookmark_count() as u32,
+            folders: data.folder_count() as u32,
+            pages: data.history.len() as u32,
+            visits: data.visit_count() as u32,
+            warnings: data.warnings.clone(),
+        };
+        *app.state::<AppCore>().import_cache.lock().unwrap_or_else(|e| e.into_inner()) = Some((source_id, data));
+        Ok(preview)
+    })
+    .await
+}
+
+/// Imports the previewed data (read again if the preview is gone) into a NOVA profile.
+#[tauri::command]
+pub async fn import_run(
+    app: AppHandle,
+    source_id: String,
+    profile_id: Uuid,
+    bookmarks: bool,
+    history: bool,
+) -> AppResult<ImportReport> {
+    if !bookmarks && !history {
+        return Err(AppError::new(ErrorCode::Validation, "Wybierz, co zaimportować."));
+    }
+    let report = blocking(move || {
+        let core = app.state::<AppCore>();
+        let src = import_source(&source_id)?;
+        let db = core.profile_db(profile_id)?;
+        let cached = core.import_cache.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let data = match cached {
+            Some((id, data)) if id == source_id => data,
+            _ => nova_import::read(&src, nova_import::Selection { bookmarks, history })
+                .map_err(|e| import_failed(&e, &src))?,
+        };
+        let folder = import_folder_name(&src);
+        let b = if bookmarks { Some(bookmarks::import(&db, &folder, &data.bookmarks)?) } else { None };
+        let h = if history { Some(history::import(&db, &data.history)?) } else { None };
+        tracing::info!(source = %src.id, ?b, ?h, "import finished");
+        Ok(ImportReport { folder, bookmarks: b, history: h, warnings: data.warnings })
+    })
+    .await?;
+    Ok(report)
 }

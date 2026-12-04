@@ -71,6 +71,8 @@ pub struct AppCore {
     /// Set whenever the tab list changes; a background task saves the session (debounced).
     session_dirty: AtomicBool,
     ui_ready: AtomicBool,
+    /// Data read for the import preview (source id, data), reused when the user confirms (Stage 6).
+    pub import_cache: Mutex<Option<(String, nova_import::ImportData)>>,
     pub paths: AppPaths,
     pub settings_recovered: bool,
     /// The previous run crashed (or was killed) and its session was restored.
@@ -121,6 +123,7 @@ impl AppCore {
             in_memory,
             session_dirty: AtomicBool::new(false),
             ui_ready: AtomicBool::new(false),
+            import_cache: Mutex::new(None),
             paths,
             settings_recovered: loaded.recovered,
             crash_recovered,
