@@ -346,3 +346,29 @@ own data). If an ad blocker extension is installed, NOVA says it has its own blo
 light/dark mode follows the effective theme everywhere (pages' `prefers-color-scheme`, Mica variant); an import
 replaces the custom theme slot; the presets are tested for WCAG contrast (text ≥ 7:1, secondary text ≥ 4.5:1,
 accent ≥ 3:1 against the sidebar); the settings warn when a chosen accent or custom text colour falls below that.
+
+## D-024 — Stage 11 extras (2026-12-04)
+The owner asked to continue without approval gates ("kontynuuj bez mojej zgody"); details below were decided during
+the stage. Translation and notification control are **not** in this stage: translation needs an external service or
+a local model, which is a privacy decision for the owner.
+
+- **Command palette (Ctrl+K):** commands, open tabs, bookmarks and history (the existing suggestion index) and a web
+  search, ranked by a small fuzzy scorer (`palette.ts`). Also the place for less common actions (DevTools, split view,
+  theme mode).
+- **DevTools (F12):** `OpenDevToolsWindow` for the active page (F12 inside a page already worked natively).
+- **Downloads (Ctrl+J):** WebView2's flyout is replaced (`DownloadStarting` → `Handled`) by NOVA's own list per
+  profile (`profile_0005_downloads`): progress, pause/resume (when the server allows it) and cancel, open, show in
+  folder, remove from list (never deletes the file), clear finished. Files go to the user's Downloads folder, where
+  Windows applies Mark-of-the-Web and SmartScreen as for any browser. Entries still running at exit are marked
+  "przerwane przy zamknięciu" at the next start. The engine can be pointed at another folder (used by the selftest;
+  a user setting can reuse it later).
+- **Reading mode (F9):** an own heuristic extractor instead of Mozilla Readability (no new dependency). It runs in the
+  page and returns **plain text blocks only** (headings, paragraphs, list items, quotes, code, captions), which the
+  UI renders as text; page HTML never reaches the privileged UI. Images are left out for that reason. Options:
+  serif/sans, size, width, sepia (kept in the UI's localStorage).
+- **PDF and Picture-in-Picture:** WebView2's built-in features, verified by the selftest (PDF opens inline, not as a
+  download; PiP opens on a user click).
+- **Profiles:** rename and colour from Settings. Deleting a profile (after a confirmation that lists what is lost)
+  now also deletes its data: NOVA's folders (`Profiles/<id>`, `Extensions/<id>`) and the WebView2 profile
+  (`ICoreWebView2Profile8::Delete`: cookies, site storage, cache). Leftover folders of deleted profiles are removed
+  at the next start; an empty or unreadable profile registry never triggers that cleanup.

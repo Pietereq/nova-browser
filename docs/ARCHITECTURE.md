@@ -151,6 +151,15 @@ Errors are `AppError { code, message, field }`; storage/engine internals go to t
   `App.svelte` writes it to `:root` as CSS variables. `src-tauri/src/themes.rs`: `.novatheme` files and Chrome theme
   colours (`nova-extensions::read_chrome_theme`).
 
+### Extras (Stage 11, D-024)
+- Engine `host/downloads.rs`: one table of running downloads shared by all views (through `Blocking`), events
+  `DownloadStarted` / `DownloadProgress` (≤ 4 per second) / `DownloadStateChanged`, `download_action`,
+  `set_download_dir`. App `downloads.rs` keeps each profile's list in `nova.db` and emits `downloads://changed`.
+- `reader.js` (fixed script, run with `execute_script`) → `reader.rs` validates the text blocks → `ReaderView`.
+- `CommandPalette.svelte` + `palette.ts`; `DownloadsPanel.svelte`; profile editor in `SettingsPanel.svelte`.
+- Profile deletion: `AppCore::delete_profile` (registry, workspaces, NOVA folders) then
+  `EngineHost::delete_profile_data` (WebView2 profile). `remove_orphan_profile_data` also runs at start.
+
 ## 1. Goals and non-goals
 
 **Goals (in priority order):** stability → security → performance → quality of UX → feature count.
