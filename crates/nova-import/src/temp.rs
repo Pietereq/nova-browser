@@ -37,14 +37,21 @@ impl TempCopy {
             }
         }
         for (from, to) in files {
-            std::fs::copy(&from, &to).map_err(|e| if locked(&e) { ImportError::Locked(browser.into()) } else { e.into() })?;
+            std::fs::copy(&from, &to).map_err(|e| {
+                if locked(&e) {
+                    ImportError::Locked(browser.into())
+                } else {
+                    e.into()
+                }
+            })?;
         }
         Ok(copy)
     }
 
     /// Opens the copy. Read-write only so SQLite can apply the copied journal; the source is untouched.
     pub fn open(&self) -> Result<Connection> {
-        let c = Connection::open_with_flags(&self.db, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        let c =
+            Connection::open_with_flags(&self.db, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
         c.busy_timeout(std::time::Duration::from_secs(2))?;
         // Fails early with a clear error if this is not a database.
         c.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))?;

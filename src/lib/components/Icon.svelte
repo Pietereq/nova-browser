@@ -2,7 +2,7 @@
   // Small stroke icon set used by the browser chrome.
   type Name =
     | "back" | "forward" | "reload" | "stop" | "lock" | "globe" | "settings" | "sidebar" | "plus" | "close" | "warning" | "info"
-    | "star" | "starFill" | "clock" | "pin" | "reopen";
+    | "star" | "starFill" | "clock" | "pin" | "reopen" | "folder" | "chevron" | "import";
   let { name }: { name: Name } = $props();
 </script>
 
@@ -23,7 +23,10 @@
   {:else if name === "starFill"}<path class="fill" d="m8 2 1.8 3.8 4.2.5-3.1 2.9.8 4.1L8 11.3l-3.7 2 .8-4.1L2 6.3l4.2-.5z" />
   {:else if name === "clock"}<circle cx="8" cy="8" r="5.5" /><path d="M8 5v3.2l2.2 1.4" />
   {:else if name === "pin"}<path d="M6 2.5h4M7 2.5v4L4.5 9h7L9 6.5v-4M8 9v4.5" />
-  {:else if name === "reopen"}<path d="M3 8a5 5 0 1 0 1.5-3.6M3 2.5V5h2.5" />{/if}
+  {:else if name === "reopen"}<path d="M3 8a5 5 0 1 0 1.5-3.6M3 2.5V5h2.5" />
+  {:else if name === "folder"}<path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.8l1.4 1.5h4.8A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" />
+  {:else if name === "chevron"}<path d="m6 4 4 4-4 4" />
+  {:else if name === "import"}<path d="M8 2.5v7.5M5 7l3 3 3-3M3 12.5h10" />{/if}
 </svg>
 
 <style>

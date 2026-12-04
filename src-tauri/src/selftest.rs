@@ -27,6 +27,9 @@ pub enum Phase {
     CrashRestore,
     /// After the clean exit of `CrashRestore`: no crash reported.
     CleanCheck,
+    /// Stage 6, with the owner's consent: reads the real Chrome and Edge profiles of this Windows user into a
+    /// throwaway in-memory database. Only counts and timings are written.
+    ImportReal,
 }
 
 #[derive(Debug, Clone)]
@@ -47,6 +50,7 @@ impl Mode {
                     "crash-setup" => Some(Phase::CrashSetup),
                     "crash-restore" => Some(Phase::CrashRestore),
                     "clean-check" => Some(Phase::CleanCheck),
+                    "import-real" => Some(Phase::ImportReal),
                     _ => None,
                 };
             } else if let Some(d) = a.strip_prefix("--selftest-dir=") {
@@ -151,6 +155,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
         Phase::CrashSetup => return crash_setup(&app).await,
         Phase::CrashRestore => return crash_restore(&app).await,
         Phase::CleanCheck => return clean_check(&app).await,
+        Phase::ImportReal => return import_real(&app).await,
     }
     let mut r = Report(vec![]);
     let started = Instant::now();
@@ -327,6 +332,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
     tab_checks(&app, &mut r, main_hwnd).await;
     workspace_checks(&app, &mut r, main_hwnd).await;
     split_checks(&app, &mut r, main_hwnd, scale).await;
+    import_checks(&app, &mut r, main_hwnd).await;
 
     finish(&app, r, started, "stage2-selftest.json").await;
 }
@@ -1153,4 +1159,161 @@ async fn split_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize, scale: 
         json!({"saved_ratios": saved, "ended": ended}),
     );
     r.step("ui: Stage 5b window captures", None, json!(shots));
+}
+
+fn shot6(main_hwnd: isize, name: &str) -> String {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("test-results").join("stage6-ui");
+    let _ = std::fs::create_dir_all(&dir);
+    diag::capture_window(main_hwnd, &dir.join(format!("{name}.png"))).unwrap_or_else(|e| e)
+}
+
+/// Stage 6a: the import wizard on sample profiles (never the user's own browsers), then the bookmark tree.
+async fn import_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
+    use nova_data::{bookmarks, history};
+    let core = app.state::<AppCore>();
+    let root = std::env::temp_dir().join(format!("nova-import-sample-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (local, roaming) = match nova_import::sample::write(&root) {
+        Ok(p) => p,
+        Err(e) => {
+            r.step("import: sample profiles written", Some(false), json!({"error": e.to_string()}));
+            return;
+        }
+    };
+    std::env::set_var("NOVA_IMPORT_LOCAL", &local);
+    std::env::set_var("NOVA_IMPORT_ROAMING", &roaming);
+    let found: Vec<String> = nova_import::detect().into_iter().map(|s| s.id).collect();
+    r.step(
+        "import: sample Chrome and Firefox profiles detected",
+        Some(found == ["chrome:Default", "firefox:Profiles/sample.default-release"]),
+        json!({"found": found}),
+    );
+
+    let Some(profile) = core.browser().current_profile() else {
+        r.step("import: current profile", Some(false), json!({}));
+        return;
+    };
+    let db = match core.profile_db(profile) {
+        Ok(db) => db,
+        Err(e) => {
+            r.step("import: profile database", Some(false), json!({"error": e.message}));
+            return;
+        }
+    };
+    let folder = "Z Chrome (Próbka)";
+    let has_folder = |title: &str| bookmarks::tree(&db).is_ok_and(|t| t.folders.iter().any(|f| f.title == title));
+
+    ui_eval(app, "window.__novaShell.switchOverlay('import')");
+    sleep(1500).await;
+    let s1 = shot6(main_hwnd, "1-import-sources");
+    ui_eval(app, "document.querySelector('.sources button')?.click()");
+    sleep(1500).await;
+    let s2 = shot6(main_hwnd, "2-import-preview");
+    ui_eval(app, "document.querySelector('.actions .primary')?.click()");
+    let done = until(10_000, || has_folder(folder)).await;
+    sleep(800).await;
+    let s3 = shot6(main_hwnd, "3-import-report");
+    let tree = bookmarks::tree(&db).unwrap_or_default();
+    let in_tree = |url: &str| tree.bookmarks.iter().any(|b| b.url == url && b.folder_id.is_some());
+    let page = history::get(&db, "https://nova-import-sample.example/").ok().flatten();
+    r.step(
+        "import: wizard imports bookmarks with folders and history into the current profile",
+        Some(
+            done && in_tree("https://tauri.app/")
+                && in_tree("https://learn.microsoft.com/microsoft-edge/webview2/")
+                && !tree.bookmarks.iter().any(|b| b.url.starts_with("javascript:"))
+                && ["Pasek zakładek", "Dokumentacja", "WebView2", "Inne zakładki"].iter().all(|t| has_folder(t))
+                && page.as_ref().is_some_and(|p| p.visit_count == 1 && p.last_visit == nova_import::sample::SAMPLE_UNIX_MS),
+        ),
+        json!({"folders": tree.folders.len(), "bookmarks": tree.bookmarks.len(), "page": page.map(|p| p.title), "shots": [s1, s2, s3]}),
+    );
+
+    // Importing the same profile again adds nothing.
+    let before = (bookmarks::tree(&db).unwrap_or_default(), history::recent(&db, None, 200).unwrap_or_default());
+    ui_eval(app, "document.querySelector('.actions .plain')?.click()");
+    sleep(800).await;
+    ui_eval(app, "document.querySelector('.sources button')?.click()");
+    sleep(1500).await;
+    ui_eval(app, "document.querySelector('.actions .primary')?.click()");
+    sleep(2000).await;
+    let after = (bookmarks::tree(&db).unwrap_or_default(), history::recent(&db, None, 200).unwrap_or_default());
+    r.step("import: importing again adds no duplicates", Some(before == after), json!({}));
+
+    // The bookmark tree: open the panel and expand the imported folder.
+    ui_eval(app, "window.__novaShell.switchOverlay('bookmarks')");
+    sleep(1000).await;
+    ui_eval(
+        app,
+        "[...document.querySelectorAll('.toggle')].find((b) => b.textContent.includes('Z Chrome (Próbka)') && b.getAttribute('aria-expanded') === 'false')?.click()",
+    );
+    sleep(400).await;
+    ui_eval(
+        app,
+        "[...document.querySelectorAll('.toggle')].find((b) => b.textContent.includes('Pasek zakładek') && b.getAttribute('aria-expanded') === 'false')?.click()",
+    );
+    sleep(400).await;
+    ui_eval(
+        app,
+        "[...document.querySelectorAll('.toggle')].find((b) => b.textContent.includes('Dokumentacja') && b.getAttribute('aria-expanded') === 'false')?.click()",
+    );
+    sleep(800).await;
+    let s4 = shot6(main_hwnd, "4-bookmark-tree");
+    r.step("import: bookmark tree shown", None, json!({"shot": s4}));
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    sleep(500).await;
+    std::env::remove_var("NOVA_IMPORT_LOCAL");
+    std::env::remove_var("NOVA_IMPORT_ROAMING");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Real Chrome and Edge profiles of this Windows user (owner's consent, Stage 6): read and import into an
+/// in-memory database, twice. Only counts and timings are reported; nothing is written to the profiles.
+async fn import_real(app: &AppHandle) {
+    let mut r = Report(vec![]);
+    let started = Instant::now();
+    let sources: Vec<_> = nova_import::detect()
+        .into_iter()
+        .filter(|s| matches!(s.browser, nova_import::BrowserKind::Chrome | nova_import::BrowserKind::Edge))
+        .collect();
+    r.step("import-real: Chrome/Edge profiles found", Some(!sources.is_empty()), json!({"count": sources.len()}));
+    for (i, src) in sources.iter().enumerate() {
+        // Profile names can be personal: the report names profiles by browser and number only.
+        let label = format!("{} #{}", src.browser_name, i + 1);
+        let t = Instant::now();
+        let what = nova_import::Selection { bookmarks: true, history: true };
+        match nova_import::read(src, what) {
+            Ok(data) => {
+                let read_ms = round(t.elapsed().as_secs_f64() * 1000.0);
+                let db = nova_storage::Database::open_in_memory(nova_storage::PROFILE_MIGRATIONS).expect("memory db");
+                let t = Instant::now();
+                let b = nova_data::bookmarks::import(&db, "Z importu", &data.bookmarks);
+                let h = nova_data::history::import(&db, &data.history);
+                let import_ms = round(t.elapsed().as_secs_f64() * 1000.0);
+                let b2 = nova_data::bookmarks::import(&db, "Z importu", &data.bookmarks);
+                let h2 = nova_data::history::import(&db, &data.history);
+                let ok = b.is_ok() && h.is_ok();
+                let idempotent =
+                    b2.as_ref().is_ok_and(|s| s.added == 0) && h2.as_ref().is_ok_and(|s| s.visits_added == 0);
+                r.step(
+                    &format!("import-real: {label} read and imported"),
+                    Some(ok && idempotent),
+                    json!({
+                        "has_bookmarks": src.has_bookmarks, "has_history": src.has_history,
+                        "read": {"bookmarks": data.bookmark_count(), "folders": data.folder_count(),
+                                 "pages": data.history.len(), "visits": data.visit_count()},
+                        "imported": {"bookmarks": b.ok(), "history": h.ok()},
+                        "second_import": {"bookmarks": b2.ok(), "history": h2.ok()},
+                        "warnings": data.warnings.len(),
+                        "read_ms": read_ms, "import_ms": import_ms,
+                    }),
+                );
+            }
+            Err(e) => r.step(
+                &format!("import-real: {label} read and imported"),
+                Some(false),
+                json!({"error": nova_import::describe(&e, src)}),
+            ),
+        }
+    }
+    finish(app, r, started, "stage6-import-real.json").await;
 }

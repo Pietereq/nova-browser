@@ -7,6 +7,8 @@
 
 mod chromium;
 mod firefox;
+#[cfg(debug_assertions)]
+pub mod sample;
 mod temp;
 
 use std::path::{Path, PathBuf};
@@ -149,8 +151,13 @@ impl ImportData {
 
 /// Browsers and profiles installed for the current Windows user.
 pub fn detect() -> Vec<SourceProfile> {
-    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
-    let roaming = std::env::var_os("APPDATA").map(PathBuf::from);
+    let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    let (mut local, mut roaming) = (var("LOCALAPPDATA"), var("APPDATA"));
+    // Debug builds only: the self-test points detection at sample profiles (`sample::write`).
+    #[cfg(debug_assertions)]
+    if let (Some(l), Some(r)) = (var("NOVA_IMPORT_LOCAL"), var("NOVA_IMPORT_ROAMING")) {
+        (local, roaming) = (Some(l), Some(r));
+    }
     match (local, roaming) {
         (Some(l), Some(r)) => detect_in(&l, &r),
         _ => vec![],
@@ -209,10 +216,15 @@ pub(crate) fn source(kind: BrowserKind, sub: &str, profile_name: String, path: P
 pub fn describe(e: &ImportError, src: &SourceProfile) -> String {
     match e {
         ImportError::Locked(_) => {
-            format!("{} używa teraz tych plików. Zamknij przeglądarkę {} i spróbuj ponownie.", src.browser_name, src.browser_name)
+            format!(
+                "{} używa teraz tych plików. Zamknij przeglądarkę {} i spróbuj ponownie.",
+                src.browser_name, src.browser_name
+            )
         }
         ImportError::Format { what, .. } => format!("Nie udało się odczytać: {what} (nieznany lub uszkodzony format)."),
-        ImportError::Sqlite(_) => "Nie udało się odczytać bazy danych przeglądarki (nieznany lub uszkodzony format).".into(),
+        ImportError::Sqlite(_) => {
+            "Nie udało się odczytać bazy danych przeglądarki (nieznany lub uszkodzony format).".into()
+        }
         ImportError::Io(e) => format!("Błąd odczytu pliku: {e}"),
     }
 }

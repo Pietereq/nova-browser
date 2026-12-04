@@ -27,7 +27,8 @@ export type OverlayKind =
   | "menu"
   | "suggest"
   | "tabsearch"
-  | "workspace";
+  | "workspace"
+  | "import";
 
 export type Notice = {
   kind: "error" | "info";

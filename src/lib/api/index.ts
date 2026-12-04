@@ -10,6 +10,11 @@ import type { Profile } from "../bindings/Profile";
 import type { Settings } from "../bindings/Settings";
 import type { UiLogLevel } from "../bindings/UiLogLevel";
 import type { Bookmark } from "../bindings/Bookmark";
+import type { BookmarkFolder } from "../bindings/BookmarkFolder";
+import type { BookmarkTree } from "../bindings/BookmarkTree";
+import type { ImportPreview } from "../bindings/ImportPreview";
+import type { ImportReport } from "../bindings/ImportReport";
+import type { SourceProfile } from "../bindings/SourceProfile";
 import type { BrowserEvent } from "../bindings/BrowserEvent";
 import type { BrowserSnapshot } from "../bindings/BrowserSnapshot";
 import type { HistoryEntry } from "../bindings/HistoryEntry";
@@ -63,11 +68,27 @@ export const historySearch = (profileId: string, query: string) => call<HistoryE
 export const historyList = (profileId: string, before: number | null) => call<HistoryEntry[]>("history_list", { profileId, before });
 export const historyDelete = (profileId: string, id: number) => call<void>("history_delete", { profileId, id });
 export const historyClear = (profileId: string) => call<void>("history_clear", { profileId });
-export const bookmarksList = (profileId: string) => call<Bookmark[]>("bookmarks_list", { profileId });
+export const bookmarksList = (profileId: string) => call<BookmarkTree>("bookmarks_list", { profileId });
 export const bookmarkToggleActive = () => call<boolean>("bookmark_toggle_active");
 export const bookmarkRemove = (profileId: string, id: string) => call<void>("bookmark_remove", { profileId, id });
 export const bookmarkRename = (profileId: string, id: string, title: string) =>
   call<Bookmark>("bookmark_rename", { profileId, id, title });
+export const bookmarkMove = (profileId: string, id: string, folder: string | null) =>
+  call<Bookmark>("bookmark_move", { profileId, id, folder });
+// Bookmark folders (D-019)
+export const folderCreate = (profileId: string, parent: string | null, title: string) =>
+  call<BookmarkFolder>("folder_create", { profileId, parent, title });
+export const folderRename = (profileId: string, id: string, title: string) =>
+  call<BookmarkFolder>("folder_rename", { profileId, id, title });
+export const folderMove = (profileId: string, id: string, parent: string | null) =>
+  call<BookmarkFolder>("folder_move", { profileId, id, parent });
+/** Returns how many bookmarks were deleted with the folder. */
+export const folderDelete = (profileId: string, id: string) => call<number>("folder_delete", { profileId, id });
+// Import from other browsers (Stage 6)
+export const importSources = () => call<SourceProfile[]>("import_sources");
+export const importPreview = (sourceId: string) => call<ImportPreview>("import_preview", { sourceId });
+export const importRun = (sourceId: string, profileId: string, bookmarks: boolean, history: boolean) =>
+  call<ImportReport>("import_run", { sourceId, profileId, bookmarks, history });
 // Workspaces and tab groups (D-017)
 export const workspaceCreate = (name: string, profileId: string, color: string | null, icon: string | null) =>
   call<Workspace>("workspace_create", { name, profileId, color, icon });

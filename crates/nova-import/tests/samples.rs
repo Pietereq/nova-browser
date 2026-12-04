@@ -101,7 +101,11 @@ fn chromium_profiles_bookmarks_and_history() {
     assert_eq!(title, "Pasek zakładek");
     assert_eq!(
         children[0],
-        ImportNode::Bookmark { url: "https://www.rust-lang.org/".into(), title: "Rust".into(), added: Some(1_704_067_200) }
+        ImportNode::Bookmark {
+            url: "https://www.rust-lang.org/".into(),
+            title: "Rust".into(),
+            added: Some(1_704_067_200)
+        }
     );
 
     let urls: Vec<_> = data.history.iter().map(|p| p.url.as_str()).collect();
@@ -210,7 +214,10 @@ fn firefox_profiles_bookmarks_and_history() {
 
     let found = detect_in(&d.0.join("Local"), &d.0.join("Roaming"));
     assert_eq!(found.len(), 1, "profiles without places.sqlite or outside the folder are left out");
-    assert_eq!((found[0].id.as_str(), found[0].profile_name.as_str()), ("firefox:Profiles/x.default-release", "default-release"));
+    assert_eq!(
+        (found[0].id.as_str(), found[0].profile_name.as_str()),
+        ("firefox:Profiles/x.default-release", "default-release")
+    );
 
     let data = read(&found[0], BOTH).unwrap();
     let titles: Vec<_> = data
@@ -224,7 +231,9 @@ fn firefox_profiles_bookmarks_and_history() {
     assert_eq!(titles, ["Pasek zakładek", "Menu zakładek"], "tags and empty roots left out");
     assert_eq!(data.bookmark_count(), 3, "separators are not bookmarks");
     let ImportNode::Folder { children, .. } = &data.bookmarks[0] else { panic!() };
-    assert!(matches!(&children[0], ImportNode::Bookmark { url, added: Some(1_704_067_200), .. } if url == "https://mozilla.org/"));
+    assert!(
+        matches!(&children[0], ImportNode::Bookmark { url, added: Some(1_704_067_200), .. } if url == "https://mozilla.org/")
+    );
     assert!(matches!(&children[1], ImportNode::Folder { title, .. } if title == "Dev"));
 
     assert_eq!(data.history.len(), 1, "embedded loads and unvisited places left out");

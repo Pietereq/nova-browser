@@ -740,8 +740,9 @@ pub async fn import_run(
     if !bookmarks && !history {
         return Err(AppError::new(ErrorCode::Validation, "Wybierz, co zaimportować."));
     }
+    let handle = app.clone();
     let report = blocking(move || {
-        let core = app.state::<AppCore>();
+        let core = handle.state::<AppCore>();
         let src = import_source(&source_id)?;
         let db = core.profile_db(profile_id)?;
         let cached = core.import_cache.lock().unwrap_or_else(|e| e.into_inner()).take();
@@ -757,5 +758,7 @@ pub async fn import_run(
         Ok(ImportReport { folder, bookmarks: b, history: h, warnings: data.warnings })
     })
     .await?;
+    // The active page may be bookmarked now (star in the address bar).
+    exec(&app, vec![Effect::Publish]).await?;
     Ok(report)
 }

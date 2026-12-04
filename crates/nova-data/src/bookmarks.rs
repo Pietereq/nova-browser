@@ -190,7 +190,13 @@ fn height(conn: &Connection, id: &Uuid) -> Result<usize> {
     Ok(n as usize)
 }
 
-fn insert_bookmark(conn: &Connection, url: &str, title: &str, folder: Option<&Uuid>, created_at: i64) -> Result<Bookmark> {
+fn insert_bookmark(
+    conn: &Connection,
+    url: &str,
+    title: &str,
+    folder: Option<&Uuid>,
+    created_at: i64,
+) -> Result<Bookmark> {
     let b = Bookmark {
         id: Uuid::new_v4(),
         url: url.to_string(),
@@ -348,9 +354,16 @@ pub fn search(db: &Database, input: &str, limit: usize) -> Result<Vec<Bookmark>>
 /// A bookmark or folder read from another browser.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImportNode {
-    Folder { title: String, children: Vec<ImportNode> },
+    Folder {
+        title: String,
+        children: Vec<ImportNode>,
+    },
     /// `added`: unix seconds, when the source knows it.
-    Bookmark { url: String, title: String, added: Option<i64> },
+    Bookmark {
+        url: String,
+        title: String,
+        added: Option<i64>,
+    },
 }
 
 /// What a bookmark import did.
@@ -374,12 +387,7 @@ fn has_web_bookmark(n: &ImportNode) -> bool {
 }
 
 /// Finds the folder named `title` directly under `parent`, or creates it.
-fn folder_in(
-    conn: &Connection,
-    parent: Option<&Uuid>,
-    title: &str,
-    stats: &mut BookmarkImportStats,
-) -> Result<Uuid> {
+fn folder_in(conn: &Connection, parent: Option<&Uuid>, title: &str, stats: &mut BookmarkImportStats) -> Result<Uuid> {
     let title = clip(title);
     let title = if title.is_empty() { "(bez nazwy)".to_string() } else { title };
     let found: Option<String> = conn
@@ -569,11 +577,14 @@ mod tests {
         let db = db();
         add(&db, "https://already.example/", "Mine").unwrap();
         let nodes = vec![
-            dir("Pasek zakładek", vec![
-                bm("https://a.example/", "A"),
-                dir("Praca", vec![bm("https://b.example/", "B"), bm("https://already.example/", "Dup")]),
-                bm("javascript:alert(1)", "bookmarklet"),
-            ]),
+            dir(
+                "Pasek zakładek",
+                vec![
+                    bm("https://a.example/", "A"),
+                    dir("Praca", vec![bm("https://b.example/", "B"), bm("https://already.example/", "Dup")]),
+                    bm("javascript:alert(1)", "bookmarklet"),
+                ],
+            ),
             dir("Puste", vec![bm("chrome://settings", "x")]),
             bm("https://c.example/", ""),
         ];

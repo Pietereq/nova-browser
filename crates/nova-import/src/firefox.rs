@@ -108,8 +108,7 @@ pub(crate) fn bookmarks(conn: &Connection) -> Result<Vec<ImportNode>> {
     }
     let mut out = vec![];
     for (guid, name) in ROOTS {
-        let id: Option<i64> =
-            conn.query_row("SELECT id FROM moz_bookmarks WHERE guid = ?1", [guid], |r| r.get(0)).ok();
+        let id: Option<i64> = conn.query_row("SELECT id FROM moz_bookmarks WHERE guid = ?1", [guid], |r| r.get(0)).ok();
         if let Some(id) = id {
             let c = tree(&children, id, 0);
             if !c.is_empty() {
@@ -127,7 +126,9 @@ fn tree(children: &HashMap<i64, Vec<Row>>, parent: i64, depth: usize) -> Vec<Imp
     let Some(rows) = children.get(&parent) else { return vec![] };
     rows.iter()
         .filter_map(|r| match r.kind {
-            1 => r.url.as_ref().map(|u| ImportNode::Bookmark { url: u.clone(), title: r.title.clone(), added: r.added }),
+            1 => {
+                r.url.as_ref().map(|u| ImportNode::Bookmark { url: u.clone(), title: r.title.clone(), added: r.added })
+            }
             2 => Some(ImportNode::Folder { title: r.title.clone(), children: tree(children, r.id, depth + 1) }),
             _ => None, // separators
         })

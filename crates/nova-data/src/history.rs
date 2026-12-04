@@ -312,7 +312,11 @@ mod tests {
         let db = db();
         record_visit_at(&db, "https://example.com/", "", 5000).unwrap();
         let pages = vec![
-            ImportedPage { url: "https://example.com/".into(), title: "Example".into(), visits: vec![1000, 5000, 2000, 1000] },
+            ImportedPage {
+                url: "https://example.com/".into(),
+                title: "Example".into(),
+                visits: vec![1000, 5000, 2000, 1000],
+            },
             ImportedPage { url: "https://new.example/".into(), title: "Nowa".into(), visits: vec![3000] },
             ImportedPage { url: "chrome://history".into(), title: "x".into(), visits: vec![1] },
             ImportedPage { url: "https://novisits.example/".into(), title: "x".into(), visits: vec![] },

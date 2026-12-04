@@ -86,6 +86,12 @@
     </section>
 
     <section>
+      <h3>Import danych</h3>
+      <p class="hint">Zakładki i historia z Chrome, Edge, Brave, Opery lub Firefoksa. Pliki tamtej przeglądarki są tylko czytane.</p>
+      <button class="imp" onclick={() => shell.switchOverlay("import")}>Importuj z innej przeglądarki</button>
+    </section>
+
+    <section>
       <h3>O aplikacji</h3>
       <p class="about">NOVA {shell.info?.version} · WebView2 {shell.info?.webview2Version}<br />Dane: {shell.info?.dataDir}</p>
     </section>
@@ -117,6 +123,8 @@
   .add input { flex: 1; background: var(--field); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
   .add button { padding: 6px 12px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-weight: 600; }
   .add button:disabled { opacity: 0.4; cursor: default; }
+  .imp { padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); }
+  .imp:hover { background: var(--hover); }
   .about { color: var(--muted); font-size: 12px; line-height: 1.6; word-break: break-all; }
   input[type="checkbox"] { accent-color: var(--accent); }
 </style>
