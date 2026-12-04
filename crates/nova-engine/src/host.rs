@@ -22,6 +22,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::util::{take_pwstr, take_pwstr_secret};
 use crate::{shortcut_for, Bounds, ColorScheme, EngineError, EngineEvent, HistoryAction, ProfileSpec, Result, ViewId};
+use crate::{FilterStats, RequestFilter, RequestInfo, ResourceKind};
 
 pub struct EnvironmentConfig<'a> {
     /// WebView2 user data folder; all profiles live inside it.
@@ -89,6 +90,9 @@ struct Inner {
     next_id: ViewId,
     sink: Rc<dyn Fn(EngineEvent)>,
     color_scheme: ColorScheme,
+    /// Content blocking (D-021); shared with every view's request handler, so it can be set or cleared any time.
+    filter: Rc<RefCell<Option<RequestFilter>>>,
+    filter_stats: Rc<RefCell<FilterStats>>,
 }
 
 /// Owns all content views of one parent window. `!Send`: lives on the UI thread.
@@ -172,8 +176,20 @@ impl EngineHost {
                 next_id: 1,
                 sink: Rc::new(sink),
                 color_scheme: ColorScheme::Auto,
+                filter: Rc::new(RefCell::new(None)),
+                filter_stats: Rc::new(RefCell::new(FilterStats::default())),
             })),
         }
+    }
+
+    /// Sets (or clears) the request filter used by all views, current and future.
+    pub fn set_request_filter(&self, filter: Option<RequestFilter>) {
+        *self.inner.borrow().filter.borrow_mut() = filter;
+    }
+
+    /// Handler timing since the last reset (measurements).
+    pub fn take_filter_stats(&self) -> FilterStats {
+        std::mem::take(&mut *self.inner.borrow().filter_stats.borrow_mut())
     }
 
     pub fn environment(&self) -> ICoreWebView2Environment {
@@ -239,8 +255,11 @@ impl EngineHost {
                 }
                 return Ok(());
             };
-            let scheme = inner_rc.borrow().color_scheme;
-            if let Err(e) = configure(&controller, id, sink.clone(), scheme) {
+            let (scheme, blocking) = {
+                let i = inner_rc.borrow();
+                (i.color_scheme, Blocking { env: i.env.clone(), filter: i.filter.clone(), stats: i.filter_stats.clone() })
+            };
+            if let Err(e) = configure(&controller, id, sink.clone(), scheme, blocking) {
                 tracing::error!(view = id, error = %e, "configuring content view failed");
             }
             // SAFETY: valid controller, UI thread.
@@ -538,11 +557,90 @@ fn apply_color_scheme(c: &ICoreWebView2Controller, scheme: ColorScheme) {
     }
 }
 
+struct Blocking {
+    env: ICoreWebView2Environment,
+    filter: Rc<RefCell<Option<RequestFilter>>>,
+    stats: Rc<RefCell<FilterStats>>,
+}
+
+fn resource_kind(c: COREWEBVIEW2_WEB_RESOURCE_CONTEXT) -> ResourceKind {
+    match c {
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT => ResourceKind::Subdocument,
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_STYLESHEET => ResourceKind::Stylesheet,
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE => ResourceKind::Image,
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA | COREWEBVIEW2_WEB_RESOURCE_CONTEXT_TEXT_TRACK => ResourceKind::Media,
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FONT => ResourceKind::Font,
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT => ResourceKind::Script,
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST
+        | COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH
+        | COREWEBVIEW2_WEB_RESOURCE_CONTEXT_EVENT_SOURCE => ResourceKind::Xhr,
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_WEBSOCKET => ResourceKind::WebSocket,
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING => ResourceKind::Ping,
+        _ => ResourceKind::Other,
+    }
+}
+
+/// Request interception for content blocking (D-021). The page's own top-level document is never filtered.
+unsafe fn install_blocking(core: &ICoreWebView2, id: ViewId, b: Blocking, top_nav: Rc<RefCell<String>>) -> Result<()> {
+    unsafe {
+        let added = match core.cast::<ICoreWebView2_22>() {
+            Ok(c22) => c22.AddWebResourceRequestedFilterWithRequestSourceKinds(
+                &HSTRING::from("*"),
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+                COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+            ),
+            Err(_) => core.AddWebResourceRequestedFilter(&HSTRING::from("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL),
+        };
+        added?;
+        let mut token = 0i64;
+        core.add_WebResourceRequested(
+            &WebResourceRequestedEventHandler::create(Box::new(move |wv, args| {
+                let filter = b.filter.borrow().clone();
+                let (Some(filter), Some(args), Some(wv)) = (filter, args, wv) else { return Ok(()) };
+                let t = std::time::Instant::now();
+                let mut uri = PWSTR::null();
+                args.Request()?.Uri(&mut uri)?;
+                let uri = take_pwstr(uri);
+                let mut ctx = COREWEBVIEW2_WEB_RESOURCE_CONTEXT_OTHER;
+                args.ResourceContext(&mut ctx)?;
+                let kind = resource_kind(ctx);
+                let is_top = kind == ResourceKind::Subdocument && *top_nav.borrow() == uri;
+                let mut blocked = false;
+                if !is_top && (uri.starts_with("https://") || uri.starts_with("http://") || uri.starts_with("ws")) {
+                    let mut src = PWSTR::null();
+                    wv.Source(&mut src)?;
+                    let page = take_pwstr(src);
+                    blocked = filter(&RequestInfo { view: id, url: &uri, page_url: &page, kind });
+                    if blocked {
+                        let resp = b.env.CreateWebResourceResponse(
+                            None::<&windows::Win32::System::Com::IStream>,
+                            403,
+                            &HSTRING::from("Blocked by NOVA"),
+                            &HSTRING::from(""),
+                        )?;
+                        args.SetResponse(&resp)?;
+                    }
+                }
+                let us = t.elapsed().as_secs_f64() * 1e6;
+                let mut s = b.stats.borrow_mut();
+                s.calls += 1;
+                s.blocked += blocked as u64;
+                s.total_us += us;
+                s.max_us = s.max_us.max(us);
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        Ok(())
+    }
+}
+
 fn configure(
     controller: &ICoreWebView2Controller,
     id: ViewId,
     sink: Rc<dyn Fn(EngineEvent)>,
     scheme: ColorScheme,
+    blocking: Blocking,
 ) -> Result<()> {
     apply_color_scheme(controller, scheme);
     // SAFETY: COM calls on the UI thread on a just-created controller; handlers only capture
@@ -561,9 +659,16 @@ fn configure(
         }
         let mut token = 0i64;
 
+        // The current top-level navigation (also after redirects): never filtered as a frame request.
+        let top_nav = Rc::new(RefCell::new(String::new()));
+        if let Err(e) = install_blocking(&core, id, blocking, top_nav.clone()) {
+            tracing::error!(view = id, error = %e, "request filter not installed");
+        }
+
         // Top-level and frame navigations go through the same policy.
         let make_nav_handler = |top_level: bool| {
             let sink = sink.clone();
+            let top_nav = top_nav.clone();
             NavigationStartingEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
                 let mut uri = PWSTR::null();
@@ -572,6 +677,7 @@ fn configure(
                 match check_navigation(&uri) {
                     NavigationDecision::Allow => {
                         if top_level {
+                            top_nav.borrow_mut().clone_from(&uri);
                             sink(EngineEvent::NavigationStarting { view: id, url: uri });
                         }
                     }
@@ -586,6 +692,17 @@ fn configure(
         };
         core.add_NavigationStarting(&make_nav_handler(true), &mut token)?;
         core.add_FrameNavigationStarting(&make_nav_handler(false), &mut token)?;
+
+        if let Ok(core2) = core.cast::<ICoreWebView2_2>() {
+            let s = sink.clone();
+            core2.add_DOMContentLoaded(
+                &DOMContentLoadedEventHandler::create(Box::new(move |_, _| {
+                    s(EngineEvent::DomContentLoaded { view: id });
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+        }
 
         let s = sink.clone();
         core.add_NavigationCompleted(

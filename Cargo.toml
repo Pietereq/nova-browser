@@ -35,6 +35,9 @@ secrecy = "0.10"
 # OS randomness for salts and the password generator (same version aes-gcm already uses).
 getrandom = "0.4"
 csv = "1.4"
+nova-adblock = { path = "crates/nova-adblock" }
+# Brave's filter engine (MPL-2.0). Not single-thread, so the engine can be shared across threads (D-021).
+adblock = { version = "0.13", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
 lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-decode", "safe-encode"] }
 # Must match the versions used by Tauri 2.13 / wry 0.58.
 webview2-com = "0.39"

@@ -270,3 +270,14 @@ as the fallback if a live page under a non-modal overlay is ever required.
 - Not built in this stage: plain CSV export (SECURITY.md §3.4), "never for this site" in the save prompt, save prompt
   for logins inside iframes.
 
+
+## D-021 — Stage 8 ad blocking (2026-12-04)
+**Decisions (owner):** D-007 accepted with these choices:
+- **Default lists:** EasyList, EasyPrivacy and the Polish filter list; other lists can be switched on in settings.
+  Lists are downloaded from their authors' servers (they see the IP address, once a day, nothing else).
+- **Cosmetic filtering: CSS only.** Hide rules (generic and per site) are injected as CSS; no scriptlets, no list
+  JavaScript in pages.
+- **Statistics:** only a daily total of blocked requests is stored; the per-page counter lives in memory and
+  disappears with the tab. No list of sites is written.
+- **Dependencies:** `adblock` (Brave, MPL-2.0); lists downloaded with Windows WinHTTP through the `windows` crate, no
+  new HTTP library.

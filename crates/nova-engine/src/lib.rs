@@ -103,6 +103,62 @@ pub fn shortcut_for(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Short
     }
 }
 
+/// What a page request loads (from WebView2's resource context), for content blocking (D-021).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResourceKind {
+    /// A frame inside the page (the page's own top-level document is never filtered).
+    Subdocument,
+    Stylesheet,
+    Image,
+    Media,
+    Font,
+    Script,
+    Xhr,
+    WebSocket,
+    Ping,
+    Other,
+}
+
+impl ResourceKind {
+    /// The request type name used by filter lists (Adblock Plus syntax).
+    pub fn filter_type(self) -> &'static str {
+        match self {
+            Self::Subdocument => "subdocument",
+            Self::Stylesheet => "stylesheet",
+            Self::Image => "image",
+            Self::Media => "media",
+            Self::Font => "font",
+            Self::Script => "script",
+            Self::Xhr => "xmlhttprequest",
+            Self::WebSocket => "websocket",
+            Self::Ping => "ping",
+            Self::Other => "other",
+        }
+    }
+}
+
+/// One request a page makes, offered to the request filter.
+#[derive(Debug, Clone, Copy)]
+pub struct RequestInfo<'a> {
+    pub view: ViewId,
+    pub url: &'a str,
+    /// Address of the page's top-level document.
+    pub page_url: &'a str,
+    pub kind: ResourceKind,
+}
+
+/// Decides on the UI thread whether a request is blocked (true). Must be fast: it runs for every request.
+pub type RequestFilter = std::rc::Rc<dyn Fn(&RequestInfo) -> bool>;
+
+/// Time spent in the request handler (filter included), for measurements.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct FilterStats {
+    pub calls: u64,
+    pub blocked: u64,
+    pub total_us: f64,
+    pub max_us: f64,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum EngineEvent {
     /// The controller exists; pending bounds/visibility/URL were applied.
@@ -164,6 +220,10 @@ pub enum EngineEvent {
     },
     /// The page received keyboard focus (the user clicked or tabbed into it).
     Focused {
+        view: ViewId,
+    },
+    /// The top-level document's DOM is ready (cosmetic filtering runs then).
+    DomContentLoaded {
         view: ViewId,
     },
     /// A message on the web-message channel that is not a valid login report (logged and dropped).

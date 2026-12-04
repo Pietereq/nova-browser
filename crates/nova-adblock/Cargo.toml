@@ -1,0 +1,18 @@
+[package]
+name = "nova-adblock"
+description = "Ad and tracker blocking for NOVA Browser: filter lists, request matching, cosmetic CSS (D-007, D-021)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+adblock.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+ts-rs.workspace = true
+
+[lints]
+workspace = true
