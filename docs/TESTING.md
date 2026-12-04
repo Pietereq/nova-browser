@@ -80,9 +80,21 @@ Stage 5a workspace checks (captures in `test-results/stage5a-ui/`). 40 checks in
 | Tabs of every workspace + current workspace saved | pass |
 | Deleting a workspace closes its tabs; the last workspace cannot be deleted | pass |
 
+Stage 5b split-view checks (captures 12–16 in `test-results/stage5a-ui/`). 46 checks in total. Host rectangles are
+compared with Rust's own `pane_rect` (tolerance 2 px).
+
+| Check | Stage 5b result (1 run) |
+|---|---|
+| Two pages side by side, each exactly in its half; the added page has the focus | pass |
+| Focusing the other page (WebView2 `GotFocus`, programmatic) makes it active; the address bar loads into it only | pass |
+| Divider ratio 70/30 resizes both pages | pass |
+| An overlay hides both pages; closing it shows both | pass |
+| Another tab shows one page; back to the pair shows both | pass |
+| Saved in the session with its ratio; ending the split leaves one page | pass |
+
 Crash recovery (`scripts/crash-test.ps1`, part of `check.ps1 -SelfTest`): phase 1 opens 3 pages in 2 workspaces
-with a group and saves the session, the script kills the process (`Stop-Process -Force`), phase 2 checks the crash
-flag, the restored tabs/workspaces/group, that only the active tab got a view (lazy), and clicks the notice's
+with a group and (Stage 5b) a split, and saves the session, the script kills the process (`Stop-Process -Force`), phase 2 checks the crash
+flag, the restored tabs/workspaces/group/split, that only the shown pair got views (lazy), and clicks the notice's
 "Zacznij od pustej" button in the DOM; phase 3 checks that the clean exit of phase 2 is not reported as a crash.
 5/5 pass.
 
@@ -91,6 +103,11 @@ exercised only through `tab_move`), Ctrl+Alt+digit pressed inside a page, AltGr 
 page (unit-tested in the shortcut tables only), keyboard navigation of tab search.
 
 Memory, Stage 5a (single run, 7 tabs, at most 4 live views): 450.9 MB total, app process 15.8 MB.
+Stage 5b, same point of the run: 451.9 MB total, app process 15.4 MB (single run).
+
+Stage 5b manual tests (not automated): dragging the divider with the mouse (the self-test sets the ratio through the
+same command), a real mouse click into the other page (the test raises the same `GotFocus` through `MoveFocus`),
+dragging a pair in the tab list.
 
 Unit tests added in Stage 4: `nova-tabs` 19 (placement, close/activation order, reopen, plan/discard, restore),
 `nova-data` history/bookmarks/session (FTS incl. ł/ó folding, visit counts, blank tabs, favicon size cap),

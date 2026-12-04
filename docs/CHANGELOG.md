@@ -5,6 +5,10 @@ All notable changes to this project are documented here. Format based on Keep a 
 ## [Unreleased]
 
 ### Added
+- Stage 5b: split view (D-018). Two tabs side by side as one pair in the tab list ("Podziel z…" / "Zakończ podział"
+  in the tab menu), draggable divider (also with the arrow keys), focus ring on the focused page, clicking into a page
+  focuses it, the address bar and shortcuts act on the focused page, overlays cover both pages, the pair is saved with
+  its ratio and restored (also after a crash). `app.db` migration 0004. Engine event `Focused`.
 - Stage 5a: workspaces (one profile each, switcher icons at the bottom of the sidebar, Ctrl+Alt+1..9, create/edit/
   delete dialog), tab groups (name, colour, collapse, drag into and out of groups, group menu), moving tabs between
   workspaces (another profile reopens the page, with a notice), closed tabs persisted per workspace, tab search across
@@ -25,6 +29,7 @@ All notable changes to this project are documented here. Format based on Keep a 
   shown above the page through a page snapshot (D-014). Self-test extended to 22 checks including 8 UI checks.
 
 ### Changed
+- Stage 5b: `content_capture` returns a list of page snapshots with their rectangles (two in a split view).
 - Stage 5a: `tab_set_profile` removed and the "profile for new tabs" setting dropped: new tabs use the current
   workspace's profile (D-017). `tab_new` no longer takes a profile; `tab_move` takes a target group.
 - Shortcuts are ignored while AltGr is held (Polish characters typed with AltGr no longer trigger shortcuts).

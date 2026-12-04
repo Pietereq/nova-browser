@@ -3,7 +3,7 @@
 > Status: **Stage 2 (foundation) implemented.** Sections 0 and 2 describe what exists; sections 4–7 are still the
 > design for later stages. Where the original Stage 0 design was changed, section 0 says so and why.
 
-## 0. As built after Stage 5a
+## 0. As built after Stage 5b
 
 | Piece | Where | State |
 |---|---|---|
@@ -12,7 +12,7 @@
 | SQLite + versioned migrations | `crates/nova-storage` | done |
 | Settings (typed, merge-patch, recovery), profiles | `crates/nova-data` | done |
 | WebView2 host: own controllers, profiles, events, favicons, page shortcuts | `crates/nova-engine` | done |
-| Tab model (pure, no engine): workspaces, groups, closed stack | `crates/nova-tabs` | done (Stage 5a), 35 tests |
+| Tab model (pure, no engine): workspaces, groups, closed stack, split pairs | `crates/nova-tabs` | done (Stage 5b), 43 tests |
 | History, bookmarks, session, workspaces, clean-exit flag | `crates/nova-data` | done (Stage 5a) |
 | Browser state: tabs ↔ engine views, effects | `src-tauri/src/browser.rs` | done (Stage 4) |
 | Window chrome: frameless, custom caption buttons + Snap Layouts | `src-tauri/src/window_chrome.rs` | done (Stage 3) |
@@ -100,11 +100,29 @@ Note: WebView2 still exposes an inert `window.chrome.webview` object to pages (f
 - **Shortcuts:** Ctrl+Alt+1..9 select a workspace (switcher order), Ctrl+Shift+A opens tab search (all workspaces).
   No shortcut fires while AltGr is held (Polish layout: AltGr = Ctrl+Alt produces ą, ś, ...).
 
+**Stage 5b additions (D-018).**
+- **Split view = a pair of tabs** (`nova_tabs::Split { left, right, ratio }`, ratio in per mille 200–800). The right
+  tab always follows the left one and shares its group (`normalize`); the pair moves, groups and drags as a unit.
+  Activating either tab shows both; the active tab is the focused half, so every "active tab" path (address bar,
+  back/forward, Ctrl+D, page shortcuts, history panel profile) needs no change. Closing, pinning or moving either tab
+  to another workspace ends the split; closing the focused half focuses the other one.
+- **`plan()`** shows the active tab and its partner, keeps both out of the discard (`MAX_LIVE_VIEWS` still 4, so a
+  shown split leaves 2 for recently used tabs) and creates both views lazily.
+- **Geometry lives in Rust:** `browser::pane_rect` splits the content rectangle into two pages with an 8 px gap and a
+  2 px margin each. The snapshot carries `panes` (CSS px) so the UI draws the divider in the gap and the focus ring in
+  the margins from the same numbers; the divider sends `split_set_ratio`.
+- **Focus by click:** `nova-engine` reports WebView2 `GotFocus` as `EngineEvent::Focused`; for the other page of
+  the shown split it becomes the active tab (no re-layout).
+- **Overlays (D-014)** capture every shown page: `content_capture` returns `PageCapture { rect, dataUrl }[]`.
+- **Session:** `session_tabs.split_ratio` (migration 0004) on the left tab; a pair whose right tab is blank is not
+  saved as a split.
+
 **IPC surface (UI webview only, `capabilities/ui.json`):** `app_info`, `ui_ready`, `log_from_ui`, `settings_get`,
 `settings_update`, `profiles_list`, `profile_create|rename|delete`, `browser_state`, `content_set_rect|set_overlay|capture`,
 `tab_new|navigate|activate|close|move|set_pinned|history|shortcut`, `history_search|list|delete|clear`,
 `bookmarks_list`, `bookmark_toggle_active|remove|rename`, `suggest`, `workspace_create|update|delete|switch`,
 `tab_move_to_workspace`, `group_create|update|ungroup|close`, `tab_set_group`, `session_start_fresh`,
+`split_create|end|set_ratio`,
 `window_set_caption_buttons`, plus the window permissions
 `start-dragging`, `minimize`, `toggle-maximize`, `close` (keyboard activation of the caption buttons).
 Errors are `AppError { code, message, field }`; storage/engine internals go to the log, never to the UI.
