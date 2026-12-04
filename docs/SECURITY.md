@@ -1,6 +1,7 @@
 # NOVA Browser — Security Model
 
-> Status: **Stage 0 draft — awaiting approval.** The password-vault model (§3) must be accepted before Stage 7.
+> Status: Stage 0 draft; the password-vault model (§3) was **accepted by the owner on 2026-12-04 (D-020)**,
+> with a recovery key and without Windows Hello / DPAPI unlock in Stage 7.
 
 ## 1. Threat model (what we defend against)
 

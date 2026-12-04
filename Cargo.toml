@@ -16,6 +16,7 @@ nova-data = { path = "crates/nova-data" }
 nova-engine = { path = "crates/nova-engine" }
 nova-tabs = { path = "crates/nova-tabs" }
 nova-import = { path = "crates/nova-import" }
+nova-vault = { path = "crates/nova-vault" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -26,6 +27,14 @@ uuid = { version = "1", features = ["v4", "serde"] }
 ts-rs = { version = "12", features = ["serde-json-impl", "uuid-impl"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
 # Firefox session files (mozLz4). Safe Rust paths only; no frame format.
+# Password vault (D-020): RustCrypto AEAD + KDF, secret hygiene, CSV import.
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc", "getrandom", "zeroize"] }
+argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
+zeroize = { version = "1.9", features = ["derive"] }
+secrecy = "0.10"
+# OS randomness for salts and the password generator (same version aes-gcm already uses).
+getrandom = "0.4"
+csv = "1.4"
 lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-decode", "safe-encode"] }
 # Must match the versions used by Tauri 2.13 / wry 0.58.
 webview2-com = "0.39"
@@ -37,6 +46,18 @@ unsafe_op_in_unsafe_fn = "warn"
 [workspace.lints.clippy]
 dbg_macro = "warn"
 todo = "warn"
+
+# Argon2id with 64 MiB takes many seconds unoptimized; optimize the crypto crates in dev builds too.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+[profile.dev.package.aes]
+opt-level = 3
+[profile.dev.package.ghash]
+opt-level = 3
+[profile.dev.package.polyval]
+opt-level = 3
 
 [profile.release]
 codegen-units = 1

@@ -1,0 +1,26 @@
+[package]
+name = "nova-vault"
+description = "Encrypted password vault of NOVA Browser (Argon2id + AES-256-GCM, D-020)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+nova-storage.workspace = true
+aes-gcm.workspace = true
+argon2.workspace = true
+zeroize.workspace = true
+getrandom.workspace = true
+secrecy.workspace = true
+csv.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+ts-rs.workspace = true
+url.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

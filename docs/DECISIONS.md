@@ -236,3 +236,17 @@ as the fallback if a live page under a non-modal overlay is ever required.
 - **Testing on real profiles:** the owner allowed reading this computer's real Chrome and Edge profiles in tests
   (`--selftest-phase=import-real`), into an in-memory database, reporting counts and timings only.
 
+## D-020 — Stage 7 password manager (2026-12-04)
+**Decisions (owner):**
+- **Crypto model of SECURITY.md §3 accepted:** Argon2id → KEK wraps a random vault key; every entry (including
+  username and site) encrypted with AES-256-GCM; no recovery without the recovery key.
+- **One vault for the whole app**, one master password, entries offered in every profile. File `vault.db` next to
+  `app.db`, separate from profile data.
+- **Recovery key:** shown once when the vault is created (to print or write down); it wraps the vault key too.
+  **No Windows Hello / DPAPI unlock** in this stage.
+- **Autofill on request only:** key icon in the address bar (and Ctrl+Shift+L) lists logins for the page; nothing
+  fills without a click. Origin check in Rust (exact host, `www.` equivalent, never `https` entry on `http`,
+  top frame only).
+- New dependencies approved: `aes-gcm`, `argon2`, `rand`, `zeroize`, `secrecy`, `csv`.
+- One stage (no a/b split, owner's workflow choice); the owner reviews security at the end.
+
