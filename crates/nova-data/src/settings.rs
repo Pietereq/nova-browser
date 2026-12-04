@@ -383,6 +383,41 @@ pub struct SearchSettings {
     pub engine_name: String,
     /// `https://…{query}…`
     pub url_template: String,
+    /// Search shortcuts typed before the query, e.g. `yt koty` (D-029).
+    pub keywords: Vec<SearchKeyword>,
+}
+
+/// A search shortcut: `keyword query` (or `!keyword query`) in the address bar searches `url_template`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SearchKeyword {
+    /// Lowercase letters and digits, 1–`KEYWORD_MAX` characters.
+    pub keyword: String,
+    pub name: String,
+    /// `https://…{query}…`
+    pub url_template: String,
+}
+
+pub const KEYWORD_MAX: usize = 12;
+pub const KEYWORDS_MAX: usize = 40;
+
+fn keyword(keyword: &str, name: &str, url_template: &str) -> SearchKeyword {
+    SearchKeyword { keyword: keyword.into(), name: name.into(), url_template: url_template.into() }
+}
+
+impl SearchSettings {
+    /// The search shortcut that `input` starts with, and the rest of the text: `("yt", "koty")` for `yt koty`.
+    pub fn keyword_query<'a>(&'a self, input: &'a str) -> Option<(&'a SearchKeyword, &'a str)> {
+        let text = input.trim();
+        let (first, rest) = text.split_once(char::is_whitespace)?;
+        let first = first.strip_prefix('!').unwrap_or(first).to_lowercase();
+        let rest = rest.trim();
+        if rest.is_empty() {
+            return None;
+        }
+        self.keywords.iter().find(|k| k.keyword == first).map(|k| (k, rest))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -706,7 +741,20 @@ impl Default for SidebarSettings {
 }
 impl Default for SearchSettings {
     fn default() -> Self {
-        Self { engine_name: "DuckDuckGo".into(), url_template: "https://duckduckgo.com/?q={query}".into() }
+        Self {
+            engine_name: "DuckDuckGo".into(),
+            url_template: "https://duckduckgo.com/?q={query}".into(),
+            keywords: vec![
+                keyword("g", "Google", "https://www.google.com/search?q={query}"),
+                keyword("d", "DuckDuckGo", "https://duckduckgo.com/?q={query}"),
+                keyword("b", "Bing", "https://www.bing.com/search?q={query}"),
+                keyword("yt", "YouTube", "https://www.youtube.com/results?search_query={query}"),
+                keyword("w", "Wikipedia", "https://pl.wikipedia.org/w/index.php?search={query}"),
+                keyword("gh", "GitHub", "https://github.com/search?q={query}"),
+                keyword("m", "Mapy Google", "https://www.google.com/maps/search/{query}"),
+                keyword("t", "Tłumacz Google", "https://translate.google.com/?sl=auto&tl=pl&text={query}"),
+            ],
+        }
     }
 }
 impl Default for StartupSettings {
@@ -812,6 +860,26 @@ impl Settings {
         let parsed = url::Url::parse(&t.replace("{query}", "test"));
         if !t.contains("{query}") || !matches!(parsed.as_ref().map(|u| u.scheme()), Ok("https")) {
             return Err(DataError::invalid("search.urlTemplate", "must be an https URL containing {query}"));
+        }
+        let kw = &self.search.keywords;
+        if kw.len() > KEYWORDS_MAX {
+            return Err(DataError::invalid("search.keywords", format!("at most {KEYWORDS_MAX}")));
+        }
+        for (i, k) in kw.iter().enumerate() {
+            let well_formed = !k.keyword.is_empty()
+                && k.keyword.chars().count() <= KEYWORD_MAX
+                && k.keyword.chars().all(|c| c.is_lowercase() || c.is_ascii_digit());
+            if !well_formed || kw[..i].iter().any(|o| o.keyword == k.keyword) {
+                return Err(DataError::invalid("search.keywords", "keywords: lowercase letters and digits, each once"));
+            }
+            let name = k.name.trim();
+            if name.is_empty() || name.chars().count() > 40 {
+                return Err(DataError::invalid("search.keywords", "names: 1–40 characters"));
+            }
+            let parsed = url::Url::parse(&k.url_template.replace("{query}", "test"));
+            if !k.url_template.contains("{query}") || !matches!(parsed.as_ref().map(|u| u.scheme()), Ok("https")) {
+                return Err(DataError::invalid("search.keywords", "addresses: https with {query}"));
+            }
         }
         Ok(())
     }
@@ -963,6 +1031,11 @@ mod tests {
             json!({"appearance": {"corners": "wavy"}}),
             json!({"toolbar": {"teleport": true}}),
             json!({"search": {"urlTemplate": "http://evil.example/?q={query}"}}),
+            json!({"appearance": {"pageGap": 25}}),
+            json!({"appearance": {"captionStyle": "amiga"}}),
+            json!({"search": {"keywords": [{"keyword": "Yt", "name": "Y", "urlTemplate": "https://y.example/?q={query}"}]}}),
+            json!({"search": {"keywords": [{"keyword": "x", "name": "X", "urlTemplate": "http://x.example/?q={query}"}]}}),
+            json!({"search": {"keywords": [{"keyword": "x", "name": "X", "urlTemplate": "https://x.example/?q={query}"}, {"keyword": "x", "name": "Y", "urlTemplate": "https://y.example/?q={query}"}]}}),
             json!({"search": {"urlTemplate": "https://example.com/"}}),
             json!("not an object"),
         ];
@@ -1119,5 +1192,16 @@ mod tests {
         let old: Settings =
             serde_json::from_str(r##"{"schemaVersion":1,"appearance":{"theme":"light","backdrop":"solid"}}"##).unwrap();
         assert_eq!((old.appearance.tab_style, old.appearance.backdrop), (TabStyle::Filled, Backdrop::Solid));
+    }
+
+    #[test]
+    fn search_keywords_take_the_first_word() {
+        let s = SearchSettings::default();
+        let (k, q) = s.keyword_query("yt  koty na deskorolce ").unwrap();
+        assert_eq!((k.name.as_str(), q), ("YouTube", "koty na deskorolce"));
+        assert_eq!(s.keyword_query("!W Kraków").map(|(k, q)| (k.keyword.as_str(), q)), Some(("w", "Kraków")));
+        assert!(s.keyword_query("yt").is_none(), "a keyword alone is an ordinary search");
+        assert!(s.keyword_query("youtube koty").is_none());
+        assert!(s.keyword_query("yt.com").is_none());
     }
 }

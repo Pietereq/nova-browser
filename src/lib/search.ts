@@ -29,3 +29,22 @@ export function templateProblem(url: string): string | null {
   }
   return null;
 }
+
+type Keyword = import("./bindings/SearchKeyword").SearchKeyword;
+
+/** The search shortcut `input` starts with (`yt koty`, `!w Kraków`), as Rust resolves it; null otherwise. */
+export function keywordOf(input: string, keywords: Keyword[]): { keyword: Keyword; query: string } | null {
+  const m = /^!?(\S+)\s+(.*\S)\s*$/u.exec(input.trim());
+  if (!m) return null;
+  const word = m[1]!.toLowerCase();
+  const keyword = keywords.find((k) => k.keyword === word);
+  return keyword ? { keyword, query: m[2]! } : null;
+}
+
+/** Checks a shortcut before saving (same rules as Rust); a Polish reason, or null. */
+export function keywordProblem(k: Keyword, all: Keyword[], index: number): string | null {
+  if (!/^[\p{Ll}0-9]{1,12}$/u.test(k.keyword)) return "Skrót: 1–12 małych liter lub cyfr, bez spacji.";
+  if (all.some((o, i) => i !== index && o.keyword === k.keyword)) return `Skrót „${k.keyword}” już jest.`;
+  if (!k.name.trim() || k.name.trim().length > 40) return "Podaj nazwę (do 40 znaków).";
+  return templateProblem(k.urlTemplate.trim());
+}

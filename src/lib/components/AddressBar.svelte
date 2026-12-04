@@ -4,11 +4,13 @@
   import { STORE_PAGE_BUTTON, storeExtensionId } from "../extensions";
   import ExtensionStrip from "./ExtensionStrip.svelte";
   import Icon from "./Icon.svelte";
+  import { keywordOf } from "../search";
 
   let { compact = false }: { compact?: boolean } = $props();
   let value = $state("");
   let typed = $state(""); // what the user typed (suggestion highlight replaces `value`, Escape restores it)
   let focused = $state(false);
+  const shortcut = $derived(focused ? keywordOf(value, shell.settings?.search.keywords ?? []) : null);
   let input: HTMLInputElement | undefined = $state();
   let form: HTMLFormElement | undefined = $state();
 
@@ -96,9 +98,14 @@
 </script>
 
 <form class="address" class:compact bind:this={form} onsubmit={submit} role="search">
+  {#if shortcut}
+    <!-- Search shortcut typed (D-029): Enter searches this site. -->
+    <span class="kw" data-nova="keyword-chip" title={`Enter: szukaj „${shortcut.query}” w ${shortcut.keyword.name}`}>{shortcut.keyword.name}</span>
+  {:else}
   <span class="lead" title={isSecure(url) ? "Połączenie szyfrowane (HTTPS)" : undefined}>
     <Icon name={isSecure(url) ? "lock" : "globe"} />
   </span>
+  {/if}
   <input
     bind:this={input}
     bind:value
@@ -188,6 +195,12 @@
   .address:focus-within { border-color: var(--accent); }
   .lead { color: var(--muted); display: grid; }
   input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text); }
+  .kw {
+    flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 8px;
+    border-radius: 999px; font-size: 11.5px; font-weight: 600; background: var(--accent); color: var(--accent-ink);
+    animation: kw-in calc(var(--dur) * 1.4) var(--ease-move);
+  }
+  @keyframes kw-in { from { opacity: 0; transform: scale(0.8); } }
   input::placeholder { color: var(--muted); }
   .star { width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); flex: none; }
   .star:hover { background: var(--hover); color: var(--text); }

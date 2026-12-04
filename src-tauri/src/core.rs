@@ -327,10 +327,14 @@ impl AppCore {
         Ok(fx)
     }
 
-    /// Resolves address-bar text using the configured search engine.
+    /// Resolves address-bar text: a search shortcut (`yt koty`, D-029), a URL or host, or a search with the
+    /// configured engine.
     pub fn resolve_input(&self, input: &str) -> AppResult<String> {
-        let template = self.settings().search.url_template;
-        Ok(nova_security::resolve_address_input(input, &template)?.to_string())
+        let search = self.settings().search;
+        if let Some((k, query)) = search.keyword_query(input) {
+            return Ok(nova_security::search_url(query, &k.url_template)?.to_string());
+        }
+        Ok(nova_security::resolve_address_input(input, &search.url_template)?.to_string())
     }
 
     /// The global database (`app.db`).
@@ -397,6 +401,14 @@ mod tests {
         .unwrap();
         assert_eq!(core.resolve_input("hello world").unwrap(), "https://search.example/?s=hello+world");
         assert_eq!(core.resolve_input("javascript:alert(1)").unwrap_err().code, ErrorCode::Blocked);
+        // Search shortcuts (D-029) win over the engine; a lone keyword or a host is left alone.
+        assert_eq!(core.resolve_input("yt koty").unwrap(), "https://www.youtube.com/results?search_query=koty");
+        assert_eq!(
+            core.resolve_input("!w Łódź").unwrap(),
+            "https://pl.wikipedia.org/w/index.php?search=%C5%81%C3%B3d%C5%BA"
+        );
+        assert_eq!(core.resolve_input("yt").unwrap(), "https://search.example/?s=yt");
+        assert_eq!(core.resolve_input("w.pl").unwrap(), "https://w.pl/");
     }
 
     #[test]

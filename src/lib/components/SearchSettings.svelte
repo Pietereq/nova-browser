@@ -1,7 +1,9 @@
 <script lang="ts">
   // Settings section "Wyszukiwarka" (D-029): what the address bar searches with. Ready-made engines or your own.
   import { shell } from "../shell.svelte";
-  import { ENGINES, presetOf, templateProblem } from "../search";
+  import { toApiError } from "../api";
+  import { ENGINES, keywordProblem, presetOf, templateProblem } from "../search";
+  import type { SearchKeyword } from "../bindings/SearchKeyword";
 
   const search = $derived(shell.settings?.search);
   const current = $derived(search ? presetOf(search.urlTemplate) : "duckduckgo");
@@ -21,6 +23,31 @@
     if (e) {
       editing = false;
       void shell.updateSettings({ search: { engineName: e.name, urlTemplate: e.url } });
+    }
+  }
+
+  // Search shortcuts (D-029): "yt koty" searches YouTube. The list is saved whole.
+  const keywords = $derived(search?.keywords ?? []);
+  let draft = $state<SearchKeyword>({ keyword: "", name: "", urlTemplate: "https://" });
+  let adding = $state(false);
+  let kwError = $state("");
+  const draftProblem = $derived(adding && draft.keyword ? keywordProblem(draft, keywords, -1) : null);
+  async function storeKeywords(list: SearchKeyword[]) {
+    kwError = "";
+    try {
+      await shell.updateSettings({ search: { keywords: list } });
+      return true;
+    } catch (e) {
+      kwError = toApiError(e).message;
+      return false;
+    }
+  }
+  async function addKeyword() {
+    const k = { keyword: draft.keyword.trim().toLowerCase(), name: draft.name.trim(), urlTemplate: draft.urlTemplate.trim() };
+    if (keywordProblem(k, keywords, -1)) return;
+    if (await storeKeywords([...keywords, k])) {
+      draft = { keyword: "", name: "", urlTemplate: "https://" };
+      adding = false;
     }
   }
 
@@ -52,6 +79,36 @@
       </div>
     {/if}
     <p class="hint">Wpisz frazę w pasku adresu i naciśnij Enter. Wyszukiwarka nie dostaje nic, dopóki sam czegoś nie wyszukasz.</p>
+
+    <h3 class="minor">Skróty wyszukiwania</h3>
+    <p class="hint">Wpisz skrót, spację i frazę, np. <b>yt koty</b> albo <b>w Kraków</b> — szuka od razu we wskazanej witrynie.</p>
+    <ul class="kws" data-nova="keywords">
+      {#each keywords as k (k.keyword)}
+        <li>
+          <code>{k.keyword}</code><span class="kname">{k.name}</span>
+          <button class="small ghost" aria-label={`Usuń skrót ${k.keyword} (${k.name})`} onclick={() => storeKeywords(keywords.filter((o) => o.keyword !== k.keyword))}>Usuń</button>
+        </li>
+      {:else}
+        <li class="none">Brak skrótów.</li>
+      {/each}
+    </ul>
+    {#if adding}
+      <div class="custom">
+        <div class="row3">
+          <input class="text kw" maxlength="12" bind:value={draft.keyword} placeholder="skrót" aria-label="Skrót" />
+          <input class="text" maxlength="40" bind:value={draft.name} placeholder="Nazwa, np. Allegro" aria-label="Nazwa witryny" />
+        </div>
+        <input class="text" bind:value={draft.urlTemplate} placeholder={"https://allegro.pl/listing?string={query}"} aria-label="Adres wyszukiwania ze skrótem" />
+        {#if draftProblem}<p class="err" role="alert">{draftProblem}</p>{/if}
+        <div class="row">
+          <button class="small" onclick={() => (adding = false)}>Anuluj</button>
+          <button class="small primary" disabled={!draft.keyword || !!draftProblem} onclick={addKeyword}>Dodaj</button>
+        </div>
+      </div>
+    {:else}
+      <button class="small" onclick={() => (adding = true)} disabled={keywords.length >= 40}>Dodaj skrót…</button>
+    {/if}
+    {#if kwError}<p class="err" role="alert">{kwError}</p>{/if}
   </section>
 {/if}
 
@@ -66,4 +123,13 @@
   .small.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
   .small:disabled { opacity: 0.5; }
   .err { color: var(--danger, #e5484d); font-size: 12px; margin: 0; }
+  .minor { font-size: 13px; margin-top: 14px; }
+  .kws { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; }
+  .kws li { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+  .kws code { min-width: 28px; padding: 1px 6px; border-radius: 6px; background: var(--field); border: 1px solid var(--line); font-size: 12px; text-align: center; }
+  .kname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .small.ghost { border-color: transparent; color: var(--muted); font-size: 11.5px; }
+  .small.ghost:hover { color: var(--text); background: var(--hover); }
+  .none { color: var(--muted); font-size: 12px; }
+  .row3 { display: grid; grid-template-columns: 90px 1fr; gap: 6px; }
 </style>

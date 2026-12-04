@@ -98,8 +98,17 @@ pub fn resolve_address_input(input: &str, search_template: &str) -> Result<Url, 
             return Ok(u);
         }
     }
-    let query: String = url::form_urlencoded::byte_serialize(text.as_bytes()).collect();
-    Url::parse(&search_template.replace("{query}", &query)).map_err(|_| BlockReason::Malformed)
+    search_url(text, search_template)
+}
+
+/// The search address for `query` (form-encoded into `{query}` of `search_template`).
+pub fn search_url(query: &str, search_template: &str) -> Result<Url, BlockReason> {
+    let query: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
+    let url = Url::parse(&search_template.replace("{query}", &query)).map_err(|_| BlockReason::Malformed)?;
+    match check_navigation(url.as_str()) {
+        NavigationDecision::Allow => Ok(url),
+        NavigationDecision::Block(r) => Err(r),
+    }
 }
 
 fn looks_like_host(text: &str) -> bool {
