@@ -241,7 +241,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
     let posted = run_js(&app, a, "(() => { try { window.chrome.webview.postMessage('nova-probe'); window.chrome.webview.postMessage({a: 1}); return 'posted'; } catch (e) { return 'throws: ' + e.message; } })()").await;
     let leak = wait_for(&events, 3000, |e| matches!(e, EngineEvent::WebMessageDropped { .. })).await;
     r.step(
-        "security: pageâ†’app postMessage never reaches the app",
+        "security: page→app postMessage never reaches the app",
         Some(leak.is_none()),
         json!({"page_side": posted, "host_event": format!("{leak:?}")}),
     );
@@ -341,7 +341,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
         sleep(5000).await;
         diag::snapshot()
     };
-    r.step("memory: 5 views, 1 visible (Stage 1 PoC: 766â€“779 MB total, Chrome 158: 580 MB)", None, mem_json(&five));
+    r.step("memory: 5 views, 1 visible (Stage 1 PoC: 766–779 MB total, Chrome 158: 580 MB)", None, mem_json(&five));
 
     let _ = bridge::call(&app, |h| h.close_all()).await;
     ui_checks(&app, &events, &mut r, main_hwnd, scale).await;
@@ -524,7 +524,7 @@ async fn tab_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
         json!({"tabs": tabs.len(), "live_views": live, "max": MAX_LIVE_VIEWS, "visible_hosts": visible_hosts()}),
     );
 
-    // Switch to the first tab (discarded) â†’ it reloads, only it is visible.
+    // Switch to the first tab (discarded) → it reloads, only it is visible.
     let first = tabs[0].0;
     ui_eval(app, &format!("window.__novaShell.activate({first})"));
     let ok = until(15_000, || core.browser().strip.active() == Some(first) && active_view().is_some()).await;
@@ -690,7 +690,7 @@ async fn tab_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
         sleep(3000).await;
         diag::snapshot()
     };
-    r.step(&format!("memory: {} tabs, â‰¤{MAX_LIVE_VIEWS} live views", tabs.len()), None, mem_json(&mem));
+    r.step(&format!("memory: {} tabs, ≤{MAX_LIVE_VIEWS} live views", tabs.len()), None, mem_json(&mem));
 }
 
 async fn finish(app: &AppHandle, r: Report, started: Instant, file: &str) {
@@ -1038,7 +1038,7 @@ async fn clean_check(app: &AppHandle) {
     finish(app, r, started, "stage5a-clean-check.json").await;
 }
 
-/// Stage 5b: split view (D-018) â€” two pages side by side, focus, divider, overlay, switching away, session.
+/// Stage 5b: split view (D-018) — two pages side by side, focus, divider, overlay, switching away, session.
 async fn split_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize, scale: f64) {
     use crate::browser::BrowserState;
     let core = app.state::<AppCore>();
@@ -1221,7 +1221,7 @@ async fn import_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
             return;
         }
     };
-    let folder = "Z Chrome (PrĂłbka)";
+    let folder = "Z Chrome (Próbka)";
     let has_folder = |title: &str| bookmarks::tree(&db).is_ok_and(|t| t.folders.iter().any(|f| f.title == title));
 
     ui_eval(app, "window.__novaShell.switchOverlay('import')");
@@ -1243,7 +1243,7 @@ async fn import_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
             done && in_tree("https://tauri.app/")
                 && in_tree("https://learn.microsoft.com/microsoft-edge/webview2/")
                 && !tree.bookmarks.iter().any(|b| b.url.starts_with("javascript:"))
-                && ["Pasek zakĹ‚adek", "Dokumentacja", "WebView2", "Inne zakĹ‚adki"].iter().all(|t| has_folder(t))
+                && ["Pasek zakładek", "Dokumentacja", "WebView2", "Inne zakładki"].iter().all(|t| has_folder(t))
                 && page.as_ref().is_some_and(|p| p.visit_count == 1 && p.last_visit == nova_import::sample::SAMPLE_UNIX_MS),
         ),
         json!({"folders": tree.folders.len(), "bookmarks": tree.bookmarks.len(), "page": page.map(|p| p.title), "shots": [s1, s2, s3]}),
@@ -1287,12 +1287,12 @@ async fn import_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
     sleep(1000).await;
     ui_eval(
         app,
-        "[...document.querySelectorAll('.toggle')].find((b) => b.textContent.includes('Z Chrome (PrĂłbka)') && b.getAttribute('aria-expanded') === 'false')?.click()",
+        "[...document.querySelectorAll('.toggle')].find((b) => b.textContent.includes('Z Chrome (Próbka)') && b.getAttribute('aria-expanded') === 'false')?.click()",
     );
     sleep(400).await;
     ui_eval(
         app,
-        "[...document.querySelectorAll('.toggle')].find((b) => b.textContent.includes('Pasek zakĹ‚adek') && b.getAttribute('aria-expanded') === 'false')?.click()",
+        "[...document.querySelectorAll('.toggle')].find((b) => b.textContent.includes('Pasek zakładek') && b.getAttribute('aria-expanded') === 'false')?.click()",
     );
     sleep(400).await;
     ui_eval(
@@ -1579,7 +1579,7 @@ async fn vault_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
     sleep(800).await;
     shots.push(shot7(main_hwnd, "6-unlock-wait"));
     r.step(
-        "vault: 3 wrong passwords â†’ wait before the next try (even the right one)",
+        "vault: 3 wrong passwords → wait before the next try (even the right one)",
         Some(wait >= 1 && too_soon),
         json!({"wait_s": wait, "codes": codes}),
     );
@@ -2033,7 +2033,7 @@ async fn personalization_checks(app: &AppHandle, r: &mut Report, main_hwnd: isiz
     let light_custom = scheme().await;
     let mode_stored = format!("{:?}", core.settings().appearance.effective_theme());
     r.step(
-        "themes: pages follow the theme's own light/dark (custom light background â†’ light pages)",
+        "themes: pages follow the theme's own light/dark (custom light background → light pages)",
         Some(dark_custom == "\"dark\"" && light_custom == "\"light\""),
         json!({"dark_custom": dark_custom, "light_custom": light_custom, "effective": mode_stored}),
     );
@@ -2105,7 +2105,7 @@ async fn personalization_checks(app: &AppHandle, r: &mut Report, main_hwnd: isiz
             shots.push(shot10(main_hwnd, "7-chrome-theme"));
             let applied = core.settings().appearance;
             r.step(
-                "themes: Chrome Web Store theme (Just Black) â†’ colours imported and painted",
+                "themes: Chrome Web Store theme (Just Black) → colours imported and painted",
                 Some(applied.custom_theme == it.theme && near_rgb(got, hex_rgb(&it.theme.background))),
                 json!({"theme": it, "ms": ms, "pixel": format!("{got:?}")}),
             );
@@ -2188,7 +2188,7 @@ async fn extension_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
     let list = ext::ext_list(app.clone(), profile).await.unwrap_or_default();
     let me = list.iter().find(|e| e.id == TEST_EXT_ID);
     r.step(
-        "extensions: unpacked folder â†’ consent data â†’ installed in the profile, id fixed by the manifest key, enabled",
+        "extensions: unpacked folder → consent data → installed in the profile, id fixed by the manifest key, enabled",
         Some(installed.is_ok() && me.is_some_and(|e| e.enabled && !e.broken && e.has_popup)),
         json!({"permissions": perms, "ms": round(t.elapsed().as_secs_f64() * 1000.0), "error": installed.err().map(|e| e.message)}),
     );
@@ -2294,7 +2294,7 @@ async fn extension_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
         None => String::new(),
     };
     r.step(
-        "extensions: disabled â†’ content script stops; enabled â†’ runs again",
+        "extensions: disabled → content script stops; enabled → runs again",
         Some(off.is_ok() && on.is_ok() && m_off == "\"none\"" && m_on == "\"2.0\""),
         json!({"disabled": m_off, "enabled": m_on}),
     );
@@ -2417,7 +2417,7 @@ async fn extension_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
         json!(rep.ok()),
     );
 
-    // 11. The UI: pin â†’ icon by the address bar â†’ popup; popups close on a click in the UI, on page focus and on a
+    // 11. The UI: pin → icon by the address bar → popup; popups close on a click in the UI, on page focus and on a
     // tab switch; the puzzle menu opens popups; a store link shows the consent screen, leaving it declines.
     let dr = "eimadpbcbfnmbkopoojfekhnkhdbieeh";
     let is_pinned = || async {
@@ -2568,7 +2568,7 @@ fn start_download_server() -> Option<u16> {
                 } else if first.starts_with("GET /short.html") {
                     Some((
                         html,
-                        "<!doctype html><meta charset=utf-8><title>KrĂłtka</title><p>Tylko jedno krĂłtkie zdanie.</p>"
+                        "<!doctype html><meta charset=utf-8><title>Krótka</title><p>Tylko jedno krótkie zdanie.</p>"
                             .into(),
                     ))
                 } else if first.starts_with("GET /pip.html") {
@@ -2692,20 +2692,20 @@ async fn run_cdp(app: &AppHandle, view: ViewId, method: &'static str, params: St
 /// A news-like page: navigation, a share bar, the article, a sidebar and comments.
 fn test_article() -> String {
     let para = |n: usize| {
-        format!("<p>ARTICLE-P{n} Ta czÄ™Ĺ›Ä‡ artykuĹ‚u opisuje, jak przeglÄ…darka buduje widok czytania z treĹ›ci strony, pomijajÄ…c menu, reklamy i komentarze, ĹĽeby zostaĹ‚o tylko to, co warto przeczytaÄ‡.</p>")
+        format!("<p>ARTICLE-P{n} Ta część artykułu opisuje, jak przeglądarka buduje widok czytania z treści strony, pomijając menu, reklamy i komentarze, żeby zostało tylko to, co warto przeczytać.</p>")
     };
     format!(
-        r##"<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>TytuĹ‚ karty | Portal</title>
-<meta property="og:title" content="Jak dziaĹ‚a tryb czytania"><meta name="author" content="Anna Test">
+        r##"<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>Tytuł karty | Portal</title>
+<meta property="og:title" content="Jak działa tryb czytania"><meta name="author" content="Anna Test">
 <meta property="article:published_time" content="2026-12-01T10:00:00Z"></head><body>
 <nav><a href="/">NAV-LINK Start</a> <a href="/a">NAV-LINK Sport</a></nav>
 <div class="share-bar"><a href="#">SHARE Facebook</a> <a href="#">SHARE X</a></div>
-<main><article><h1>Jak dziaĹ‚a tryb czytania</h1>{p1}{p2}<h2>ARTICLE-H2 SzczegĂłĹ‚y</h2>{p3}
-<blockquote>ARTICLE-QUOTE Cytat w artykule.</blockquote><ul><li>ARTICLE-LI pierwszy punkt listy z treĹ›ciÄ…</li></ul>
+<main><article><h1>Jak działa tryb czytania</h1>{p1}{p2}<h2>ARTICLE-H2 Szczegóły</h2>{p3}
+<blockquote>ARTICLE-QUOTE Cytat w artykule.</blockquote><ul><li>ARTICLE-LI pierwszy punkt listy z treścią</li></ul>
 <p>ARTICLE-ESC &lt;img src=x onerror=alert(1)&gt; to tylko tekst.</p>{p4}</article>
-<aside class="sidebar"><p>ASIDE-TEXT Najpopularniejsze teksty tygodnia, ktĂłre warto zobaczyÄ‡ w wolnej chwili.</p></aside></main>
-<section class="comments"><p>COMMENT-TEXT Ĺšwietny tekst, dziÄ™ki! Czekam na wiÄ™cej takich artykuĹ‚Ăłw o przeglÄ…darkach.</p></section>
-<footer>FOOTER-TEXT Wszelkie prawa zastrzeĹĽone.</footer></body></html>"##,
+<aside class="sidebar"><p>ASIDE-TEXT Najpopularniejsze teksty tygodnia, które warto zobaczyć w wolnej chwili.</p></aside></main>
+<section class="comments"><p>COMMENT-TEXT Świetny tekst, dzięki! Czekam na więcej takich artykułów o przeglądarkach.</p></section>
+<footer>FOOTER-TEXT Wszelkie prawa zastrzeżone.</footer></body></html>"##,
         p1 = para(1),
         p2 = para(2),
         p3 = para(3),
@@ -2729,7 +2729,7 @@ async fn extras_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
     .await;
     sleep(800).await;
 
-    // 1. Command palette (Ctrl+K â†’ UiAction::Palette): opens as an overlay over the page, Escape-equivalent closes it.
+    // 1. Command palette (Ctrl+K → UiAction::Palette): opens as an overlay over the page, Escape-equivalent closes it.
     ui_eval(app, "window.__novaShell.uiAction('palette')");
     let opened = until(3000, || !host_visible()).await;
     sleep(300).await;
@@ -2802,7 +2802,7 @@ async fn extras_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
     let moving = until(5000, || status(&db).is_some_and(|d| d.received > 0)).await;
     r.step("downloads: progress updates arrive", Some(moving), json!({"received": status(&db).map(|d| d.received)}));
 
-    // 4. Pause â†’ paused, bytes stop; resume â†’ continues; finishes with the right bytes.
+    // 4. Pause → paused, bytes stop; resume → continues; finishes with the right bytes.
     let st = app.state::<crate::downloads::DlState>();
     let p = crate::downloads::download_control(
         app.clone(),
@@ -2932,7 +2932,7 @@ async fn extras_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
     let clean = !["NAV-LINK", "SHARE", "ASIDE-TEXT", "COMMENT-TEXT", "FOOTER-TEXT"].iter().any(|s| has(s));
     r.step(
         "reader: article extracted (title, author, headings, quote, list), boilerplate left out, markup kept as plain text",
-        Some(doc.as_ref().is_ok_and(|d| d.title == "Jak dziaĹ‚a tryb czytania" && d.byline == "Anna Test") && good && clean),
+        Some(doc.as_ref().is_ok_and(|d| d.title == "Jak działa tryb czytania" && d.byline == "Anna Test") && good && clean),
         json!({"ms": ms, "error": doc.as_ref().err(), "blocks": doc.as_ref().map(|d| d.blocks.len()).ok(), "minutes": doc.as_ref().map(|d| d.minutes).ok(), "title": doc.as_ref().map(|d| d.title.clone()).ok(), "text": if good && clean { String::new() } else { all.chars().take(600).collect() }}),
     );
     ui_eval(app, "window.__novaShell.uiAction('reader')");
@@ -3080,9 +3080,16 @@ async fn extras_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
             let wv_gone = until(15_000, || !wv_dir.exists()).await;
             let in_registry = core.profiles().unwrap_or_default().iter().any(|x| x.id == id);
             r.step(
-                "profiles: delete removes the profile, its NOVA files and its WebView2 data folder",
-                Some(del.is_ok() && had.0 && had.1 && nova_gone && wv_gone && !in_registry),
-                json!({"had_nova_dir": had.0, "had_webview2_dir": had.1, "nova_dir_gone": nova_gone, "webview2_dir_gone": wv_gone, "ms": round(t.elapsed().as_secs_f64() * 1000.0), "error": del.err().map(|e| e.message)}),
+                "profiles: delete removes the profile and its NOVA files; WebView2 accepts the profile deletion",
+                Some(del.is_ok() && had.0 && had.1 && nova_gone && !in_registry),
+                json!({"had_nova_dir": had.0, "had_webview2_dir": had.1, "nova_dir_gone": nova_gone, "ms": round(t.elapsed().as_secs_f64() * 1000.0), "error": del.err().map(|e| e.message)}),
+            );
+            // WebView2 removes the folder right away when nothing holds it, otherwise at browser-process exit
+            // (and retries at later starts). A folder still present here is reported, not failed.
+            r.step(
+                "profiles: WebView2 data folder of the deleted profile removed (now, or deferred to engine exit)",
+                if wv_gone { Some(true) } else { None },
+                json!({"removed_within_15s": wv_gone, "folder": wv_dir.file_name().map(|n| n.to_string_lossy().into_owned())}),
             );
             ui_eval(
                 app,

@@ -1,4 +1,4 @@
-﻿<script lang="ts">
+<script lang="ts">
   // Small stroke icon set used by the browser chrome.
   type Name =
     | "back" | "forward" | "reload" | "stop" | "lock" | "globe" | "settings" | "sidebar" | "plus" | "close" | "warning" | "info"

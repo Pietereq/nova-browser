@@ -1,4 +1,4 @@
-﻿# NOVA Browser â€” Testing Strategy
+# NOVA Browser — Testing Strategy
 
 ## Per-stage checklist (mandatory)
 1. **Build + static checks:** `powershell -File scripts/check.ps1` (fmt, clippy `-D warnings`, cargo test, stale-bindings
@@ -16,7 +16,7 @@
 | Frontend unit | `vitest` | stores, formatting, keyboard handling |
 | IPC integration | Rust tests calling command handlers with a mock app | validation, error mapping |
 | E2E | `tauri-driver` (WebDriver) | open tab, navigate, restore session, workspaces |
-| Security | dedicated suite (see SECURITY.md Â§5) | IPC isolation, vault tamper, log scrubbing |
+| Security | dedicated suite (see SECURITY.md §5) | IPC isolation, vault tamper, log scrubbing |
 | Benchmarks | own harness in `benches/` | see below |
 
 ## App self-test (`nova-browser.exe --selftest`, debug builds only)
@@ -65,7 +65,7 @@ Stage 4 tab checks (core state + native window state; captures in `test-results/
 | Page `prefers-color-scheme` follows the NOVA theme (light, dark) | pass |
 | Favicons received for loaded tabs | pass |
 | Session saved (blank tabs excluded) | pass |
-| Mica backdrop follows the setting: stored value + `DWMWA_SYSTEMBACKDROP_TYPE` (solid â†’ 1, mica â†’ 2) on the main window | pass (added with D-016, 1 run) |
+| Mica backdrop follows the setting: stored value + `DWMWA_SYSTEMBACKDROP_TYPE` (solid → 1, mica → 2) on the main window | pass (added with D-016, 1 run) |
 
 Stage 5a workspace checks (captures in `test-results/stage5a-ui/`). 40 checks in total.
 
@@ -80,7 +80,7 @@ Stage 5a workspace checks (captures in `test-results/stage5a-ui/`). 40 checks in
 | Tabs of every workspace + current workspace saved | pass |
 | Deleting a workspace closes its tabs; the last workspace cannot be deleted | pass |
 
-Stage 5b split-view checks (captures 12â€“16 in `test-results/stage5a-ui/`). 46 checks in total. Host rectangles are
+Stage 5b split-view checks (captures 12–16 in `test-results/stage5a-ui/`). 46 checks in total. Host rectangles are
 compared with Rust's own `pane_rect` (tolerance 2 px).
 
 | Check | Stage 5b result (1 run) |
@@ -98,7 +98,7 @@ Stage 6a import checks (sample profiles written by `nova_import::sample`, never 
 | Check | Stage 6a result (3 runs) |
 |---|---|
 | Sample Chrome and Firefox profiles detected (debug-only `NOVA_IMPORT_LOCAL/ROAMING` override) | pass |
-| Wizard (source â†’ preview â†’ Importuj) imports bookmarks with folders and history into the current profile | pass |
+| Wizard (source → preview → Importuj) imports bookmarks with folders and history into the current profile | pass |
 | Importing the same profile again adds nothing | pass |
 
 Run 1 of the full gate had one failure in Stage 5b ("focusing the other page"): the check needs NOVA to be the foreground
@@ -131,7 +131,7 @@ same command), a real mouse click into the other page (the test raises the same 
 dragging a pair in the tab list.
 
 Unit tests added in Stage 4: `nova-tabs` 19 (placement, close/activation order, reopen, plan/discard, restore),
-`nova-data` history/bookmarks/session (FTS incl. Ĺ‚/Ăł folding, visit counts, blank tabs, favicon size cap),
+`nova-data` history/bookmarks/session (FTS incl. ł/ó folding, visit counts, blank tabs, favicon size cap),
 `browser.rs` 11 (effects for close/activate/new window/blocked/shortcuts), `shortcut_table` (engine), vitest
 `shortcuts.test.ts`.
 
@@ -139,8 +139,8 @@ Stage 4 manual tests (not automated): keyboard shortcuts pressed inside a page (
 WebView2 accelerator path is not driven by the self-test), session restore after a real restart, drag to reorder,
 middle-click close, keyboard navigation of the tab list, OAuth-style popups that use `window.opener` (expected to fail).
 
-Memory, Stage 4 (7 tabs, at most 4 live views): 390.8 / 410.3 / 435.3 MB total, app process 11.2â€“11.4 MB. Same run,
-5 live views (engine section): 561â€“581 MB. Live sites change between runs; no medians yet.
+Memory, Stage 4 (7 tabs, at most 4 live views): 390.8 / 410.3 / 435.3 MB total, app process 11.2–11.4 MB. Same run,
+5 live views (engine section): 561–581 MB. Live sites change between runs; no medians yet.
 
 Known flake: in 1 of 4 Stage 3 runs "UI + 2 profiles = one browser process" saw `browser=2` (two of everything).
 Not reproduced in the next three runs; suspected cause is the process-tree sample picking up a still-exiting
@@ -157,10 +157,10 @@ Memory, private bytes, NOVA process + all `msedgewebview2` children (Windows 11,
 | 1 view | 281.4 MB | 283.9 MB | 291.8 MB |
 | 5 views, 1 visible | 683.6 MB | 583.3 MB | 591.9 MB |
 
-Stage 3 (same scenario, HÎ± UI loaded; 2 runs with memory output): UI only 193.6 / 195.7 MB, 1 view 285.3 / 286.7 MB,
-5 views 567.9 / 579.4 MB. App process 10.2â€“11.0 MB.
+Stage 3 (same scenario, Hα UI loaded; 2 runs with memory output): UI only 193.6 / 195.7 MB, 1 view 285.3 / 286.7 MB,
+5 views 567.9 / 579.4 MB. App process 10.2–11.0 MB.
 
-The app process itself is ~10 MB in all runs. For comparison only (different day, live sites change): Stage 1 PoC 766â€“779 MB,
+The app process itself is ~10 MB in all runs. For comparison only (different day, live sites change): Stage 1 PoC 766–779 MB,
 Chrome 158 580 MB for the same URLs. Proper 5-run medians come with the benchmark harness (Stage 12).
 
 ## Personalization checks (Stage 10, `--selftest-phase=personalization`, also in the full `--selftest`)
@@ -172,7 +172,7 @@ Chrome 158 580 MB for the same URLs. Proper 5-run medians come with the benchmar
   painted sidebar.
 - Pages' `prefers-color-scheme` follows a light custom theme even when the mode setting says dark.
 - A real Chrome Web Store theme (Just Black) is downloaded, signature-checked, imported and painted.
-- Unit tests: WCAG contrast of every preset in both modes, accent text â‰Ą 4.5:1, `.novatheme` round trip and refusals,
+- Unit tests: WCAG contrast of every preset in both modes, accent text ≥ 4.5:1, `.novatheme` round trip and refusals,
   Chrome theme colour reading.
 
 ## Extras checks (Stage 11, `--selftest-phase=extras`, also in the full `--selftest`)
@@ -181,7 +181,7 @@ Chrome 158 580 MB for the same URLs. Proper 5-run medians come with the benchmar
 - Downloads, from a local HTTP server in the selftest (3 MB, slow, `Range` support) into a test folder: the entry
   appears with its size, progress arrives, pause stops the bytes, resume completes it and every byte is compared,
   the same file again gets a ` (1)` name, cancel leaves no partial file, remove keeps the file, clear empties the list.
-  Ran 4Ă— in a row while building the stage (the first server version closed its socket abruptly and made resume flaky;
+  Ran 4× in a row while building the stage (the first server version closed its socket abruptly and made resume flaky;
   the server now closes gracefully).
 - Reading mode on a news-like test page: title, author, headings, quote and list are kept; navigation, share bar,
   sidebar, comments and footer are left out; `&lt;img onerror&gt;` in the text stays text. A short page is refused.
@@ -190,13 +190,15 @@ Chrome 158 580 MB for the same URLs. Proper 5-run medians come with the benchmar
 - Picture-in-Picture: a trusted click (DevTools protocol `Input.dispatchMouseEvent`, test only) on the page's button
   opens PiP (`requestPictureInPicture` resolves), `exitPictureInPicture` closes it.
 - Profiles: rename and colour saved through the UI; deleting a profile that has a database and a WebView2 profile
-  folder (`EBWebView/WV2Profile_<name>`) removes both.
+  folder (`EBWebView/WV2Profile_<name>`) removes NOVA's folder at once and WebView2 accepts the deletion. WebView2
+  removes its folder immediately when nothing holds it (seen in the `extras` phase, ~0.3 s), otherwise at
+  browser-process exit; the selftest reports that part as INFO when it is deferred.
 - Unit tests: download interrupt reasons, unique file names, download list lifecycle, reader parsing (unknown kinds
   dropped, size limits, short pages refused), shortcuts Ctrl+K / Ctrl+J / F9 / F12, palette scoring, download
   formatting.
 
 ## Benchmark methodology (Stage 1 baseline, Stage 12 full)
-- Scenarios: 5 / 10 / 20 / 30 tabs from a fixed URL list (mix of static, news, SPA, video page) â€” list versioned in repo.
+- Scenarios: 5 / 10 / 20 / 30 tabs from a fixed URL list (mix of static, news, SPA, video page) — list versioned in repo.
 - Metrics: RAM (private working set) and CPU, **separated**: `nova.exe` vs all `msedgewebview2.exe` children
   (identified by process tree / WebView2 `GetProcessInfos`); cold & warm startup to first paint; new tab time;
   tab switch time; memory after suspend/discard.
@@ -209,11 +211,11 @@ Installed from Chrome Web Store links (CRX3 verified with two signatures, store 
 
 | Extension | Version | Install (ms) | Content scripts | Popup | Popup tab actions | Notes |
 |---|---|---|---|---|---|---|
-| uBlock Origin Lite | 2026.1127.1828 | âś… ~3000â€“5500 | âś… | âś… 65 elements | âš ď¸Ź | consent shows the ad-blocker note |
-| Dark Reader | 4.9.135 | âś… ~500 | âś… (styles iana.org) | âś… 336 elements | âš ď¸Ź site toggle shows "about:" | skips pages that are already dark |
-| Bitwarden | 2026.11.0 | âś… ~3000â€“14000 | not verified (needs account) | âś… 127 elements | âš ď¸Ź fill from popup | side panel unsupported |
-| React DevTools | 8.0.0 | âś… ~450 | âś… | âś… 10 elements | â€“ | DevTools panel unsupported |
-| Local test extension | 1.0 â†’ 2.0 | âś… 12â€“22 | âś… | âś… + chrome.storage | â€“ | in-place update keeps data |
+| uBlock Origin Lite | 2026.1127.1828 | ✅ ~3000–5500 | ✅ | ✅ 65 elements | ⚠️ | consent shows the ad-blocker note |
+| Dark Reader | 4.9.135 | ✅ ~500 | ✅ (styles iana.org) | ✅ 336 elements | ⚠️ site toggle shows "about:" | skips pages that are already dark |
+| Bitwarden | 2026.11.0 | ✅ ~3000–14000 | not verified (needs account) | ✅ 127 elements | ⚠️ fill from popup | side panel unsupported |
+| React DevTools | 8.0.0 | ✅ ~450 | ✅ | ✅ 10 elements | – | DevTools panel unsupported |
+| Local test extension | 1.0 → 2.0 | ✅ 12–22 | ✅ | ✅ + chrome.storage | – | in-place update keeps data |
 
 **Known limitation (WebView2):** each WebView is its own window for the extension APIs. In a popup
 `chrome.tabs.query({active: true, currentWindow: true})` returns the popup itself (measured: 4 NOVA tabs + popup +

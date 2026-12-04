@@ -1,4 +1,4 @@
-﻿<script lang="ts">
+<script lang="ts">
   // Reading mode (D-024): the page's article as plain text blocks over the content area. Text only (no page
   // HTML), rendered with Svelte's escaping. Preferences are kept in localStorage (UI-only, not synced).
   import { shell } from "../shell.svelte";
@@ -49,22 +49,22 @@
 >
   <div class="bar">
     <button bind:this={closeBtn} class="close" onclick={() => shell.closeOverlay()} title="Zamknij tryb czytania (F9 lub Esc)">
-      <Icon name="back" /> WrĂłÄ‡ do strony
+      <Icon name="back" /> Wróć do strony
     </button>
     <span class="grow"></span>
     <div class="group" role="group" aria-label="Rozmiar tekstu">
-      <button onclick={() => step(-1)} disabled={prefs.size <= SIZES[0]!} aria-label="Mniejszy tekst">Aâ’</button>
-      <button onclick={() => step(1)} disabled={prefs.size >= SIZES[SIZES.length - 1]!} aria-label="WiÄ™kszy tekst">A+</button>
+      <button onclick={() => step(-1)} disabled={prefs.size <= SIZES[0]!} aria-label="Mniejszy tekst">A−</button>
+      <button onclick={() => step(1)} disabled={prefs.size >= SIZES[SIZES.length - 1]!} aria-label="Większy tekst">A+</button>
     </div>
-    <div class="group" role="group" aria-label="KrĂłj pisma">
+    <div class="group" role="group" aria-label="Krój pisma">
       <button aria-pressed={prefs.font === "serif"} onclick={() => (prefs.font = "serif")} class="f-serif">Szeryfowy</button>
       <button aria-pressed={prefs.font === "sans"} onclick={() => (prefs.font = "sans")}>Bezszeryfowy</button>
     </div>
-    <div class="group" role="group" aria-label="SzerokoĹ›Ä‡">
-      <button aria-pressed={prefs.width === "narrow"} onclick={() => (prefs.width = "narrow")}>WÄ…sko</button>
+    <div class="group" role="group" aria-label="Szerokość">
+      <button aria-pressed={prefs.width === "narrow"} onclick={() => (prefs.width = "narrow")}>Wąsko</button>
       <button aria-pressed={prefs.width === "wide"} onclick={() => (prefs.width = "wide")}>Szeroko</button>
     </div>
-    <div class="group" role="group" aria-label="TĹ‚o">
+    <div class="group" role="group" aria-label="Tło">
       <button aria-pressed={prefs.tone === "theme"} onclick={() => (prefs.tone = "theme")}>Motyw</button>
       <button aria-pressed={prefs.tone === "sepia"} onclick={() => (prefs.tone = "sepia")}>Sepia</button>
     </div>
@@ -88,7 +88,7 @@
         {:else if b.kind === "caption"}<p class="caption">{b.text}</p>
         {:else}<p>{b.text}</p>{/if}
       {/each}
-      <p class="end">Koniec artykuĹ‚u Â· {doc.words.toLocaleString("pl-PL")} sĹ‚Ăłw</p>
+      <p class="end">Koniec artykułu · {doc.words.toLocaleString("pl-PL")} słów</p>
     </article>
   {/if}
 </div>
@@ -132,7 +132,7 @@
   h3 { font-size: 1.15em; line-height: 1.35; margin: 1.5em 0 0.4em; }
   p { margin: 0 0 1em; }
   .li { padding-left: 1.4em; position: relative; margin-bottom: 0.45em; }
-  .li::before { content: "â€˘"; position: absolute; left: 0.35em; color: var(--accent); }
+  .li::before { content: "•"; position: absolute; left: 0.35em; color: var(--accent); }
   .sepia .li::before { color: var(--soft); }
   blockquote { margin: 1.4em 0; padding: 0.1em 0 0.1em 1.1em; border-left: 3px solid var(--accent); font-style: italic; color: var(--ink); }
   .sepia blockquote { border-left-color: var(--soft); }
