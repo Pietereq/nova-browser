@@ -326,6 +326,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
     ui_checks(&app, &events, &mut r, main_hwnd, scale).await;
     tab_checks(&app, &mut r, main_hwnd).await;
     workspace_checks(&app, &mut r, main_hwnd).await;
+    split_checks(&app, &mut r, main_hwnd, scale).await;
 
     finish(&app, r, started, "stage2-selftest.json").await;
 }
@@ -909,11 +910,17 @@ async fn crash_setup(app: &AppHandle) {
         let want = u.to_string();
         until(15_000, || core.browser().strip.active_tab().is_some_and(|t| t.url == want)).await;
     }
-    // The initial blank tab is not saved; group the second page.
+    // The initial blank tab is not saved; group the second page, then split it with the first (D-018: the pair
+    // shares the left tab's group).
     let second = core.browser().strip.active();
     if let Some(id) = second {
         ui_eval(app, &format!("window.__novaShell.groupTab({id})"));
         until(3000, || core.browser().strip.get(id).is_some_and(|t| t.group.is_some())).await;
+        let first = core.browser().strip.visible().iter().find(|t| t.url.contains("crash=1")).map(|t| t.id);
+        if let Some(f) = first {
+            ui_eval(app, &format!("window.__novaShell.splitWith({id}, {f})"));
+            until(3000, || !core.browser().strip.splits().is_empty()).await;
+        }
     }
     let def = core.default_profile().unwrap_or_default();
     ui_eval(app, &format!("window.__novaShell.createWorkspace('Druga', '{def}', '#3fb68b', '2')"));
@@ -926,11 +933,12 @@ async fn crash_setup(app: &AppHandle) {
     core.mark_session_dirty();
     core.save_session_if_dirty();
     let s = nova_data::session::load(core.db_for_tests()).unwrap_or_default();
-    let ok = ui && s.tabs.len() == 3 && s.groups.len() == 1 && s.current == Some(first_ws);
+    let splits = s.tabs.iter().filter(|t| t.split.is_some()).count();
+    let ok = ui && s.tabs.len() == 3 && s.groups.len() == 1 && splits == 1 && s.current == Some(first_ws);
     r.step(
-        "crash: setup saved 3 pages in 2 workspaces with 1 group",
+        "crash: setup saved 3 pages in 2 workspaces with 1 group and 1 split",
         Some(ok),
-        json!({"tabs": s.tabs.len(), "groups": s.groups.len(), "current_first": s.current == Some(first_ws)}),
+        json!({"tabs": s.tabs.len(), "groups": s.groups.len(), "splits": splits, "current_first": s.current == Some(first_ws)}),
     );
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("test-results");
     let _ = std::fs::create_dir_all(&dir);
@@ -956,21 +964,23 @@ async fn crash_restore(app: &AppHandle) {
     r.step("crash: previous run detected as not closed cleanly", Some(ui && core.crash_recovered), json!({"ui": ui}));
 
     sleep(2500).await;
-    let (tabs, groups, workspaces, live, current_first) = {
+    let (tabs, groups, workspaces, splits, live, current_first) = {
         let b = core.browser();
         let first = b.workspaces.first().map(|w| w.id);
         (
             b.strip.tabs().len(),
             b.strip.groups().len(),
             b.workspaces.len(),
+            b.strip.splits().len(),
             b.strip.tabs().iter().filter(|t| t.view.is_some()).count(),
             Some(b.strip.current()) == first,
         )
     };
+    let hosts = diag::child_windows(main_hwnd).iter().filter(|c| c.class == "NovaContentHost" && c.visible).count();
     r.step(
-        "crash: 3 tabs, 2 workspaces and the group restored; only the active tab loaded (lazy)",
-        Some(tabs == 3 && groups == 1 && workspaces == 2 && live == 1 && current_first),
-        json!({"tabs": tabs, "groups": groups, "workspaces": workspaces, "live_views": live, "current_first": current_first}),
+        "crash: 3 tabs, 2 workspaces, the group and the split restored; only the shown pair loaded (lazy)",
+        Some(tabs == 3 && groups == 1 && workspaces == 2 && splits == 1 && live == 2 && hosts == 2 && current_first),
+        json!({"tabs": tabs, "groups": groups, "workspaces": workspaces, "splits": splits, "live_views": live, "visible_hosts": hosts, "current_first": current_first}),
     );
     let shot = shot5(main_hwnd, "10-crash-notice");
 
@@ -999,4 +1009,148 @@ async fn clean_check(app: &AppHandle) {
     let ui = wait_ui(app).await;
     r.step("crash: clean exit is not reported as a crash", Some(ui && !core.crash_recovered), json!({"ui": ui}));
     finish(app, r, started, "stage5a-clean-check.json").await;
+}
+
+/// Stage 5b: split view (D-018) — two pages side by side, focus, divider, overlay, switching away, session.
+async fn split_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize, scale: f64) {
+    use crate::browser::BrowserState;
+    let core = app.state::<AppCore>();
+    ui_eval(app, "window.__novaShell.updateSettings({appearance: {layout: 'vertical', theme: 'dark'}, sidebar: {collapsed: false}})");
+    sleep(800).await;
+    let hosts = || {
+        let mut v: Vec<(i32, i32, i32, i32)> = diag::child_windows(main_hwnd)
+            .into_iter()
+            .filter(|c| c.class == "NovaContentHost" && c.visible)
+            .map(|c| c.rect)
+            .collect();
+        v.sort();
+        v
+    };
+    let Some(client) = diag::child_windows(main_hwnd).into_iter().find(|c| c.class == "WRY_WEBVIEW").map(|c| c.rect)
+    else {
+        r.step("split: UI webview found", Some(false), json!({}));
+        return;
+    };
+    // Expected screen rectangle of a tab's page: client origin + Rust's own pane rectangle.
+    let expect = |b: &BrowserState, tab: u64| {
+        let c = b.content.unwrap_or(crate::core::CssRect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 });
+        let p = b.rect_for(tab, c).to_physical(scale).unwrap_or_default();
+        (client.0 + p.x, client.1 + p.y, p.width, p.height)
+    };
+    let near = |a: (i32, i32, i32, i32), b: (i32, i32, i32, i32)| {
+        (a.0 - b.0).abs() <= 2 && (a.1 - b.1).abs() <= 2 && (a.2 - b.2).abs() <= 2 && (a.3 - b.3).abs() <= 2
+    };
+
+    let pages: Vec<u64> =
+        core.browser().strip.visible().iter().filter(|t| !t.pinned && !t.url.is_empty()).map(|t| t.id).collect();
+    if pages.len() < 3 {
+        r.step(
+            "split: two pages side by side",
+            Some(false),
+            json!({"error": "fewer than 3 pages", "pages": pages.len()}),
+        );
+        return;
+    }
+    let (a, b, c) = (pages[0], pages[1], pages[2]);
+    ui_eval(app, &format!("window.__novaShell.splitWith({a}, {b})"));
+    let made = until(15_000, || {
+        let s = core.browser();
+        !s.strip.splits().is_empty()
+            && s.strip.get(a).is_some_and(|t| t.view.is_some())
+            && s.strip.get(b).is_some_and(|t| t.view.is_some())
+    })
+    .await;
+    sleep(900).await;
+    let (want_l, want_r) = {
+        let s = core.browser();
+        (expect(&s, a), expect(&s, b))
+    };
+    let got = hosts();
+    let placed = got.len() == 2 && near(got[0], want_l) && near(got[1], want_r);
+    let mut shots = vec![shot5(main_hwnd, "12-split")];
+    r.step(
+        "split: two pages side by side, each exactly in its half; the added page has the focus",
+        Some(made && placed && core.browser().strip.active() == Some(b)),
+        json!({"made": made, "hosts": format!("{got:?}"), "want": format!("{:?}", [want_l, want_r])}),
+    );
+
+    // Focus moves when the other page gets keyboard focus (same WebView2 event as a click into the page).
+    let left_view = core.browser().strip.get(a).and_then(|t| t.view);
+    if let Some(v) = left_view {
+        let _ = bridge::call(app, move |h| h.focus(v)).await;
+    }
+    let focused = until(3000, || core.browser().strip.active() == Some(a)).await;
+    // The address bar acts on the focused page only.
+    let b_url = core.browser().strip.get(b).map(|t| t.url.clone()).unwrap_or_default();
+    ui_eval(app, "window.__novaShell.go('https://example.org/?pane=left')");
+    let nav = until(15_000, || core.browser().strip.get(a).is_some_and(|t| t.url.contains("pane=left"))).await;
+    let other_same = core.browser().strip.get(b).map(|t| t.url.clone()).unwrap_or_default() == b_url;
+    r.step(
+        "split: focusing the other page makes it active; the address bar loads into it only",
+        Some(focused && nav && other_same),
+        json!({"focused": focused, "navigated_left": nav, "right_unchanged": other_same}),
+    );
+
+    // Divider: the ratio changes both pages.
+    ui_eval(app, &format!("window.__novaShell.setSplitRatio({a}, 700)"));
+    let ratio = until(3000, || core.browser().strip.split_of(a).is_some_and(|s| s.ratio == 700)).await;
+    sleep(500).await;
+    let (want_l, want_r) = {
+        let s = core.browser();
+        (expect(&s, a), expect(&s, b))
+    };
+    let got = hosts();
+    let resized = got.len() == 2 && near(got[0], want_l) && near(got[1], want_r) && got[0].2 > got[1].2;
+    shots.push(shot5(main_hwnd, "13-split-70-30"));
+    r.step(
+        "split: dragging the divider (ratio 70/30) resizes both pages",
+        Some(ratio && resized),
+        json!({"hosts": format!("{got:?}"), "want": format!("{:?}", [want_l, want_r])}),
+    );
+
+    // An overlay hides both pages (snapshots painted instead); closing shows both again.
+    ui_eval(app, "window.__novaShell.openOverlay('history')");
+    let hidden = until(3000, || hosts().is_empty()).await;
+    sleep(600).await;
+    shots.push(shot5(main_hwnd, "14-split-overlay"));
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    let back = until(3000, || hosts().len() == 2).await;
+    r.step(
+        "split: an overlay hides both pages; closing it shows both",
+        Some(hidden && back),
+        json!({"hidden": hidden, "back": back}),
+    );
+
+    // Another tab hides the pair; returning to either half shows both.
+    ui_eval(app, &format!("window.__novaShell.activate({c})"));
+    let single = until(10_000, || core.browser().strip.active() == Some(c) && hosts().len() == 1).await;
+    ui_eval(app, &format!("window.__novaShell.activate({b})"));
+    let pair = until(10_000, || hosts().len() == 2).await;
+    sleep(500).await;
+    shots.push(shot5(main_hwnd, "15-split-tab-list"));
+    r.step(
+        "split: switching to another tab shows one page; back to the pair shows both",
+        Some(single && pair),
+        json!({"single": single, "pair_again": pair}),
+    );
+
+    // Saved with its ratio; ending the split leaves one page.
+    core.mark_session_dirty();
+    core.save_session_if_dirty();
+    let saved = nova_data::session::load(core.db_for_tests())
+        .map(|s| s.tabs.iter().filter_map(|t| t.split).collect::<Vec<_>>())
+        .unwrap_or_default();
+    ui_eval(app, &format!("window.__novaShell.openMenu({{kind: 'tab', tab: {b}, x: 120, y: 160}})"));
+    sleep(900).await;
+    shots.push(shot5(main_hwnd, "16-split-tab-menu"));
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    sleep(500).await;
+    ui_eval(app, &format!("window.__novaShell.endSplit({a})"));
+    let ended = until(3000, || core.browser().strip.splits().is_empty() && hosts().len() == 1).await;
+    r.step(
+        "split: saved in the session with its ratio; ending it leaves one page",
+        Some(saved == vec![700] && ended),
+        json!({"saved_ratios": saved, "ended": ended}),
+    );
+    r.step("ui: Stage 5b window captures", None, json!(shots));
 }
