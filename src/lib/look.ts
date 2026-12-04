@@ -4,6 +4,7 @@ import type { LookDoc } from "./api";
 import type { Settings } from "./bindings/Settings";
 import type { SidebarBlock } from "./bindings/SidebarBlock";
 import type { ThemeSchedule } from "./bindings/ThemeSchedule";
+import type { WidgetKind } from "./bindings/WidgetKind";
 
 export const LOOK_KEYS = ["appearance", "toolbar", "newTab", "sidebar", "arrangement", "advanced"] as const;
 
@@ -49,7 +50,7 @@ export class LookHistory {
 
 /** Parts of the look that can be reset one at a time, and the fields each one covers. */
 export const RESET_GROUPS = {
-  colors: { appearance: ["theme", "preset", "customAccent", "accentColor", "backdrop", "tint", "chromeFill", "imageDim", "schedule", "customTheme"] },
+  colors: { appearance: ["theme", "preset", "customAccent", "accentColor", "backdrop", "tint", "chromeFill", "imageDim", "schedule", "customTheme", "workspaceAccent"] },
   layout: { appearance: ["layout", "sidebarSide", "captionPlacement"], sidebar: "all", arrangement: "all" },
   elements: { appearance: ["corners", "font", "fontFamily", "bold", "textSize", "tabDensity", "tabStyle", "closeButton", "animations", "animationSpeed", "shadows"] },
   buttons: { toolbar: "all" },
@@ -80,8 +81,8 @@ export function scheduledMode(s: ThemeSchedule, now: Date): "light" | "dark" {
   return inLight ? "light" : "dark";
 }
 
-/** `order` with the block at `from` moved to `to` (both clamped). */
-export function moveBlock(order: SidebarBlock[], from: number, to: number): SidebarBlock[] {
+/** `order` with the item at `from` moved to `to` (both clamped). */
+export function moveBlock<T>(order: T[], from: number, to: number): T[] {
   const next = order.slice();
   const t = Math.max(0, Math.min(next.length - 1, to));
   const [b] = next.splice(from, 1);
@@ -89,6 +90,20 @@ export function moveBlock(order: SidebarBlock[], from: number, to: number): Side
   next.splice(t, 0, b);
   return next;
 }
+
+export const WIDGET_LABELS: Record<WidgetKind, string> = {
+  recent: "Ostatnio odwiedzane",
+  top: "Najczęściej odwiedzane",
+  notes: "Notatka",
+  todo: "Zadania",
+  calendar: "Kalendarz",
+};
+
+/** All cards: the chosen ones in their order, then the others. */
+export const widgetRows = (chosen: WidgetKind[]): { kind: WidgetKind; on: boolean }[] => [
+  ...chosen.map((kind) => ({ kind, on: true })),
+  ...(Object.keys(WIDGET_LABELS) as WidgetKind[]).filter((k) => !chosen.includes(k)).map((kind) => ({ kind, on: false })),
+];
 
 export const BLOCK_LABELS: Record<SidebarBlock, string> = {
   navigation: "Nawigacja",

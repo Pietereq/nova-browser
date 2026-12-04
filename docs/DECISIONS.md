@@ -463,4 +463,33 @@ JSON merge patch), so saving, undo, setups, look files, reset and safe mode shar
   script in every page), interaction sounds (low value), weather and RSS widgets (they need network services the
   owner has not chosen), AI customization (no model is connected; any future assistant only has to produce a look
   patch, which the existing validation and undo already handle; nothing pretends to work today). Shortcut editing,
-  the widget dashboard and per-workspace looks follow in Stage 12d.
+  the widget dashboard and per-workspace looks follow in Stage 12d (D-028).
+
+## D-028 — Stage 12d shortcuts, new tab cards, workspace accent; 2.0 with an installer (2026-12-04)
+The rest of the owner's customization list, and the owner's request to ship 2.0 as a setup program instead of a zip.
+
+- **Shortcut editor (`keys`):** the 14 single-chord commands (new/close/reopen tab, next/previous tab, address bar,
+  bookmark, history, tab search, passwords, palette, downloads, reading mode, focus mode) can get another chord or be
+  turned off; "Domyślny" per command and "Przywróć wszystkie domyślne". Settings → Skróty klawiszowe has a search and
+  records the chord from the keyboard (Esc cancels; while recording no key runs a shortcut). One canonical spelling,
+  e.g. `Ctrl+Shift+KeyT` (physical key codes, so layouts do not matter). Rules in Rust (`nova_data::keys`), mirrored
+  in `shortcuts.ts` for friendly Polish messages: no conflicts with another command's chords, Ctrl or Alt needed
+  (except F1–F12), no Ctrl+Alt (it is AltGr on Polish keyboards and types ą, ę, @), digits only with Shift (Ctrl+1..9
+  select tabs), and editing/page keys stay reserved (Ctrl+A/C/V/X/Z/Y/F/R/P/S/G, Ctrl+Shift+I, F5, F7, F12, Alt+F4).
+  The engine takes the same keymap inside pages: `nova_engine::set_keymap` holds the overrides and
+  `active_shortcut` resolves a key press (an overridden command no longer fires on any of its default chords). A
+  unit test checks that `keys::DEFAULTS` matches the engine's `shortcut_for`. Tooltips and menus show the current
+  chord. Numbered shortcuts (tabs, workspaces) stay fixed.
+- **New tab cards (`newTab.widgets`, `newTab.columns`):** recent pages, most visited pages (new `history::top`), a
+  note, a task list and this month's calendar (Monday first), in the user's order, 1–3 columns, chosen in Dostosuj →
+  Nowa karta. Notes and tasks are one local JSON row (`widgets`, ≤ 20 000 characters, ≤ 100 tasks); nothing is fetched
+  from the network.
+- **Workspace accent (`appearance.workspaceAccent`):** the accent takes the colour of the active workspace, so each
+  workspace is recognisable at a glance. A full look per workspace was not built: the look is one document with
+  undo, setups and safe mode around it, and switching whole looks on every workspace change would make those
+  confusing; the accent gives the recognisability without that cost.
+- **2.0 installer:** releases now ship `NOVA-Browser-<version>-setup.exe` (Tauri's NSIS bundle, built only in CI)
+  instead of the zip. Per-user install to `%LOCALAPPDATA%` (no administrator rights), Start menu entries "NOVA
+  Browser" and "NOVA (tryb awaryjny)" (`--safe-mode`, promised by the Dostosuj drawer since 12c), an uninstaller in
+  Windows settings. Data stays in `%LOCALAPPDATA%\dev.novabrowser.app`, so 1.0 users keep everything. Still not
+  code-signed.

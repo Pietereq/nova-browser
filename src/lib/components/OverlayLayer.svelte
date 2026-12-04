@@ -27,7 +27,7 @@
 
   let leaveTimer = 0;
   function keydown(e: KeyboardEvent) {
-    if (e.key === "Escape" && shell.overlay) void shell.closeOverlay();
+    if (e.key === "Escape" && shell.overlay && !e.defaultPrevented && !shell.recordingKeys) void shell.closeOverlay();
   }
   const modal = $derived(shell.overlay === "settings" || shell.overlay === "history" || shell.overlay === "bookmarks" || shell.overlay === "workspace" || shell.overlay === "import" || shell.overlay === "passwords" || shell.overlay === "vault" || shell.overlay === "extconsent" || shell.overlay === "extensions" || shell.overlay === "downloads");
 </script>

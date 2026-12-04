@@ -90,6 +90,8 @@ class Shell {
   activeBookmarked = $state(false);
   notice = $state<Notice | null>(null);
   overlay = $state<OverlayKind | null>(null);
+  /** True while the shortcut editor records a chord (D-028): no key may run a shortcut or close a panel then. */
+  recordingKeys = $state(false);
   /** Page snapshots painted under an overlay (two in a split view). */
   snapshots = $state<PageCapture[]>([]);
   /** Splits of every workspace, and where the pages of the shown split are (empty: one page shown). */
@@ -151,7 +153,13 @@ class Shell {
   });
 
   /** Mode and palette as shown (D-023); null until settings are loaded. */
-  #look = $derived(this.settings ? resolve(this.settings.appearance, this.systemDark) : null);
+  #look = $derived.by(() => {
+    if (!this.settings) return null;
+    const look = resolve(this.settings.appearance, this.systemDark);
+    // D-028: the accent can follow the colour of the active workspace, so each workspace is recognisable at a glance.
+    const own = this.settings.appearance.workspaceAccent ? this.workspace?.color : undefined;
+    return own && /^#[0-9a-f]{6}$/i.test(own) ? { ...look, palette: { ...look.palette, accent: own } } : look;
+  });
   theme = $derived<Mode>(this.#look?.mode ?? "dark");
   palette = $derived<Palette | null>(this.#look?.palette ?? null);
   layout = $derived(this.settings?.appearance.layout ?? "vertical");
@@ -508,6 +516,7 @@ class Shell {
 
   /** Window-level keydown while the UI has focus. */
   onKeydown(e: KeyboardEvent) {
+    if (e.defaultPrevented || this.recordingKeys) return; // the shortcut editor is recording: the keys are its own
     const s = shortcutFor(e, this.settings?.keys);
     if (!s) return;
     e.preventDefault();

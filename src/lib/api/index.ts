@@ -18,6 +18,7 @@ import type { SourceProfile } from "../bindings/SourceProfile";
 import type { BrowserEvent } from "../bindings/BrowserEvent";
 import type { BrowserSnapshot } from "../bindings/BrowserSnapshot";
 import type { HistoryEntry } from "../bindings/HistoryEntry";
+import type { WidgetData } from "../bindings/WidgetData";
 import type { Suggestion } from "../bindings/Suggestion";
 import type { TabShortcut } from "../bindings/TabShortcut";
 import type { Workspace } from "../bindings/Workspace";
@@ -92,6 +93,9 @@ export const tabShortcut = (shortcut: TabShortcut) => call<void>("tab_shortcut",
 // History and bookmarks (per profile).
 export const historySearch = (profileId: string, query: string) => call<HistoryEntry[]>("history_search", { profileId, query });
 export const historyList = (profileId: string, before: number | null) => call<HistoryEntry[]>("history_list", { profileId, before });
+export const historyTop = (profileId: string, limit: number) => call<HistoryEntry[]>("history_top", { profileId, limit });
+export const widgetsGet = () => call<WidgetData>("widgets_get");
+export const widgetsSet = (data: WidgetData) => call<void>("widgets_set", { data });
 export const historyDelete = (profileId: string, id: number) => call<void>("history_delete", { profileId, id });
 export const historyClear = (profileId: string) => call<void>("history_clear", { profileId });
 export const bookmarksList = (profileId: string) => call<BookmarkTree>("bookmarks_list", { profileId });

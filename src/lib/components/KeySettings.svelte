@@ -29,9 +29,10 @@
   $effect(() => {
     if (!recording) return;
     const id = recording;
+    shell.recordingKeys = true;
     const onKey = (e: KeyboardEvent) => {
       e.preventDefault();
-      e.stopPropagation();
+      e.stopImmediatePropagation();
       if (e.key === "Escape") {
         recording = null;
         return;
@@ -53,7 +54,10 @@
       void set(id, isDefault ? "" : chord);
     };
     window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      shell.recordingKeys = false;
+    };
   });
 </script>
 
