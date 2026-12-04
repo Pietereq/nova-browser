@@ -21,7 +21,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::util::{take_pwstr, take_pwstr_secret};
-use crate::{active_shortcut, Bounds, ColorScheme, EngineError, EngineEvent, HistoryAction, ProfileSpec, Result, ViewId};
+use crate::{
+    active_shortcut, Bounds, ColorScheme, EngineError, EngineEvent, HistoryAction, ProfileSpec, Result, ViewId,
+};
 use crate::{FilterStats, RequestFilter, RequestInfo, ResourceKind};
 
 mod downloads;

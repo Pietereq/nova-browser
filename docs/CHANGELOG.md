@@ -2,9 +2,17 @@
 
 All notable changes to this project are documented here. Format based on Keep a Changelog; versions follow SemVer.
 
-## [Unreleased]
+## [2.0.0] - 2026-12-04
+
+Released as a setup program (`NOVA-Browser-2.0.0-setup.exe`) instead of a zip.
 
 ### Added
+- Stage 12d (D-028). Shortcut editor in Settings: give any of 14 commands another key or turn it off, with search,
+  conflict checks and reset; works in the interface and inside pages. New tab cards: recently and most visited pages,
+  a note, a task list, a calendar, in your order and 1–3 columns. The accent can follow the active workspace's colour.
+  Selftest phase `keys-widgets`.
+- Installer: per-user install without administrator rights, Start menu entries "NOVA Browser" and "NOVA (tryb
+  awaryjny)", uninstaller in Windows settings. Data from 1.0 is kept.
 - Stage 12c: customize center (D-027). Sections, option search, undo/redo and per-section reset in "Dostosuj";
   sidebar block order (drag and drop), top bar at the bottom, focus mode (Ctrl+Shift+F), adaptive sidebar collapse;
   any installed font, bold text, shadows, slow animations; gradient or image behind the bars; light/dark schedule;

@@ -55,8 +55,23 @@ pub const DEFAULTS: [(&str, &[&str]); 14] = [
 
 /// Chords that stay with text fields, pages and WebView2 (editing, find, print, reload, devtools, …).
 const RESERVED: [&str; 17] = [
-    "Ctrl+KeyA", "Ctrl+KeyC", "Ctrl+KeyV", "Ctrl+KeyX", "Ctrl+KeyZ", "Ctrl+KeyY", "Ctrl+Shift+KeyZ", "Ctrl+KeyF",
-    "Ctrl+KeyR", "Ctrl+KeyP", "Ctrl+KeyS", "Ctrl+KeyG", "Ctrl+Shift+KeyI", "F5", "F7", "F12", "Alt+F4",
+    "Ctrl+KeyA",
+    "Ctrl+KeyC",
+    "Ctrl+KeyV",
+    "Ctrl+KeyX",
+    "Ctrl+KeyZ",
+    "Ctrl+KeyY",
+    "Ctrl+Shift+KeyZ",
+    "Ctrl+KeyF",
+    "Ctrl+KeyR",
+    "Ctrl+KeyP",
+    "Ctrl+KeyS",
+    "Ctrl+KeyG",
+    "Ctrl+Shift+KeyI",
+    "F5",
+    "F7",
+    "F12",
+    "Alt+F4",
 ];
 
 /// A parsed chord. `key` is a code: `KeyA`..`KeyZ`, `Digit0`..`Digit9`, `F1`..`F12` or `Tab`.
@@ -216,7 +231,17 @@ mod tests {
         assert_eq!(Chord::parse("F9").unwrap().vk(), 0x78);
         assert_eq!(Chord::parse("Ctrl+Tab").unwrap().vk(), 0x09);
         assert_eq!(Chord::parse("Alt+Digit3").unwrap().vk(), u32::from(b'3'));
-        for bad in ["Shift+Ctrl+KeyT", "Ctrl+Ctrl+KeyT", "Ctrl+Keyt", "Ctrl+KeyTT", "Win+KeyT", "F13", "Ctrl+", "", "Ctrl+Space"] {
+        for bad in [
+            "Shift+Ctrl+KeyT",
+            "Ctrl+Ctrl+KeyT",
+            "Ctrl+Keyt",
+            "Ctrl+KeyTT",
+            "Win+KeyT",
+            "F13",
+            "Ctrl+",
+            "",
+            "Ctrl+Space",
+        ] {
             assert!(Chord::parse(bad).is_none(), "{bad}");
         }
     }
@@ -240,11 +265,14 @@ mod tests {
             k.validate()
         };
         assert!(with(|k| k.palette = "Ctrl+KeyT".into()).is_err(), "taken by newTab");
-        assert!(with(|k| {
-            k.palette = "Ctrl+KeyT".into();
-            k.new_tab = "Ctrl+KeyN".into();
-        })
-        .is_ok(), "a swap is fine");
+        assert!(
+            with(|k| {
+                k.palette = "Ctrl+KeyT".into();
+                k.new_tab = "Ctrl+KeyN".into();
+            })
+            .is_ok(),
+            "a swap is fine"
+        );
         assert!(with(|k| k.new_tab = OFF.into()).is_ok());
         assert!(with(|k| k.palette = "Ctrl+KeyC".into()).is_err(), "copy");
         assert!(with(|k| k.palette = "Ctrl+Alt+KeyK".into()).is_err(), "AltGr");

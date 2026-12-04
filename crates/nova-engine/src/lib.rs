@@ -146,7 +146,13 @@ pub fn active_shortcut(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Sh
 }
 
 /// `shortcut_for` with `overrides` applied. Pure, so it is unit-tested.
-pub fn resolve(overrides: &[(Shortcut, Option<Chord>)], vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Shortcut> {
+pub fn resolve(
+    overrides: &[(Shortcut, Option<Chord>)],
+    vk: u32,
+    ctrl: bool,
+    shift: bool,
+    alt: bool,
+) -> Option<Shortcut> {
     let pressed = Chord { ctrl, shift, alt, vk };
     if let Some((s, _)) = overrides.iter().find(|(_, c)| *c == Some(pressed)) {
         return Some(*s);
