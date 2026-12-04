@@ -2562,20 +2562,29 @@ fn start_download_server() -> Option<u16> {
                     }
                 }
                 let mut s = stream;
-                let page = if first.starts_with("GET /article.html") {
-                    Some(test_article())
+                let html = "text/html; charset=utf-8";
+                let page: Option<(&str, Vec<u8>)> = if first.starts_with("GET /article.html") {
+                    Some((html, test_article().into_bytes()))
                 } else if first.starts_with("GET /short.html") {
-                    Some(
+                    Some((
+                        html,
                         "<!doctype html><meta charset=utf-8><title>Krótka</title><p>Tylko jedno krótkie zdanie.</p>"
-                            .to_string(),
-                    )
+                            .into(),
+                    ))
+                } else if first.starts_with("GET /pip.html") {
+                    Some((html, PIP_PAGE.into()))
+                } else if first.starts_with("GET /doc.pdf") {
+                    Some(("application/pdf", test_pdf()))
                 } else {
                     None
                 };
-                if let Some(body) = page {
-                    let head = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                if let Some((ctype, body)) = page {
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
                     let _ = s.write_all(head.as_bytes());
-                    let _ = s.write_all(body.as_bytes());
+                    let _ = s.write_all(&body);
                     return;
                 }
                 if !first.starts_with("GET /file.bin") {
@@ -2616,6 +2625,68 @@ fn start_download_server() -> Option<u16> {
         }
     });
     Some(port)
+}
+
+/// A one-page PDF ("NOVA PDF test") with a correct cross-reference table.
+fn test_pdf() -> Vec<u8> {
+    let stream = "BT /F1 36 Tf 72 700 Td (NOVA PDF test) Tj ET";
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>"
+            .to_string(),
+        format!("<< /Length {} >>\nstream\n{stream}\nendstream", stream.len()),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
+    ];
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = vec![];
+    for (i, o) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend(format!("{} 0 obj\n{o}\nendobj\n", i + 1).bytes());
+    }
+    let xref = out.len();
+    out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).bytes());
+    for off in offsets {
+        out.extend(format!("{off:010} 00000 n \n").bytes());
+    }
+    out.extend(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objects.len() + 1).bytes());
+    out
+}
+
+/// A page with a playing video (a canvas stream) and a button that asks for Picture-in-Picture.
+const PIP_PAGE: &str = r#"<!doctype html><meta charset=utf-8><title>PiP</title>
+<button id=b style="position:fixed;left:0;top:0;width:200px;height:100px">PiP</button>
+<canvas id=c width=320 height=180 style="position:fixed;left:220px;top:0"></canvas>
+<video id=v muted playsinline width=320 height=180 style="position:fixed;left:0;top:120px"></video>
+<script>
+const c = document.getElementById('c'), x = c.getContext('2d'); let n = 0;
+setInterval(() => { x.fillStyle = `hsl(${n++ % 360} 70% 50%)`; x.fillRect(0, 0, 320, 180); }, 50);
+const v = document.getElementById('v'); v.srcObject = c.captureStream(20); v.play();
+window.__pip = 'idle';
+document.getElementById('b').onclick = async () => {
+  try { await v.requestPictureInPicture(); window.__pip = 'open'; } catch (e) { window.__pip = 'error: ' + e.name; }
+};
+v.addEventListener('leavepictureinpicture', () => window.__pip = 'closed');
+</script>"#;
+
+/// Calls a DevTools protocol method on a view (self-test only).
+async fn run_cdp(app: &AppHandle, view: ViewId, method: &'static str, params: String) -> String {
+    let (tx, rx) = mpsc::channel();
+    let started = bridge::call(app, move |h| {
+        h.devtools_protocol(view, method, &params, move |r| {
+            let _ = tx.send(r.map_err(|e| e.to_string()));
+        })
+    })
+    .await;
+    if let Err(e) = started {
+        return format!("error: {e:?}");
+    }
+    tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(Duration::from_secs(10)))
+        .await
+        .ok()
+        .and_then(|r| r.ok())
+        .map(|r| r.unwrap_or_else(|e| format!("error: {e}")))
+        .unwrap_or_else(|| "timeout".into())
 }
 
 /// A news-like page: navigation, a share bar, the article, a sidebar and comments.
@@ -2893,5 +2964,66 @@ async fn extras_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
         Some(short == Some(crate::error::ErrorCode::Validation)),
         json!({"code": format!("{short:?}")}),
     );
+
+    // 8. PDF opens inline in the built-in viewer (not as a download).
+    let before = dl::list(&db).map(|l| l.len()).unwrap_or(0);
+    ui_eval(app, &format!("window.__novaShell.go('http://127.0.0.1:{port}/doc.pdf')"));
+    let loaded = until(10_000, || {
+        let b = core.browser();
+        b.strip.active_tab().is_some_and(|t| t.url.ends_with("/doc.pdf") && t.view.is_some()) && !b.active_loading()
+    })
+    .await;
+    sleep(1500).await;
+    let view = core.browser().strip.active_tab().and_then(|t| t.view);
+    let ctype = match view {
+        Some(v) => run_js(app, v, "document.contentType").await,
+        None => String::new(),
+    };
+    let after = dl::list(&db).map(|l| l.len()).unwrap_or(0);
+    shots.push(shot11(main_hwnd, "6-pdf"));
+    r.step(
+        "pdf: a PDF opens in the built-in viewer inside the tab (no download)",
+        Some(loaded && ctype == "\"application/pdf\"" && after == before),
+        json!({"content_type": ctype, "downloads_before": before, "downloads_after": after}),
+    );
+
+    // 9. Picture-in-Picture: a real (trusted) click on the page's button opens the floating video window.
+    ui_eval(app, &format!("window.__novaShell.go('http://127.0.0.1:{port}/pip.html')"));
+    until(10_000, || {
+        let b = core.browser();
+        b.strip.active_tab().is_some_and(|t| t.url.ends_with("/pip.html") && t.view.is_some()) && !b.active_loading()
+    })
+    .await;
+    sleep(1200).await;
+    let pip_view = core.browser().strip.active_tab().and_then(|t| t.view);
+    let pip = match pip_view {
+        Some(v) => {
+            let enabled = run_js(app, v, "document.pictureInPictureEnabled").await;
+            for kind in ["mousePressed", "mouseReleased"] {
+                let p = json!({"type": kind, "x": 100, "y": 50, "button": "left", "clickCount": 1}).to_string();
+                let _ = run_cdp(app, v, "Input.dispatchMouseEvent", p).await;
+            }
+            let mut state = String::new();
+            let t = Instant::now();
+            while t.elapsed() < Duration::from_secs(5) {
+                state = run_js(app, v, "window.__pip").await;
+                if state != "\"idle\"" {
+                    break;
+                }
+                sleep(200).await;
+            }
+            sleep(800).await;
+            let windows = diag::own_windows_titled("Picture");
+            let shot = shot11(main_hwnd, "7-pip-page");
+            let _ = run_js(app, v, "(document.exitPictureInPicture().catch(() => 0), 1)").await;
+            sleep(800).await;
+            let closed = run_js(app, v, "window.__pip").await;
+            json!({"enabled": enabled, "state": state, "windows": windows.iter().map(|w| w.1.clone()).collect::<Vec<_>>(), "after_exit": closed, "shot": shot})
+        }
+        None => json!({"error": "no view"}),
+    };
+    let ok = pip["enabled"] == "true" && pip["state"] == "\"open\"" && pip["after_exit"] == "\"closed\"";
+    r.step("pip: Picture-in-Picture opens on a user click and closes again", Some(ok), pip);
+
     r.step("extras: screenshots", None, json!({"shots": shots}));
 }

@@ -497,8 +497,8 @@ impl EngineHost {
         }
     }
 
-    /// Runs a script in the view's main frame and returns its JSON result. Diagnostics/tests only;
-    /// never called with page- or user-provided code.
+    /// Runs a script in the view's main frame and returns its JSON result. Used by diagnostics, tests and
+    /// NOVA's own fixed scripts (reading mode); never called with page- or user-provided code.
     pub fn execute_script(&self, id: ViewId, script: &str, done: impl FnOnce(Result<String>) + 'static) -> Result<()> {
         let script = HSTRING::from(script);
         let mut done = Some(done);
@@ -510,6 +510,44 @@ impl EngineHost {
                 core.ExecuteScript(
                     &script,
                     &ExecuteScriptCompletedHandler::create(Box::new(move |hr, json| {
+                        cb(hr.map(|_| json).map_err(EngineError::from));
+                        Ok(())
+                    })),
+                )
+            }
+        })?;
+        match res {
+            Some(r) => r.map_err(EngineError::from),
+            None => {
+                if let Some(cb) = done.take() {
+                    cb(Err(EngineError::WebView2("view not ready".into())));
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Calls a DevTools protocol method on the view (self-test only: e.g. a trusted click for checks that
+    /// need user activation, like Picture-in-Picture). Never exposed to the UI or to pages.
+    #[doc(hidden)]
+    pub fn devtools_protocol(
+        &self,
+        id: ViewId,
+        method: &str,
+        params_json: &str,
+        done: impl FnOnce(Result<String>) + 'static,
+    ) -> Result<()> {
+        let (method, params) = (HSTRING::from(method), HSTRING::from(params_json));
+        let mut done = Some(done);
+        let res = self.with_controller(id, |c| {
+            // SAFETY: valid controller, UI thread.
+            unsafe {
+                let core = c.CoreWebView2()?;
+                let cb = done.take().expect("callback");
+                core.CallDevToolsProtocolMethod(
+                    &method,
+                    &params,
+                    &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |hr, json| {
                         cb(hr.map(|_| json).map_err(EngineError::from));
                         Ok(())
                     })),
