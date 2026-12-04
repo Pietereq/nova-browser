@@ -129,6 +129,80 @@ pub fn get(db: &Database, url: &str) -> Result<Option<HistoryEntry>> {
         .optional()?)
 }
 
+// ---- import (Stage 6) ----
+
+/// A page from another browser's history with its visit times (unix ms).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportedPage {
+    pub url: String,
+    pub title: String,
+    pub visits: Vec<i64>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct HistoryImportStats {
+    /// Pages that were not in this profile's history before.
+    pub pages_added: u32,
+    pub visits_added: u32,
+    /// Visits this profile already had (same page, same time): importing again adds nothing.
+    pub visits_known: u32,
+    /// Not a web page: not imported.
+    pub skipped: u32,
+}
+
+/// Merges pages into the history in one transaction: new visits are added, the visit count and last visit
+/// follow, and a known title is kept unless it was empty.
+pub fn import(db: &Database, pages: &[ImportedPage]) -> Result<HistoryImportStats> {
+    let mut stats = HistoryImportStats::default();
+    let mut conn = db.conn();
+    let tx = conn.transaction()?;
+    {
+        let mut find = tx.prepare("SELECT id, title FROM history_urls WHERE url = ?1")?;
+        let mut insert_url =
+            tx.prepare("INSERT INTO history_urls (url, title, visit_count, last_visit) VALUES (?1, ?2, 0, 0)")?;
+        let mut known = tx.prepare("SELECT 1 FROM history_visits WHERE url_id = ?1 AND visited_at = ?2 LIMIT 1")?;
+        let mut insert_visit = tx.prepare("INSERT INTO history_visits (url_id, visited_at) VALUES (?1, ?2)")?;
+        let mut update = tx.prepare(
+            "UPDATE history_urls SET visit_count = visit_count + ?2, last_visit = max(last_visit, ?3),
+                 title = CASE WHEN title = '' THEN ?4 ELSE title END
+             WHERE id = ?1",
+        )?;
+        for p in pages {
+            if !is_web_url(&p.url) || p.visits.is_empty() {
+                stats.skipped += 1;
+                continue;
+            }
+            let title = clip(&p.title);
+            let id: i64 = match find.query_row([&p.url], |r| r.get::<_, i64>(0)).optional()? {
+                Some(id) => id,
+                None => {
+                    insert_url.execute(params![p.url, title])?;
+                    stats.pages_added += 1;
+                    tx.last_insert_rowid()
+                }
+            };
+            let mut visits = p.visits.clone();
+            visits.sort_unstable();
+            visits.dedup();
+            let mut added = 0u32;
+            for &at in &visits {
+                if known.exists(params![id, at])? {
+                    stats.visits_known += 1;
+                } else {
+                    insert_visit.execute(params![id, at])?;
+                    added += 1;
+                }
+            }
+            stats.visits_added += added;
+            update.execute(params![id, added, visits.last().copied().unwrap_or(0), title])?;
+        }
+    }
+    tx.commit()?;
+    Ok(stats)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -231,5 +305,28 @@ mod tests {
         let t = get(&db, "https://x.example/").unwrap().unwrap().title;
         assert!(t.starts_with("ab"));
         assert_eq!(t.chars().count(), MAX_TITLE_CHARS);
+    }
+
+    #[test]
+    fn import_merges_and_is_idempotent() {
+        let db = db();
+        record_visit_at(&db, "https://example.com/", "", 5000).unwrap();
+        let pages = vec![
+            ImportedPage { url: "https://example.com/".into(), title: "Example".into(), visits: vec![1000, 5000, 2000, 1000] },
+            ImportedPage { url: "https://new.example/".into(), title: "Nowa".into(), visits: vec![3000] },
+            ImportedPage { url: "chrome://history".into(), title: "x".into(), visits: vec![1] },
+            ImportedPage { url: "https://novisits.example/".into(), title: "x".into(), visits: vec![] },
+        ];
+        let s = import(&db, &pages).unwrap();
+        assert_eq!(s, HistoryImportStats { pages_added: 1, visits_added: 3, visits_known: 1, skipped: 2 });
+        let e = get(&db, "https://example.com/").unwrap().unwrap();
+        assert_eq!((e.visit_count, e.last_visit, e.title.as_str()), (3, 5000, "Example"), "empty title filled");
+        let n = get(&db, "https://new.example/").unwrap().unwrap();
+        assert_eq!((n.visit_count, n.last_visit), (1, 3000));
+        assert_eq!(search(&db, "nowa", 10).unwrap().len(), 1, "imported pages are searchable");
+
+        let again = import(&db, &pages).unwrap();
+        assert_eq!(again, HistoryImportStats { pages_added: 0, visits_added: 0, visits_known: 4, skipped: 2 });
+        assert_eq!(get(&db, "https://example.com/").unwrap().unwrap().visit_count, 3);
     }
 }
