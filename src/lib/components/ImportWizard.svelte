@@ -17,6 +17,7 @@
   let error = $state("");
   let withBookmarks = $state(true);
   let withHistory = $state(true);
+  let withTabs = $state(true);
   let target = $state(shell.activeProfile?.id ?? shell.profiles[0]?.id ?? "");
   let box: HTMLDivElement | undefined = $state();
 
@@ -55,6 +56,7 @@
       preview = await api.importPreview(s.id);
       withBookmarks = preview.bookmarks > 0;
       withHistory = preview.pages > 0;
+      withTabs = preview.tabs > 0;
       step = "preview";
     } catch (e) {
       error = api.toApiError(e).message;
@@ -68,7 +70,7 @@
     error = "";
     step = "running";
     try {
-      report = await api.importRun(source.id, target, withBookmarks, withHistory);
+      report = await api.importRun(source.id, target, withBookmarks, withHistory, withTabs);
       step = "done";
     } catch (e) {
       error = api.toApiError(e).message;
@@ -109,7 +111,7 @@
               <span class="badge" data-browser={s.browser}>{s.browserName.slice(0, 1)}</span>
               <span class="text">
                 <span class="name">{s.browserName}</span>
-                <span class="sub">Profil „{s.profileName}”: {[s.hasBookmarks && "zakładki", s.hasHistory && "historia"].filter(Boolean).join(", ")}</span>
+                <span class="sub">Profil „{s.profileName}”: {[s.hasBookmarks && "zakładki", s.hasHistory && "historia", s.hasTabs && "otwarte karty"].filter(Boolean).join(", ")}</span>
               </span>
               <Icon name="chevron" />
             </button>
@@ -117,7 +119,7 @@
         {/each}
       </ul>
     {/if}
-    <p class="note">Hasła importuje się osobno, z pliku CSV, po dodaniu menedżera haseł. Otwarte karty: w kolejnej części tego etapu.</p>
+    <p class="note">Hasła importuje się osobno, z pliku CSV, po dodaniu menedżera haseł.</p>
   {:else if step === "reading"}
     <p class="muted" aria-live="polite">Czytam dane z {source?.browserName} („{source?.profileName}”)…</p>
   {:else if step === "preview" && source}
@@ -145,6 +147,19 @@
             <span class="sub">{n(preview.pages)} {plural(preview.pages, "strona", "strony", "stron")}, {n(preview.visits)} {plural(preview.visits, "wizyta", "wizyty", "wizyt")}.</span>
           </span>
         </label>
+        <label class="check" class:off={!preview.tabs}>
+          <input type="checkbox" bind:checked={withTabs} disabled={!preview.tabs} />
+          <span>
+            <span class="name">Otwarte karty</span>
+            <span class="sub">
+              {#if preview.tabs}
+                {n(preview.tabs)} {plural(preview.tabs, "karta", "karty", "kart")}{preview.windows > 1 ? ` z ${n(preview.windows)} okien` : ""}. Otworzą się w nowym obszarze roboczym „Z {source.browserName}” i wczytają dopiero po kliknięciu.
+              {:else}
+                Brak otwartych stron internetowych do przeniesienia.
+              {/if}
+            </span>
+          </span>
+        </label>
       </fieldset>
       <label class="row">
         <span>Do profilu NOVA</span>
@@ -158,7 +173,7 @@
     <div class="actions">
       <button class="plain" onclick={back}>Wstecz</button>
       {#if preview}
-        <button class="primary" disabled={!(withBookmarks || withHistory) || !target} onclick={start}>Importuj</button>
+        <button class="primary" disabled={!(withBookmarks || withHistory || withTabs) || !target} onclick={start}>Importuj</button>
       {:else}
         <button class="primary" onclick={() => source && choose(source)}>Spróbuj ponownie</button>
       {/if}
@@ -189,10 +204,24 @@
           </span>
         </li>
       {/if}
+      {#if report.tabs}
+        {@const t = report.tabs}
+        <li>
+          <span class="name">Otwarte karty: {n(t.opened)} {plural(t.opened, "karta", "karty", "kart")}</span>
+          <span class="sub">
+            {#if t.workspace}W nowym obszarze „{t.workspaceName}”; każda wczyta się po kliknięciu.{/if}
+            {#if t.skipped}{n(t.skipped)} {plural(t.skipped, "pominięta", "pominięte", "pominiętych")}: to nie są strony internetowe (np. strona nowej karty, ustawienia).{/if}
+          </span>
+        </li>
+      {/if}
     </ul>
     {#each report.warnings as w}<p class="warn"><Icon name="warning" />{w}</p>{/each}
     <div class="actions">
       <button class="plain" onclick={back}>Importuj z innej</button>
+      {#if report.tabs?.workspace}
+        {@const ws = report.tabs.workspace}
+        <button class="plain" onclick={async () => { await shell.closeOverlay(); await shell.switchWorkspace(ws); }}>Przejdź do obszaru</button>
+      {/if}
       {#if report.bookmarks && target === shell.activeProfile?.id}
         <button class="plain" onclick={() => shell.switchOverlay("bookmarks")}>Pokaż zakładki</button>
       {/if}

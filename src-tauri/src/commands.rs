@@ -661,6 +661,9 @@ pub struct ImportPreview {
     pub folders: u32,
     pub pages: u32,
     pub visits: u32,
+    /// Open tabs that are web pages (others are not imported).
+    pub tabs: u32,
+    pub windows: u32,
     /// Parts that could not be read, in Polish.
     pub warnings: Vec<String>,
 }
@@ -673,7 +676,20 @@ pub struct ImportReport {
     pub folder: String,
     pub bookmarks: Option<BookmarkImportStats>,
     pub history: Option<HistoryImportStats>,
+    pub tabs: Option<TabsImportStats>,
     pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TabsImportStats {
+    /// The new workspace the tabs were opened in (none when there was nothing to open).
+    pub workspace: Option<Uuid>,
+    pub workspace_name: String,
+    pub opened: u32,
+    /// Not web pages (`chrome://`, `about:`, ...).
+    pub skipped: u32,
 }
 
 fn import_source(id: &str) -> AppResult<nova_import::SourceProfile> {
@@ -701,6 +717,37 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> AppResult<T> + Send + '
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| AppError::internal("join", e))?
 }
 
+/// Opens imported tabs in a new workspace of `profile` without loading them: each loads when first shown,
+/// like a restored session. Every import of tabs makes its own workspace.
+fn import_tabs(
+    core: &AppCore,
+    src: &nova_import::SourceProfile,
+    profile: Uuid,
+    tabs: &[nova_import::OpenTab],
+) -> AppResult<TabsImportStats> {
+    let name = format!("Z {}", src.browser_name);
+    let web: Vec<_> = tabs.iter().filter(|t| nova_import::sessions::is_web_page(&t.url)).collect();
+    let skipped = (tabs.len() - web.len()) as u32;
+    if web.is_empty() {
+        return Ok(TabsImportStats { workspace: None, workspace_name: name, opened: 0, skipped });
+    }
+    let ws = core.create_workspace(&profile, &name, None, None)?;
+    {
+        let mut b = core.browser();
+        for t in &web {
+            let id = b.strip.open(profile, &t.url, nova_tabs::Placement::EndOf(ws.id), false);
+            if let Some(tab) = b.strip.get_mut(id) {
+                tab.title = t.title.chars().take(300).collect();
+            }
+            if t.pinned {
+                b.strip.set_pinned(id, true);
+            }
+        }
+    }
+    core.mark_session_dirty();
+    Ok(TabsImportStats { workspace: Some(ws.id), workspace_name: ws.name, opened: web.len() as u32, skipped })
+}
+
 /// Browsers and profiles found on this computer. Only reads folder listings and small JSON/INI files.
 #[tauri::command]
 pub async fn import_sources() -> AppResult<Vec<nova_import::SourceProfile>> {
@@ -712,14 +759,18 @@ pub async fn import_sources() -> AppResult<Vec<nova_import::SourceProfile>> {
 pub async fn import_preview(app: AppHandle, source_id: String) -> AppResult<ImportPreview> {
     blocking(move || {
         let src = import_source(&source_id)?;
-        let what = nova_import::Selection { bookmarks: true, history: true };
-        let data = nova_import::read(&src, what).map_err(|e| import_failed(&e, &src))?;
+        let data = nova_import::read(&src, nova_import::Selection::ALL).map_err(|e| import_failed(&e, &src))?;
+        let web: Vec<_> = data.tabs.iter().filter(|t| nova_import::sessions::is_web_page(&t.url)).collect();
+        let mut windows: Vec<u32> = web.iter().map(|t| t.window).collect();
+        windows.dedup();
         let preview = ImportPreview {
             source_id: source_id.clone(),
             bookmarks: data.bookmark_count() as u32,
             folders: data.folder_count() as u32,
             pages: data.history.len() as u32,
             visits: data.visit_count() as u32,
+            tabs: web.len() as u32,
+            windows: windows.len() as u32,
             warnings: data.warnings.clone(),
         };
         *app.state::<AppCore>().import_cache.lock().unwrap_or_else(|e| e.into_inner()) = Some((source_id, data));
@@ -736,8 +787,9 @@ pub async fn import_run(
     profile_id: Uuid,
     bookmarks: bool,
     history: bool,
+    tabs: bool,
 ) -> AppResult<ImportReport> {
-    if !bookmarks && !history {
+    if !bookmarks && !history && !tabs {
         return Err(AppError::new(ErrorCode::Validation, "Wybierz, co zaimportować."));
     }
     let handle = app.clone();
@@ -748,14 +800,15 @@ pub async fn import_run(
         let cached = core.import_cache.lock().unwrap_or_else(|e| e.into_inner()).take();
         let data = match cached {
             Some((id, data)) if id == source_id => data,
-            _ => nova_import::read(&src, nova_import::Selection { bookmarks, history })
+            _ => nova_import::read(&src, nova_import::Selection { bookmarks, history, tabs })
                 .map_err(|e| import_failed(&e, &src))?,
         };
         let folder = import_folder_name(&src);
         let b = if bookmarks { Some(bookmarks::import(&db, &folder, &data.bookmarks)?) } else { None };
         let h = if history { Some(history::import(&db, &data.history)?) } else { None };
-        tracing::info!(source = %src.id, ?b, ?h, "import finished");
-        Ok(ImportReport { folder, bookmarks: b, history: h, warnings: data.warnings })
+        let t = if tabs { Some(import_tabs(&core, &src, profile_id, &data.tabs)?) } else { None };
+        tracing::info!(source = %src.id, ?b, ?h, ?t, "import finished");
+        Ok(ImportReport { folder, bookmarks: b, history: h, tabs: t, warnings: data.warnings })
     })
     .await?;
     // The active page may be bookmarked now (star in the address bar).

@@ -6,7 +6,7 @@ use nova_data::bookmarks::ImportNode;
 use nova_import::{detect_in, read, BrowserKind, ImportError, Selection};
 use nova_storage::rusqlite::Connection;
 
-const BOTH: Selection = Selection { bookmarks: true, history: true };
+const BOTH: Selection = Selection { bookmarks: true, history: true, tabs: false };
 /// 2024-01-01 00:00:00 UTC in each browser's time unit.
 const UNIX_MS: i64 = 1_704_067_200_000;
 const WEBKIT_US: i64 = (UNIX_MS + 11_644_473_600_000) * 1000;
@@ -116,7 +116,7 @@ fn chromium_profiles_bookmarks_and_history() {
     assert_eq!(data.history[1].visits, [UNIX_MS], "expired visits fall back to the last visit time");
 
     // Only what was asked for.
-    let only = read(src, Selection { bookmarks: true, history: false }).unwrap();
+    let only = read(src, Selection { bookmarks: true, history: false, tabs: false }).unwrap();
     assert!(only.history.is_empty() && only.bookmark_count() == 4);
 
     // Importing into a profile database: folders, then nothing new the second time.

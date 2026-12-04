@@ -1228,12 +1228,34 @@ async fn import_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
         json!({"folders": tree.folders.len(), "bookmarks": tree.bookmarks.len(), "page": page.map(|p| p.title), "shots": [s1, s2, s3]}),
     );
 
-    // Importing the same profile again adds nothing.
+    // Open tabs: a new workspace "Z Chrome" with the two web pages (pinned first), nothing loaded yet.
+    let tabs_ws = {
+        let b = core.browser();
+        b.workspaces.iter().find(|w| w.name == "Z Chrome").map(|w| {
+            let tabs: Vec<(String, bool, bool)> =
+                b.strip.workspace_tabs(w.id).iter().map(|t| (t.url.clone(), t.pinned, t.view.is_some())).collect();
+            (w.id, tabs)
+        })
+    };
+    let lazy_ok = tabs_ws.as_ref().is_some_and(|(_, t)| {
+        t.iter().map(|x| (x.0.as_str(), x.1)).collect::<Vec<_>>()
+            == [("https://example.com/?from=import", true), ("https://www.rust-lang.org/", false)]
+            && t.iter().all(|x| !x.2)
+    });
+    r.step(
+        "import: open tabs go to a new workspace, pinned kept, not loaded until shown",
+        Some(lazy_ok),
+        json!({"tabs": tabs_ws.as_ref().map(|x| x.1.clone())}),
+    );
+
+    // Importing the same profile again adds nothing (bookmarks and history; tabs left unticked).
     let before = (bookmarks::tree(&db).unwrap_or_default(), history::recent(&db, None, 200).unwrap_or_default());
     ui_eval(app, "document.querySelector('.actions .plain')?.click()");
     sleep(800).await;
     ui_eval(app, "document.querySelector('.sources button')?.click()");
     sleep(1500).await;
+    ui_eval(app, "document.querySelectorAll('fieldset input')[2]?.click()");
+    sleep(200).await;
     ui_eval(app, "document.querySelector('.actions .primary')?.click()");
     sleep(2000).await;
     let after = (bookmarks::tree(&db).unwrap_or_default(), history::recent(&db, None, 200).unwrap_or_default());
@@ -1261,6 +1283,19 @@ async fn import_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
     r.step("import: bookmark tree shown", None, json!({"shot": s4}));
     ui_eval(app, "window.__novaShell.closeOverlay()");
     sleep(500).await;
+    // Switching to the imported workspace loads only its active tab.
+    if let Some((ws, _)) = tabs_ws {
+        ui_eval(app, &format!("window.__novaShell.switchWorkspace('{ws}')"));
+        let loaded = until(15_000, || {
+            let b = core.browser();
+            let live = b.strip.workspace_tabs(ws).iter().filter(|t| t.view.is_some()).count();
+            b.strip.current() == ws && live == 1
+        })
+        .await;
+        sleep(1500).await;
+        let s5 = shot6(main_hwnd, "5-imported-workspace");
+        r.step("import: switching to the imported workspace loads one tab", Some(loaded), json!({"shot": s5}));
+    }
     std::env::remove_var("NOVA_IMPORT_LOCAL");
     std::env::remove_var("NOVA_IMPORT_ROAMING");
     let _ = std::fs::remove_dir_all(&root);
@@ -1280,8 +1315,7 @@ async fn import_real(app: &AppHandle) {
         // Profile names can be personal: the report names profiles by browser and number only.
         let label = format!("{} #{}", src.browser_name, i + 1);
         let t = Instant::now();
-        let what = nova_import::Selection { bookmarks: true, history: true };
-        match nova_import::read(src, what) {
+        match nova_import::read(src, nova_import::Selection::ALL) {
             Ok(data) => {
                 let read_ms = round(t.elapsed().as_secs_f64() * 1000.0);
                 let db = nova_storage::Database::open_in_memory(nova_storage::PROFILE_MIGRATIONS).expect("memory db");
@@ -1298,7 +1332,11 @@ async fn import_real(app: &AppHandle) {
                     &format!("import-real: {label} read and imported"),
                     Some(ok && idempotent),
                     json!({
-                        "has_bookmarks": src.has_bookmarks, "has_history": src.has_history,
+                        "has_bookmarks": src.has_bookmarks, "has_history": src.has_history, "has_tabs": src.has_tabs,
+                        "tabs": {"read": data.tabs.len(),
+                                 "web_pages": data.tabs.iter().filter(|t| nova_import::sessions::is_web_page(&t.url)).count(),
+                                 "windows": data.tabs.iter().map(|t| t.window).max().map_or(0, |w| w + 1),
+                                 "pinned": data.tabs.iter().filter(|t| t.pinned).count()},
                         "read": {"bookmarks": data.bookmark_count(), "folders": data.folder_count(),
                                  "pages": data.history.len(), "visits": data.visit_count()},
                         "imported": {"bookmarks": b.ok(), "history": h.ok()},

@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format based on Keep a 
 ## [Unreleased]
 
 ### Added
+- Stage 6b: import of open tabs (Chromium `Sessions/` SNSS, best-effort; Firefox `sessionstore*.jsonlz4` via
+  `lz4_flex`). Web pages only, at most 500, into a new workspace "Z <browser>", loaded lazily; pinned state kept.
 - Stage 6a: import from other browsers (D-019). New crate `nova-import` finds Chrome, Edge, Brave, Opera/Opera GX
   and Firefox profiles and reads their bookmarks (with folders) and history from temporary copies. Import wizard
   (bookmarks panel "Importuj", Settings → Import danych): source, preview with counts, choice of data and NOVA

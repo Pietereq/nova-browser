@@ -9,6 +9,7 @@ mod chromium;
 mod firefox;
 #[cfg(debug_assertions)]
 pub mod sample;
+pub mod sessions;
 mod temp;
 
 use std::path::{Path, PathBuf};
@@ -17,6 +18,7 @@ use nova_data::{bookmarks::ImportNode, history::ImportedPage};
 use serde::Serialize;
 use ts_rs::TS;
 
+pub use sessions::OpenTab;
 pub use temp::TempCopy;
 
 /// Files larger than this are not read (a real bookmarks file is a few MB at most).
@@ -98,6 +100,8 @@ pub struct SourceProfile {
     pub profile_name: String,
     pub has_bookmarks: bool,
     pub has_history: bool,
+    /// A session file with open tabs was found.
+    pub has_tabs: bool,
     #[serde(skip)]
     #[ts(skip)]
     pub path: PathBuf,
@@ -108,6 +112,11 @@ pub struct SourceProfile {
 pub struct Selection {
     pub bookmarks: bool,
     pub history: bool,
+    pub tabs: bool,
+}
+
+impl Selection {
+    pub const ALL: Self = Self { bookmarks: true, history: true, tabs: true };
 }
 
 /// Data read from one profile, ready for `nova_data::{bookmarks, history}::import`.
@@ -115,6 +124,8 @@ pub struct Selection {
 pub struct ImportData {
     pub bookmarks: Vec<ImportNode>,
     pub history: Vec<ImportedPage>,
+    /// Open tabs, in window and tab order (Stage 6b).
+    pub tabs: Vec<OpenTab>,
     /// Parts that could not be read (the rest still imports), in Polish for the UI.
     pub warnings: Vec<String>,
 }
@@ -187,19 +198,58 @@ pub fn detect_in(local: &Path, roaming: &Path) -> Vec<SourceProfile> {
 /// Reads the selected data of a profile. A part that fails becomes a warning when the other part was read;
 /// if everything selected fails, the first error is returned.
 pub fn read(src: &SourceProfile, what: Selection) -> Result<ImportData> {
-    match src.browser {
-        BrowserKind::Firefox => firefox::read(src, what),
-        _ => chromium::read(src, what),
+    let firefox = src.browser == BrowserKind::Firefox;
+    let rest = Selection { tabs: false, ..what };
+    let wants_rest = (rest.bookmarks && src.has_bookmarks) || (rest.history && src.has_history);
+    let mut data = ImportData::default();
+    let mut first_error = None;
+    let mut rest_ok = false;
+    if wants_rest {
+        match if firefox { firefox::read(src, rest) } else { chromium::read(src, rest) } {
+            Ok(d) => {
+                data = d;
+                rest_ok = true;
+            }
+            Err(e) => {
+                data.warnings.push(describe(&e, src));
+                first_error = Some(e);
+            }
+        }
+    }
+    let mut tabs_ok = false;
+    if what.tabs && src.has_tabs {
+        let file = if firefox { sessions::firefox_file(&src.path) } else { sessions::chromium_file(&src.path) };
+        let r = match file {
+            Some(f) if firefox => sessions::firefox_tabs(&f, &src.browser_name),
+            Some(f) => sessions::chromium_tabs(&f, &src.browser_name),
+            None => Ok(vec![]),
+        };
+        match r {
+            Ok(t) => {
+                data.tabs = t;
+                tabs_ok = true;
+            }
+            Err(e) => {
+                data.warnings.push(format!("Otwarte karty: {}", describe(&e, src)));
+                first_error.get_or_insert(e);
+            }
+        }
+    }
+    match first_error {
+        Some(e) if !rest_ok && !tabs_ok => Err(e),
+        _ => Ok(data),
     }
 }
 
 pub(crate) fn source(kind: BrowserKind, sub: &str, profile_name: String, path: PathBuf) -> SourceProfile {
-    let (has_bookmarks, has_history) = match kind {
+    let (has_bookmarks, has_history, has_tabs) = match kind {
         BrowserKind::Firefox => {
             let p = path.join("places.sqlite").is_file();
-            (p, p)
+            (p, p, sessions::firefox_file(&path).is_some())
         }
-        _ => (path.join("Bookmarks").is_file(), path.join("History").is_file()),
+        _ => {
+            (path.join("Bookmarks").is_file(), path.join("History").is_file(), sessions::chromium_file(&path).is_some())
+        }
     };
     SourceProfile {
         id: format!("{}:{sub}", kind.key()),
@@ -208,6 +258,7 @@ pub(crate) fn source(kind: BrowserKind, sub: &str, profile_name: String, path: P
         profile_name,
         has_bookmarks,
         has_history,
+        has_tabs,
         path,
     }
 }

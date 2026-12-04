@@ -25,6 +25,8 @@ url = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 ts-rs = { version = "12", features = ["serde-json-impl", "uuid-impl"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
+# Firefox session files (mozLz4). Safe Rust paths only; no frame format.
+lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-decode", "safe-encode"] }
 # Must match the versions used by Tauri 2.13 / wry 0.58.
 webview2-com = "0.39"
 windows = "0.62"

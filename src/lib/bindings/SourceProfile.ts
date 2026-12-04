@@ -12,4 +12,8 @@ id: string, browser: BrowserKind, browserName: string,
 /**
  * The name the user sees in that browser ("Osoba 1", "default-release").
  */
-profileName: string, hasBookmarks: boolean, hasHistory: boolean, };
+profileName: string, hasBookmarks: boolean, hasHistory: boolean, 
+/**
+ * A session file with open tabs was found.
+ */
+hasTabs: boolean, };

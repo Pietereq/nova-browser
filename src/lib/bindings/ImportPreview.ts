@@ -5,6 +5,10 @@
  */
 export type ImportPreview = { sourceId: string, bookmarks: number, folders: number, pages: number, visits: number, 
 /**
+ * Open tabs that are web pages (others are not imported).
+ */
+tabs: number, windows: number, 
+/**
  * Parts that could not be read, in Polish.
  */
 warnings: Array<string>, };

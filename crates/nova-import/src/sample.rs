@@ -47,6 +47,15 @@ pub fn write(root: &Path) -> std::io::Result<(PathBuf, PathBuf)> {
     ))
     .map_err(std::io::Error::other)?;
     drop(c);
+    std::fs::create_dir_all(ud.join(r"Default\Sessions"))?;
+    std::fs::write(
+        ud.join(r"Default\Sessions\Session_13350000000000000"),
+        snss(&[
+            ("https://example.com/?from=import", "Example (karta z próbki)", true),
+            ("https://www.rust-lang.org/", "Rust (karta z próbki)", false),
+            ("chrome://settings/", "Ustawienia", false),
+        ]),
+    )?;
 
     let ff = roaming.join(r"Mozilla\Firefox");
     std::fs::create_dir_all(ff.join(r"Profiles\sample.default-release"))?;
@@ -72,4 +81,38 @@ pub fn write(root: &Path) -> std::io::Result<(PathBuf, PathBuf)> {
     ))
     .map_err(std::io::Error::other)?;
     Ok((local, roaming))
+}
+
+/// A minimal SNSS session (one window) in the layout Chromium writes: tab window, index, pinned, navigation.
+fn snss(tabs: &[(&str, &str, bool)]) -> Vec<u8> {
+    let mut v = b"SNSS".to_vec();
+    v.extend(3i32.to_le_bytes());
+    let mut cmd = |id: u8, p: &[u8]| {
+        v.extend(((p.len() + 1) as u16).to_le_bytes());
+        v.push(id);
+        v.extend(p);
+    };
+    for (i, (url, title, pinned)) in tabs.iter().enumerate() {
+        let t = i as i32 + 1;
+        cmd(0, &[1i32.to_le_bytes(), t.to_le_bytes()].concat());
+        cmd(2, &[t.to_le_bytes(), (i as i32).to_le_bytes()].concat());
+        if *pinned {
+            cmd(12, &[t.to_le_bytes(), [1, 0, 0, 0]].concat());
+        }
+        let mut body = [t.to_le_bytes(), 0i32.to_le_bytes(), (url.len() as i32).to_le_bytes()].concat();
+        body.extend(url.as_bytes());
+        while body.len() % 4 != 0 {
+            body.push(0);
+        }
+        let units: Vec<u16> = title.encode_utf16().collect();
+        body.extend((units.len() as i32).to_le_bytes());
+        units.iter().for_each(|u| body.extend(u.to_le_bytes()));
+        while body.len() % 4 != 0 {
+            body.push(0);
+        }
+        let mut p = (body.len() as u32).to_le_bytes().to_vec();
+        p.extend(body);
+        cmd(6, &p);
+    }
+    v
 }

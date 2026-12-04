@@ -87,8 +87,8 @@ export const folderDelete = (profileId: string, id: string) => call<number>("fol
 // Import from other browsers (Stage 6)
 export const importSources = () => call<SourceProfile[]>("import_sources");
 export const importPreview = (sourceId: string) => call<ImportPreview>("import_preview", { sourceId });
-export const importRun = (sourceId: string, profileId: string, bookmarks: boolean, history: boolean) =>
-  call<ImportReport>("import_run", { sourceId, profileId, bookmarks, history });
+export const importRun = (sourceId: string, profileId: string, bookmarks: boolean, history: boolean, tabs: boolean) =>
+  call<ImportReport>("import_run", { sourceId, profileId, bookmarks, history, tabs });
 // Workspaces and tab groups (D-017)
 export const workspaceCreate = (name: string, profileId: string, color: string | null, icon: string | null) =>
   call<Workspace>("workspace_create", { name, profileId, color, icon });
