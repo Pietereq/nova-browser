@@ -153,6 +153,39 @@ impl AppCore {
         Ok(profiles::rename(&self.db, id, name)?)
     }
 
+    pub fn set_profile_color(&self, id: &Uuid, color: &str) -> AppResult<Profile> {
+        Ok(profiles::set_color(&self.db, id, color)?)
+    }
+
+    /// Removes NOVA's own folders (`Profiles/<id>`, `Extensions/<id>`) of profiles that no longer exist.
+    /// Best effort: a folder still in use is left for the next start. Returns how many were removed.
+    pub fn remove_orphan_profile_data(&self) -> usize {
+        // An unreadable or empty registry never means "delete everything".
+        let Ok(known) = profiles::list(&self.db) else { return 0 };
+        if known.is_empty() {
+            return 0;
+        }
+        let open: Vec<Uuid> = self.profile_dbs.lock().unwrap_or_else(|e| e.into_inner()).keys().copied().collect();
+        let keep =
+            |name: &str| Uuid::parse_str(name).is_ok_and(|id| known.iter().any(|p| p.id == id) || open.contains(&id));
+        let mut removed = 0;
+        for dir in [self.paths.profiles.clone(), self.paths.root.join("Extensions")] {
+            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+            for e in entries.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                // Only folders named like a profile id; anything else (e.g. "staging") is not ours to judge here.
+                if Uuid::parse_str(&name).is_err() || keep(&name) || !e.path().is_dir() {
+                    continue;
+                }
+                match std::fs::remove_dir_all(e.path()) {
+                    Ok(()) => removed += 1,
+                    Err(err) => tracing::warn!(error = %err, "profile folder not removed yet"),
+                }
+            }
+        }
+        removed
+    }
+
     pub fn delete_profile(&self, id: &Uuid) -> AppResult<Profile> {
         if self.browser().strip.has_profile(*id) {
             return Err(AppError::new(ErrorCode::Conflict, "Close this profile's tabs before deleting it."));
@@ -169,6 +202,9 @@ impl AppCore {
             b.strip.remove_workspace(w);
         }
         b.workspaces.retain(|w| w.profile_id != *id);
+        drop(b);
+        let removed = self.remove_orphan_profile_data();
+        tracing::info!(removed, "profile folders removed");
         Ok(p)
     }
 

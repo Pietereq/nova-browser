@@ -46,6 +46,7 @@ pub fn run() {
             commands::profiles_list,
             commands::profile_create,
             commands::profile_rename,
+            commands::profile_set_color,
             commands::profile_delete,
             commands::window_set_caption_buttons,
             commands::browser_state,
@@ -166,6 +167,10 @@ pub fn run() {
             let core = AppCore::open(paths.clone())?;
             if core.settings_recovered {
                 tracing::warn!("settings were unreadable; running with defaults");
+            }
+            let orphans = core.remove_orphan_profile_data();
+            if orphans > 0 {
+                tracing::info!(orphans, "leftover profile folders removed");
             }
             let appearance = core.settings().appearance;
             app.manage(core);

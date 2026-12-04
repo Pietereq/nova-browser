@@ -130,6 +130,23 @@ impl EngineHost {
         }
     }
 
+    /// Deletes a profile's WebView2 data (cookies, cache, storage, extensions; `ICoreWebView2Profile8::Delete`).
+    /// The caller makes sure no tab uses the profile, and calls [`EngineHost::close_profile_helpers`] afterwards
+    /// (WebView2 closes the deleted profile's helper view itself). WebView2 removes the folder once nothing
+    /// holds it.
+    pub fn delete_profile_data(&self, profile: &str, done: impl FnOnce(Result<()>) + 'static) {
+        self.with_profile(
+            profile,
+            Box::new(move |p| {
+                // SAFETY: profile object from a live view, UI thread.
+                let r = p
+                    .and_then(|p| p.cast::<ICoreWebView2Profile8>().map_err(err))
+                    .and_then(|p| unsafe { p.Delete() }.map_err(err));
+                done(r);
+            }),
+        );
+    }
+
     /// Closes hidden views opened only to reach a profile's extensions.
     pub fn close_profile_helpers(&self) {
         let ids = std::mem::take(&mut self.inner.borrow_mut().profile_helpers);

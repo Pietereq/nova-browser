@@ -16,6 +16,7 @@
     "allow-profiles-list",
     "allow-profile-create",
     "allow-profile-rename",
+    "allow-profile-set-color",
     "allow-profile-delete",
     "allow-window-set-caption-buttons",
     "allow-browser-state",

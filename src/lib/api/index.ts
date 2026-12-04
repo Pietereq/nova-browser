@@ -65,6 +65,7 @@ export const settingsUpdate = (patch: SettingsPatch) => call<Settings>("settings
 export const profilesList = () => call<Profile[]>("profiles_list");
 export const profileCreate = (name: string, color?: string) => call<Profile>("profile_create", { name, color: color ?? null });
 export const profileRename = (id: string, name: string) => call<Profile>("profile_rename", { id, name });
+export const profileSetColor = (id: string, color: string) => call<Profile>("profile_set_color", { id, color });
 export const profileDelete = (id: string) => call<Profile>("profile_delete", { id });
 
 // Tabs (state lives in Rust; the UI renders `browser://tabs` snapshots).

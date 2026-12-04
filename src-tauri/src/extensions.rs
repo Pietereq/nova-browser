@@ -167,7 +167,7 @@ fn engine_err(e: nova_engine::EngineError) -> AppError {
 }
 
 /// `<data>/Extensions/<profile>`.
-fn profile_dir(core: &AppCore, profile: Uuid) -> PathBuf {
+pub(crate) fn profile_dir(core: &AppCore, profile: Uuid) -> PathBuf {
     core.paths.root.join("Extensions").join(profile.simple().to_string())
 }
 
@@ -208,7 +208,7 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> AppResult<T> + Send + '
 }
 
 /// Runs an engine call that answers through a callback, and waits for the answer (60 s).
-async fn engine<R: Send + 'static>(
+pub(crate) async fn engine<R: Send + 'static>(
     app: &AppHandle,
     f: impl FnOnce(&nova_engine::EngineHost, Box<dyn FnOnce(nova_engine::Result<R>) + Send>) + Send + 'static,
 ) -> AppResult<R> {

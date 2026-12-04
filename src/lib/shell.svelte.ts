@@ -508,6 +508,22 @@ class Shell {
     }
   }
 
+  /** Renames and/or recolours a profile; returns false (and shows the error) when it failed. */
+  async editProfile(id: string, name: string, color: string): Promise<boolean> {
+    const before = this.profiles.find((p) => p.id === id);
+    if (!before) return false;
+    try {
+      let p = before;
+      if (name.trim() !== before.name) p = await api.profileRename(id, name);
+      if (color !== before.color) p = await api.profileSetColor(id, color);
+      this.profiles = this.profiles.map((x) => (x.id === id ? p : x));
+      return true;
+    } catch (e) {
+      this.#fail(e);
+      return false;
+    }
+  }
+
   async deleteProfile(id: string): Promise<void> {
     try {
       await api.profileDelete(id);

@@ -10,6 +10,7 @@ fn main() {
         "profiles_list",
         "profile_create",
         "profile_rename",
+        "profile_set_color",
         "profile_delete",
         "window_set_caption_buttons",
         "browser_state",
