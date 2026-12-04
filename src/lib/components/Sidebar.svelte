@@ -1,6 +1,7 @@
 <script lang="ts">
   import { shell } from "../shell.svelte";
   import AddressBar from "./AddressBar.svelte";
+  import ExtensionStrip from "./ExtensionStrip.svelte";
   import CaptionButtons from "./CaptionButtons.svelte";
   import Icon from "./Icon.svelte";
   import NavButtons from "./NavButtons.svelte";
@@ -32,7 +33,7 @@
     {#if capsHere}<CaptionButtons vertical={shell.collapsed} />{/if}
   </div>
   {#if vertical && !shell.collapsed}<AddressBar />{/if}
-  {#if !shell.collapsed}<div class="label">Karty</div>{/if}
+  {#if !shell.collapsed}<div class="label">Karty{#if vertical}<ExtensionStrip />{/if}</div>{/if}
   <TabList compact={shell.collapsed} />
   <div class="spacer" data-tauri-drag-region></div>
   <WorkspaceBar compact={shell.collapsed} />
@@ -56,7 +57,7 @@
   .head { display: flex; align-items: center; gap: 2px; min-height: 32px; }
   .head.stack, .foot.stack { flex-direction: column; }
   .drag { flex: 1; align-self: stretch; }
-  .label { color: var(--muted); font-size: 12px; padding: 6px 8px 0; }
+  .label { color: var(--muted); font-size: 12px; padding: 6px 2px 0 8px; display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
   .spacer { flex: 1; }
   .foot { display: flex; align-items: center; gap: 4px; }
   .profile { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 6px; flex: 1; min-width: 0; text-align: left; }

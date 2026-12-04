@@ -5,6 +5,8 @@ import type { AppInfo } from "./bindings/AppInfo";
 import type { BrowserEvent } from "./bindings/BrowserEvent";
 import type { BrowserSnapshot } from "./bindings/BrowserSnapshot";
 import type { CssRect } from "./bindings/CssRect";
+import type { ExtensionView } from "./bindings/ExtensionView";
+import type { PendingInstall } from "./bindings/PendingInstall";
 import type { GroupInfo } from "./bindings/GroupInfo";
 import type { HistoryCommand } from "./bindings/HistoryCommand";
 import type { PageCapture } from "./bindings/PageCapture";
@@ -33,7 +35,10 @@ export type OverlayKind =
   | "passwords"
   | "logins"
   | "vault"
-  | "shield";
+  | "shield"
+  | "extmenu"
+  | "extconsent"
+  | "extensions";
 
 export type Notice = {
   kind: "error" | "info";
@@ -103,6 +108,18 @@ class Shell {
   /** Settings section to scroll to when the panel opens (cleared by the panel). */
   settingsFocus = $state<"adblock" | null>(null);
 
+  /** Extensions of the active profile (D-022), reloaded on `extensions://changed` and on profile change. */
+  extensions = $state<ExtensionView[]>([]);
+  /** Profile the list above belongs to. */
+  extProfile = $state<string | null>(null);
+  /** A native extension popup is open above the UI. */
+  extPopup = $state(false);
+  /** The consent screen's install, and the overlay to go back to afterwards. */
+  pendingInstall = $state<PendingInstall | null>(null);
+  #extSeq = 0;
+  #popupId: string | null = null;
+  #popupClosedAt = 0;
+
   #overlaySeq = 0;
 
   theme = $derived.by(() => {
@@ -138,6 +155,11 @@ class Shell {
     });
     await api.onAdblockCount((tab, n) => (this.blocked = { tab, n }));
     await api.onAdblockStatus(() => this.adblockTick++);
+    await api.onExtensionsChanged(() => void this.loadExtensions());
+    await api.onExtensionPopup((open) => {
+      if (!open && this.extPopup) this.#popupClosedAt = performance.now();
+      this.extPopup = open;
+    });
     await api.onSaveOffer((o) => {
       const what = o.username ? `${o.site} (${o.username})` : o.site;
       this.notice = {
@@ -157,6 +179,7 @@ class Shell {
       this.settings = settings;
       this.profiles = profiles;
       this.#apply(snap);
+      void this.loadExtensions();
       if (info.settingsRecovered) {
         this.notice = { kind: "error", text: "Zapisane ustawienia były nieczytelne. Używam domyślnych." };
       } else if (info.crashRecovered) {
@@ -173,6 +196,7 @@ class Shell {
   }
 
   #apply(s: BrowserSnapshot) {
+    if (this.extPopup && s.activeId !== this.activeId) void this.closeExtPopup();
     this.allTabs = s.tabs;
     this.activeId = s.activeId;
     this.currentWorkspace = s.currentWorkspace;
@@ -182,6 +206,7 @@ class Shell {
     this.activeBookmarked = s.activeBookmarked;
     this.splits = s.splits;
     this.panes = s.panes;
+    if (this.extProfile !== null && this.activeProfile && this.activeProfile.id !== this.extProfile) void this.loadExtensions();
   }
 
   /** The split a tab belongs to. */
@@ -444,6 +469,7 @@ class Shell {
    */
   async openOverlay(kind: OverlayKind): Promise<void> {
     if (this.overlay === kind) return;
+    if (this.extPopup) await this.closeExtPopup();
     const seq = ++this.#overlaySeq;
     if (!this.overlay) {
       try {
@@ -472,6 +498,12 @@ class Shell {
 
   async closeOverlay(): Promise<void> {
     if (!this.overlay) return;
+    // Leaving the consent screen without an answer declines the install (its staged files are deleted).
+    if (this.overlay === "extconsent" && this.pendingInstall) {
+      const token = this.pendingInstall.token;
+      this.pendingInstall = null;
+      void api.extConfirm(token, false).catch(() => undefined);
+    }
     ++this.#overlaySeq;
     this.overlay = null;
     this.menu = null;
@@ -558,6 +590,91 @@ class Shell {
     } catch (e) {
       this.#fail(e);
     }
+  }
+
+
+  // ---- extensions (D-022) ----
+
+  async loadExtensions() {
+    const profile = this.activeProfile?.id;
+    if (!profile) return;
+    const seq = ++this.#extSeq;
+    try {
+      const list = await api.extList(profile);
+      if (seq !== this.#extSeq) return;
+      this.extensions = list;
+      this.extProfile = profile;
+    } catch {
+      /* the list is shown again on the next change; the panel reports its own errors */
+    }
+  }
+
+  pinnedExtensions = $derived(this.extensions.filter((e) => e.pinned && e.enabled && !e.broken));
+
+  /** Opens an extension's popup under `anchor`; a second click on the same button closes it. */
+  async openExtPopup(id: string, anchor: CssRect) {
+    const profile = this.activeProfile?.id;
+    if (!profile) return;
+    // The pointerdown that closed this popup is the same click: do not reopen it.
+    if (this.#popupId === id && performance.now() - this.#popupClosedAt < 400) return;
+    if (this.overlay) await this.closeOverlay();
+    this.#popupId = id;
+    await this.#call(api.extOpenPopup(profile, id, anchor));
+  }
+
+  async closeExtPopup() {
+    if (!this.extPopup) return;
+    this.extPopup = false;
+    this.#popupClosedAt = performance.now();
+    await api.extClosePopup().catch(() => undefined);
+  }
+
+  async openExtMenu(anchor: CssRect) {
+    this.loginsAnchor = anchor;
+    await this.loadExtensions();
+    await this.switchOverlay("extmenu");
+  }
+
+  /** Runs a prepare call and shows the consent screen with its result (null: the user cancelled a picker). */
+  async prepareInstall(prepare: (profile: string) => Promise<PendingInstall | null>): Promise<string | null> {
+    const profile = this.activeProfile?.id;
+    if (!profile) return "Brak profilu.";
+    try {
+      const p = await prepare(profile);
+      if (!p) return null;
+      this.pendingInstall = p;
+      if (this.overlay) await this.closeOverlay();
+      await this.openOverlay("extconsent");
+      return null;
+    } catch (e) {
+      return api.toApiError(e).message;
+    }
+  }
+
+  /** A store link (the panel's field, the store-page button). */
+  prepareStoreLink(link: string) {
+    return this.prepareInstall((p) => api.extPrepareStore(p, link));
+  }
+
+  /** The consent screen's answer. */
+  async confirmInstall(accept: boolean): Promise<string | null> {
+    const p = this.pendingInstall;
+    if (!p) return null;
+    try {
+      const v = await api.extConfirm(p.token, accept);
+      this.pendingInstall = null;
+      await this.closeOverlay();
+      if (v) this.notice = { kind: "info", text: `Zainstalowano „${v.name}” ${v.version}.` };
+      await this.loadExtensions();
+      return null;
+    } catch (e) {
+      return api.toApiError(e).message;
+    }
+  }
+
+  async setExtPinned(id: string, pinned: boolean) {
+    const profile = this.activeProfile?.id;
+    if (profile) await this.#call(api.extSetPinned(profile, id, pinned));
   }
 
   // ---- address-bar suggestions ----

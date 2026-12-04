@@ -2210,6 +2210,93 @@ async fn extension_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
         Some(rep.as_ref().is_ok_and(|x| x.checked == 4 && x.errors.is_empty())),
         json!(rep.ok()),
     );
+
+    // 11. The UI: pin → icon by the address bar → popup; popups close on a click in the UI, on page focus and on a
+    // tab switch; the puzzle menu opens popups; a store link shows the consent screen, leaving it declines.
+    let dr = "eimadpbcbfnmbkopoojfekhnkhdbieeh";
+    let is_pinned = || async {
+        ext::ext_list(app.clone(), profile)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .find(|e| e.id == dr)
+            .is_some_and(|e| e.pinned)
+    };
+    ui_eval(app, &format!("window.__novaShell.setExtPinned('{dr}', true)"));
+    sleep(1500).await;
+    let pinned = is_pinned().await;
+    shots.push(shot9(main_hwnd, "3-pinned-icon"));
+    let click_pin = "document.querySelector('.strip button.ext')?.click()";
+    ui_eval(app, click_pin);
+    sleep(2500).await;
+    let from_pin = st.popup_view().is_some();
+    shots.push(shot9(main_hwnd, "4-pinned-popup"));
+    ui_eval(app, "window.dispatchEvent(new PointerEvent('pointerdown'))");
+    sleep(1000).await;
+    let by_click = st.popup_view().is_none();
+    ui_eval(app, click_pin);
+    sleep(2500).await;
+    let again = st.popup_view().is_some();
+    if let Some(v) = page {
+        let _ = bridge::call(app, move |h| h.focus(v)).await;
+    }
+    sleep(1000).await;
+    let by_focus = st.popup_view().is_none();
+    ui_eval(app, click_pin);
+    sleep(2500).await;
+    let again2 = st.popup_view().is_some();
+    ui_eval(app, "window.__novaShell.activate(window.__novaShell.tabs[0].id)");
+    sleep(1200).await;
+    let by_tab = st.popup_view().is_none();
+    let back = core.browser().strip.tabs().iter().find(|t| t.view == page).map(|t| t.id);
+    if let Some(t) = back {
+        ui_eval(app, &format!("window.__novaShell.activate({t})"));
+        sleep(1500).await;
+    }
+    r.step(
+        "extensions UI: pinned icon opens the popup; it closes on a click in the UI, on page focus and on a tab switch",
+        Some(pinned && from_pin && by_click && again && by_focus && again2 && by_tab),
+        json!({"pinned": pinned, "opened_from_pin": from_pin, "closed_by_ui_click": by_click, "closed_by_page_focus": by_focus, "closed_by_tab_switch": by_tab}),
+    );
+
+    ui_eval(app, "document.querySelector('.strip button.puzzle')?.click()");
+    sleep(1500).await;
+    shots.push(shot9(main_hwnd, "5-puzzle-menu"));
+    ui_eval(app, "document.querySelector('.pop li button.item')?.click()");
+    sleep(2500).await;
+    let from_menu = st.popup_view().is_some();
+    ext::close_popup(app).await;
+    sleep(500).await;
+    r.step("extensions UI: the puzzle menu lists extensions and opens a popup", Some(from_menu), json!({}));
+
+    let before = st.pending_count();
+    ui_eval(app, "window.__novaShell.prepareStoreLink('https://chromewebstore.google.com/detail/x/ddkjiahejlhfcafbddmgiahcphecmpfh')");
+    until(20_000, || st.pending_count() > before).await;
+    sleep(1500).await;
+    let waiting = st.pending_count();
+    shots.push(shot9(main_hwnd, "6-consent"));
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    until(5_000, || st.pending_count() == before).await;
+    let after = st.pending_count();
+    let staging = core.paths.root.join("Extensions").join("staging");
+    let left = || {
+        std::fs::read_dir(&staging)
+            .map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect::<Vec<_>>())
+            .unwrap_or_default()
+    };
+    until(5_000, || left().is_empty()).await;
+    let staging_left = left();
+    r.step(
+        "extensions UI: a store link shows the consent screen; closing it declines (staged files deleted)",
+        Some(waiting == before + 1 && after == before && staging_left.is_empty()),
+        json!({"waiting": waiting, "after_close": after, "staging_left": staging_left}),
+    );
+
+    ui_eval(app, "window.__novaShell.openOverlay('extensions')");
+    sleep(1500).await;
+    shots.push(shot9(main_hwnd, "7-panel"));
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    sleep(800).await;
     let _ = std::fs::remove_dir_all(&tmp);
     r.step("ui: Stage 9 window captures", None, json!(shots));
 }

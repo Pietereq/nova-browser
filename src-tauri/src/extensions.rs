@@ -22,6 +22,8 @@ use crate::error::{AppError, AppResult, ErrorCode};
 use crate::{bridge, os};
 
 pub const CHANGED_EVENT: &str = "extensions://changed";
+/// `true` when a popup opened, `false` when it closed (the UI closes it on clicks outside).
+pub const POPUP_EVENT: &str = "extensions://popup";
 const UPDATE_EVERY_S: i64 = 24 * 3600;
 
 /// How an extension was installed.
@@ -75,6 +77,11 @@ pub struct ExtState {
 impl ExtState {
     pub fn popup_view(&self) -> Option<ViewId> {
         self.popup.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|(v, _)| *v)
+    }
+
+    /// Installs waiting on the consent screen (self-test).
+    pub fn pending_count(&self) -> usize {
+        self.pending.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
 
     pub fn is_popup(&self, view: ViewId) -> bool {
@@ -575,20 +582,33 @@ pub async fn ext_open_popup(app: AppHandle, profile_id: Uuid, id: String, anchor
     let popup = m.popup.ok_or_else(|| invalid("this extension has no popup"))?;
     let url = format!("chrome-extension://{id}/{popup}");
     let scale = app.get_webview_window("main").and_then(|w| w.scale_factor().ok()).unwrap_or(1.0);
-    let rect = popup_rect(&app, anchor, 360.0, 240.0);
+    // Like Chrome: start small and hidden, then grow to the page's preferred size (a page cannot report a width
+    // smaller than its view) and show it.
+    let rect = popup_rect(&app, anchor, 80.0, 40.0);
     let bounds = rect.to_physical(scale)?;
     let spec = AppCore::engine_spec(&profile_id);
-    let view = bridge::call(&app, move |h| h.create_view(&spec, &url, bounds, true)).await?.map_err(engine_err)?;
+    let view = bridge::call(&app, move |h| h.create_view(&spec, &url, bounds, false)).await?.map_err(engine_err)?;
     *app.state::<ExtState>().popup.lock().unwrap_or_else(|e| e.into_inner()) = Some((view, id));
+    let _ = app.emit_to("main", POPUP_EVENT, true);
     // Popups size themselves to their content (Chrome: up to 800 × 600).
     let a = app.clone();
     tauri::async_runtime::spawn(async move {
-        for ms in [250u64, 500, 1000, 2000] {
+        let mut shown = false;
+        for ms in [150u64, 150, 200, 500, 1000, 2000] {
             tokio_sleep(ms).await;
             if !a.state::<ExtState>().is_popup(view) {
                 return;
             }
-            fit_popup(&a, view, anchor).await;
+            let fitted = fit_popup(&a, view, anchor).await;
+            // Show once it has a size, or after ~1 s at the latest (a page that is still loading).
+            if !shown && (fitted || ms >= 500) {
+                shown = true;
+                let _ = bridge::call(&a, move |h| {
+                    let _ = h.set_visible(view, true);
+                    h.focus(view)
+                })
+                .await;
+            }
         }
     });
     Ok(())
@@ -611,7 +631,8 @@ fn popup_rect(app: &AppHandle, anchor: CssRect, w: f64, h: f64) -> CssRect {
     CssRect { x, y: anchor.y + anchor.height + 4.0, width: w, height: h }
 }
 
-async fn fit_popup(app: &AppHandle, view: ViewId, anchor: CssRect) {
+/// Sizes the popup to its page; false when the page could not be measured yet.
+async fn fit_popup(app: &AppHandle, view: ViewId, anchor: CssRect) -> bool {
     let (tx, rx) = std::sync::mpsc::channel();
     let js = "JSON.stringify([Math.ceil(document.documentElement.scrollWidth), Math.ceil(document.documentElement.scrollHeight)])";
     let _ = bridge::call(app, move |h| {
@@ -622,23 +643,25 @@ async fn fit_popup(app: &AppHandle, view: ViewId, anchor: CssRect) {
     .await;
     let Ok(Ok(Ok(json))) = tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(Duration::from_secs(3))).await
     else {
-        return;
+        return false;
     };
     let s: String = serde_json::from_str(&json).unwrap_or_default();
-    let Ok([w, h]) = serde_json::from_str::<[f64; 2]>(&s) else { return };
+    let Ok([w, h]) = serde_json::from_str::<[f64; 2]>(&s) else { return false };
     if w < 10.0 || h < 10.0 {
-        return;
+        return false;
     }
     let rect = popup_rect(app, anchor, w, h);
     let scale = app.get_webview_window("main").and_then(|w| w.scale_factor().ok()).unwrap_or(1.0);
     if let Ok(b) = rect.to_physical(scale) {
         let _ = bridge::call(app, move |h| h.set_bounds(view, b)).await;
     }
+    true
 }
 
 pub async fn close_popup(app: &AppHandle) {
     let v = app.state::<ExtState>().popup.lock().unwrap_or_else(|e| e.into_inner()).take();
     if let Some((view, _)) = v {
+        let _ = app.emit_to("main", POPUP_EVENT, false);
         let _ = bridge::call(app, move |h| h.close(view)).await;
     }
 }
@@ -658,6 +681,17 @@ pub fn on_side_view_event(app: &AppHandle, ev: &nova_engine::EngineEvent) -> boo
             let a = app.clone();
             tauri::async_runtime::spawn(async move { close_popup(&a).await });
             true
+        }
+        // Like Chrome: the popup closes when another page takes focus; its own focus is not a tab event.
+        E::Focused { view } => {
+            if st.is_popup(*view) {
+                return true;
+            }
+            if st.popup_view().is_some() {
+                let a = app.clone();
+                tauri::async_runtime::spawn(async move { close_popup(&a).await });
+            }
+            false
         }
         // Links from a popup (or from an extension's background via a helper view) open as tabs.
         E::NewWindowRequested { view, url, .. }

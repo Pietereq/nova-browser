@@ -3,6 +3,10 @@
   // snapshot is painted in its place, so HTML can cover it.
   import { shell } from "../shell.svelte";
   import AddressBar from "./AddressBar.svelte";
+  import ExtensionConsent from "./ExtensionConsent.svelte";
+  import ExtensionMenu from "./ExtensionMenu.svelte";
+  import ExtensionsPanel from "./ExtensionsPanel.svelte";
+  import ExtensionStrip from "./ExtensionStrip.svelte";
   import BookmarksPanel from "./BookmarksPanel.svelte";
   import HistoryPanel from "./HistoryPanel.svelte";
   import ImportWizard from "./ImportWizard.svelte";
@@ -21,7 +25,7 @@
   function keydown(e: KeyboardEvent) {
     if (e.key === "Escape" && shell.overlay) void shell.closeOverlay();
   }
-  const modal = $derived(shell.overlay === "settings" || shell.overlay === "history" || shell.overlay === "bookmarks" || shell.overlay === "workspace" || shell.overlay === "import" || shell.overlay === "passwords" || shell.overlay === "vault");
+  const modal = $derived(shell.overlay === "settings" || shell.overlay === "history" || shell.overlay === "bookmarks" || shell.overlay === "workspace" || shell.overlay === "import" || shell.overlay === "passwords" || shell.overlay === "vault" || shell.overlay === "extconsent" || shell.overlay === "extensions");
 </script>
 
 <svelte:window onkeydown={keydown} />
@@ -54,6 +58,9 @@
 {:else if shell.overlay === "vault"}<VaultDialog />
 {:else if shell.overlay === "logins"}<LoginPicker />
 {:else if shell.overlay === "shield"}<ShieldPopover />
+{:else if shell.overlay === "extmenu"}<ExtensionMenu />
+{:else if shell.overlay === "extconsent"}<ExtensionConsent />
+{:else if shell.overlay === "extensions"}<ExtensionsPanel />
 {:else if shell.overlay === "flyout"}
   <div
     class="flyout"
@@ -64,7 +71,7 @@
     onmouseleave={() => (leaveTimer = window.setTimeout(() => void shell.closeOverlay(), 220))}
   >
     <AddressBar />
-    <div class="label">Karty</div>
+    <div class="label">Karty<ExtensionStrip /></div>
     <TabList />
   </div>
 {/if}
@@ -78,6 +85,6 @@
     background: var(--chrome); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow);
     animation: fly var(--dur) var(--ease);
   }
-  .label { color: var(--muted); font-size: 12px; padding: 6px 8px 0; }
+  .label { color: var(--muted); font-size: 12px; padding: 6px 2px 0 8px; display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
   @keyframes fly { from { opacity: 0; transform: translateX(-6px); } }
 </style>
