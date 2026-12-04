@@ -94,7 +94,7 @@ impl<'a> Reader<'a> {
     fn string16(&mut self) -> Option<String> {
         let n = usize::try_from(self.i32()?).ok()?;
         let raw = self.take(n.checked_mul(2)?)?;
-        let units: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let units: Vec<u16> = raw.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
         self.align();
         Some(String::from_utf16_lossy(&units))
     }
