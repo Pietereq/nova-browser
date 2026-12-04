@@ -27,6 +27,7 @@ pub const APP_MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_initial.sql"),
     include_str!("../migrations/0002_session.sql"),
     include_str!("../migrations/0003_workspaces.sql"),
+    include_str!("../migrations/0004_split_view.sql"),
 ];
 
 /// Ordered migrations for each profile's `nova.db` (history, bookmarks).

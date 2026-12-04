@@ -8,6 +8,9 @@
 //! Index-based operations (Ctrl+1..9, move, pinned count, cycling) work inside the current workspace. All tabs live
 //! in one vector; each workspace's tabs keep their relative order in it. Inside a workspace pinned tabs come first and
 //! the tabs of a group are contiguous ([`TabStrip::normalize`] restores both after every change).
+//!
+//! Split view (D-018): two tabs of a workspace can form a pair ([`Split`]). The right tab always follows the left one
+//! and shares its group; activating either shows both, and the active one is the focused half.
 
 use std::collections::{HashMap, VecDeque};
 
@@ -21,6 +24,27 @@ pub type GroupId = Uuid;
 
 /// How many closed tabs can be reopened (whole window, all workspaces).
 pub const CLOSED_STACK: usize = 25;
+/// Split ratio limits and default, in per mille of the content width given to the left page.
+pub const SPLIT_MIN: u16 = 200;
+pub const SPLIT_MAX: u16 = 800;
+pub const SPLIT_DEFAULT: u16 = 500;
+
+/// Two tabs shown side by side (D-018).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Split {
+    pub left: TabId,
+    pub right: TabId,
+    /// Width of the left page in per mille of the content area ([`SPLIT_MIN`]..=[`SPLIT_MAX`]).
+    pub ratio: u16,
+}
+
+/// Where a shown tab is drawn inside the content area.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pane {
+    Full,
+    Left(u16),
+    Right(u16),
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tab {
@@ -64,6 +88,8 @@ pub struct SavedTab {
     pub pinned: bool,
     /// The active tab of its workspace.
     pub active: bool,
+    /// Set on the left tab of a split: ratio in per mille; the right tab is the next saved tab.
+    pub split: Option<u16>,
 }
 
 /// An entry of the closed-tab stack (persisted with the session).
@@ -118,8 +144,9 @@ pub struct TabStrip {
     closed: VecDeque<ClosedTab>,
     /// Views that must be closed at the next plan (their tab is gone).
     orphans: Vec<ViewId>,
-    /// View currently shown, so `plan` only emits changes.
-    shown: Option<ViewId>,
+    /// Views currently shown (one, or two in a split), so `plan` only emits changes.
+    shown: Vec<ViewId>,
+    splits: Vec<Split>,
 }
 
 impl TabStrip {
@@ -133,7 +160,8 @@ impl TabStrip {
             clock: 0,
             closed: VecDeque::new(),
             orphans: vec![],
-            shown: None,
+            shown: vec![],
+            splits: vec![],
         }
     }
 
@@ -143,8 +171,18 @@ impl TabStrip {
         let mut s = Self::new(current);
         s.groups = groups;
         let mut actives = vec![];
+        let mut pending_split: Option<(TabId, WorkspaceId, u16)> = None;
+        let mut splits = vec![];
         for t in saved {
             let id = s.alloc();
+            if let Some((left, ws, ratio)) = pending_split.take() {
+                if ws == t.workspace && !t.pinned {
+                    splits.push(Split { left, right: id, ratio });
+                }
+            }
+            if let Some(r) = t.split.filter(|_| !t.pinned) {
+                pending_split = Some((id, t.workspace, r.clamp(SPLIT_MIN, SPLIT_MAX)));
+            }
             // A group that does not exist (or belongs elsewhere) is dropped rather than breaking invariants.
             let group =
                 t.group.filter(|g| !t.pinned && s.groups.iter().any(|x| x.id == *g && x.workspace == t.workspace));
@@ -165,8 +203,9 @@ impl TabStrip {
                 view: None,
             });
         }
-        s.groups.retain(|g| s.tabs.iter().any(|t| t.group == Some(g.id)));
+        s.splits = splits;
         s.normalize();
+        s.groups.retain(|g| s.tabs.iter().any(|t| t.group == Some(g.id)));
         for (ws, id) in actives {
             s.actives.entry(ws).or_insert(id);
         }
@@ -261,6 +300,42 @@ impl TabStrip {
         self.tabs.iter().filter(|t| t.workspace == ws && t.pinned).count()
     }
 
+    pub fn splits(&self) -> &[Split] {
+        &self.splits
+    }
+
+    /// The split a tab belongs to.
+    pub fn split_of(&self, id: TabId) -> Option<Split> {
+        self.splits.iter().copied().find(|s| s.left == id || s.right == id)
+    }
+
+    /// The other half of a split.
+    pub fn partner(&self, id: TabId) -> Option<TabId> {
+        self.split_of(id).map(|s| if s.left == id { s.right } else { s.left })
+    }
+
+    /// Tabs shown in the current workspace: the active tab, plus its partner when it is in a split.
+    pub fn shown_tabs(&self) -> Vec<TabId> {
+        let Some(a) = self.active() else { return vec![] };
+        match self.split_of(a) {
+            Some(s) => vec![s.left, s.right],
+            None => vec![a],
+        }
+    }
+
+    /// Where a shown tab is drawn; `Full` for tabs that are not in the active split.
+    pub fn pane(&self, id: TabId) -> Pane {
+        match self.active().and_then(|a| self.split_of(a)) {
+            Some(s) if s.left == id => Pane::Left(s.ratio),
+            Some(s) if s.right == id => Pane::Right(s.ratio),
+            _ => Pane::Full,
+        }
+    }
+
+    fn end_split_of(&mut self, id: TabId) {
+        self.splits.retain(|s| s.left != id && s.right != id);
+    }
+
     pub fn has_profile(&self, profile: Uuid) -> bool {
         self.tabs.iter().any(|t| t.profile == profile)
     }
@@ -289,6 +364,7 @@ impl TabStrip {
         if from == ws {
             return true;
         }
+        self.end_split_of(id);
         if self.actives.get(&from) == Some(&id) {
             self.actives.remove(&from);
             if let Some(next) = self.neighbour_after_removal(id) {
@@ -320,11 +396,10 @@ impl TabStrip {
             std::mem::take(&mut self.tabs).into_iter().partition(|t| t.workspace == ws);
         self.tabs = kept;
         for t in gone {
+            self.end_split_of(t.id);
             if let Some(v) = t.view {
                 self.orphans.push(v);
-                if self.shown == Some(v) {
-                    self.shown = None;
-                }
+                self.shown.retain(|x| *x != v);
             }
         }
         self.actives.remove(&ws);
@@ -453,14 +528,18 @@ impl TabStrip {
     fn close_inner(&mut self, id: TabId, remember: bool) -> Option<TabId> {
         let Some(ws) = self.get(id).map(|t| t.workspace) else { return self.active() };
         let index = self.index_of(id).unwrap_or(0);
-        let next = if self.actives.get(&ws) == Some(&id) { Some(self.neighbour_after_removal(id)) } else { None };
+        // Closing the focused half of a split focuses the other half.
+        let next = if self.actives.get(&ws) == Some(&id) {
+            Some(self.partner(id).or_else(|| self.neighbour_after_removal(id)))
+        } else {
+            None
+        };
+        self.end_split_of(id);
         let gi = self.global_index(id).expect("tab exists");
         let tab = self.tabs.remove(gi);
         if let Some(v) = tab.view {
             self.orphans.push(v);
-            if self.shown == Some(v) {
-                self.shown = None;
-            }
+            self.shown.retain(|x| *x != v);
         }
         if remember && !tab.url.is_empty() {
             self.closed.push_back(ClosedTab {
@@ -538,17 +617,26 @@ impl TabStrip {
     /// Moves a tab to `index` inside its workspace and into `group` (None: no group). Pinned tabs stay first and
     /// never join groups; group members stay contiguous.
     pub fn move_to(&mut self, id: TabId, index: usize, group: Option<GroupId>) -> bool {
+        // A split moves as a unit; `index` then counts the workspace's tabs without both of its tabs.
+        let split = self.split_of(id);
+        let id = split.map_or(id, |s| s.left);
         let Some(tab) = self.get(id).cloned() else { return false };
         let group = group.filter(|g| !tab.pinned && self.group(*g).is_some_and(|x| x.workspace == tab.workspace));
-        let gi = self.global_index(id).expect("tab exists");
-        let mut tab = self.tabs.remove(gi);
-        tab.group = group;
+        let mut moving = vec![];
+        for m in [Some(id), split.map(|s| s.right)].into_iter().flatten() {
+            let gi = self.global_index(m).expect("tab exists");
+            let mut t = self.tabs.remove(gi);
+            t.group = group;
+            moving.push(t);
+        }
         let ws = tab.workspace;
         let pinned = self.pinned_in(ws);
         let count = self.tabs.iter().filter(|t| t.workspace == ws).count();
         let index = if tab.pinned { index.min(pinned) } else { index.clamp(pinned, count) };
         let at = self.global_slot(ws, index);
-        self.tabs.insert(at, tab);
+        for (k, t) in moving.into_iter().enumerate() {
+            self.tabs.insert(at + k, t);
+        }
         self.normalize();
         self.drop_empty_groups();
         true
@@ -561,6 +649,7 @@ impl TabStrip {
             return true;
         }
         let ws = tab.workspace;
+        self.end_split_of(id);
         let gi = self.global_index(id).expect("tab exists");
         let mut tab = self.tabs.remove(gi);
         tab.pinned = pinned;
@@ -596,10 +685,75 @@ impl TabStrip {
         Some(id)
     }
 
+    // ---- split view (D-018) ----
+
+    /// Pairs `left` with `right` (an unpinned tab of the same workspace, not in a split), or with a new blank tab
+    /// when `right` is None. The right tab moves next to the left one, joins its group and gets the focus.
+    /// Returns the right tab.
+    pub fn create_split(&mut self, left: TabId, right: Option<TabId>) -> Option<TabId> {
+        let l = self.get(left)?.clone();
+        if l.pinned || self.split_of(left).is_some() {
+            return None;
+        }
+        let right = match right {
+            Some(r) => {
+                let t = self.get(r)?;
+                if r == left || t.pinned || t.workspace != l.workspace || self.split_of(r).is_some() {
+                    return None;
+                }
+                r
+            }
+            None => self.open(l.profile, "", Placement::AfterOpener(left), false),
+        };
+        self.splits.push(Split { left, right, ratio: SPLIT_DEFAULT });
+        self.normalize();
+        self.drop_empty_groups();
+        self.activate(right);
+        Some(right)
+    }
+
+    /// Ends the split `id` belongs to; both tabs stay open where they are.
+    pub fn end_split(&mut self, id: TabId) -> bool {
+        let had = self.split_of(id).is_some();
+        self.end_split_of(id);
+        had
+    }
+
+    /// Sets the width of the left page (per mille, clamped to [`SPLIT_MIN`]..=[`SPLIT_MAX`]).
+    pub fn set_split_ratio(&mut self, id: TabId, ratio: u16) -> bool {
+        match self.splits.iter_mut().find(|s| s.left == id || s.right == id) {
+            Some(s) => {
+                s.ratio = ratio.clamp(SPLIT_MIN, SPLIT_MAX);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The other half of the active split got focus (the user clicked into it): it becomes the active tab.
+    /// Nothing changes for a page that is not shown.
+    pub fn focus(&mut self, id: TabId) -> bool {
+        if self.active() == Some(id) || !self.shown_tabs().contains(&id) {
+            return false;
+        }
+        self.activate_inner(id, true)
+    }
+
     // ---- groups ----
 
     /// Groups `tabs` (unpinned tabs of the first tab's workspace) at the position of the first one.
     pub fn create_group(&mut self, tabs: &[TabId], name: &str, color: &str) -> Option<GroupId> {
+        // Both halves of a split go into the group together.
+        let mut with_pairs: Vec<TabId> = vec![];
+        for t in tabs {
+            let pair = self.split_of(*t).map_or(vec![*t], |s| vec![s.left, s.right]);
+            for x in pair {
+                if !with_pairs.contains(&x) {
+                    with_pairs.push(x);
+                }
+            }
+        }
+        let tabs = &with_pairs[..];
         let first = tabs.iter().find_map(|id| self.get(*id).filter(|t| !t.pinned))?.clone();
         let id = Uuid::new_v4();
         self.groups.push(Group {
@@ -683,6 +837,7 @@ impl TabStrip {
 
     /// Puts a tab into a group (at its end) or takes it out (right after the group).
     pub fn set_tab_group(&mut self, tab: TabId, group: Option<GroupId>) -> bool {
+        let tab = self.split_of(tab).map_or(tab, |s| s.left);
         let Some(t) = self.get(tab).cloned() else { return false };
         if t.pinned {
             return false;
@@ -736,6 +891,18 @@ impl TabStrip {
     /// Restores the per-workspace invariants without changing the workspaces' slots in the vector: pinned tabs
     /// first, and each group's tabs together at the place of the group's first tab.
     fn normalize(&mut self) {
+        // Splits stay valid: both tabs exist, share a workspace, are unpinned; the right tab takes the left's group.
+        let tabs = &self.tabs;
+        self.splits.retain(|s| {
+            let (l, r) = (tabs.iter().find(|t| t.id == s.left), tabs.iter().find(|t| t.id == s.right));
+            matches!((l, r), (Some(l), Some(r)) if l.workspace == r.workspace && !l.pinned && !r.pinned && l.id != r.id)
+        });
+        for s in self.splits.clone() {
+            let g = self.get(s.left).and_then(|t| t.group);
+            if let Some(r) = self.get_mut(s.right) {
+                r.group = g;
+            }
+        }
         let mut workspaces: Vec<WorkspaceId> = vec![];
         for t in &self.tabs {
             if !workspaces.contains(&t.workspace) {
@@ -758,6 +925,15 @@ impl TabStrip {
                     Some(_) => {}
                 }
             }
+            // The right tab of a split directly follows its left tab.
+            for s in &self.splits {
+                let Some(r) = ordered.iter().position(|t| t.id == s.right) else { continue };
+                let right = ordered.remove(r);
+                match ordered.iter().position(|t| t.id == s.left) {
+                    Some(l) => ordered.insert(l + 1, right),
+                    None => ordered.insert(r, right),
+                }
+            }
             for (slot, t) in slots.into_iter().zip(ordered) {
                 self.tabs[slot] = t;
             }
@@ -776,9 +952,7 @@ impl TabStrip {
 
     /// The engine lost a view (creation failed, renderer gone and closed). The tab stays, unloaded.
     pub fn detach_view(&mut self, view: ViewId) -> Option<TabId> {
-        if self.shown == Some(view) {
-            self.shown = None;
-        }
+        self.shown.retain(|v| *v != view);
         let t = self.tabs.iter_mut().find(|t| t.view == Some(view))?;
         t.view = None;
         Some(t.id)
@@ -786,55 +960,56 @@ impl TabStrip {
 
     /// Engine operations that make live views match the model.
     ///
-    /// * the active tab of the current workspace gets a view (unless it is blank) and is the only one shown,
-    ///   unless `hide_all` (an overlay is drawn over the page, D-014);
-    /// * at most `max_live` views exist in the whole window; the least recently used inactive ones are closed;
+    /// * the active tab of the current workspace (and its partner in a split) gets a view unless blank, and only
+    ///   those are shown, unless `hide_all` (an overlay is drawn over the page, D-014);
+    /// * at most `max_live` views exist in the whole window; the least recently used other ones are closed;
     /// * views of closed tabs are closed.
     pub fn plan(&mut self, max_live: usize, hide_all: bool) -> Vec<Op> {
         let mut ops: Vec<Op> = self.orphans.drain(..).map(Op::Close).collect();
-        let active = self.active_tab().cloned();
-        let active_id = active.as_ref().map(|t| t.id);
-        let want_shown = if hide_all { None } else { active.as_ref().and_then(|t| t.view) };
+        let keep = self.shown_tabs();
+        let want_shown: Vec<ViewId> =
+            if hide_all { vec![] } else { keep.iter().filter_map(|id| self.get(*id).and_then(|t| t.view)).collect() };
 
-        // Discard least recently used inactive views beyond the budget.
-        let mut live: Vec<&Tab> = self.tabs.iter().filter(|t| t.view.is_some() && Some(t.id) != active_id).collect();
+        // Discard least recently used other views beyond the budget.
+        let mut live: Vec<&Tab> = self.tabs.iter().filter(|t| t.view.is_some() && !keep.contains(&t.id)).collect();
         live.sort_by_key(|t| std::cmp::Reverse(t.last_active));
-        let budget = max_live.saturating_sub(1);
+        let budget = max_live.saturating_sub(keep.len());
         let discard: Vec<TabId> = live.iter().skip(budget).map(|t| t.id).collect();
         for id in discard {
             if let Some(t) = self.get_mut(id) {
                 if let Some(v) = t.view.take() {
                     ops.push(Op::Close(v));
-                    if self.shown == Some(v) {
-                        self.shown = None;
-                    }
+                    self.shown.retain(|x| *x != v);
                 }
             }
         }
 
-        if self.shown != want_shown {
-            if let Some(v) = self.shown.take() {
-                if self.tabs.iter().any(|t| t.view == Some(v)) {
-                    ops.push(Op::Hide(v));
-                }
-            }
-            if let Some(v) = want_shown {
-                ops.push(Op::Show(v));
-                self.shown = Some(v);
+        let hide: Vec<ViewId> = self.shown.iter().copied().filter(|v| !want_shown.contains(v)).collect();
+        for v in hide {
+            if self.tabs.iter().any(|t| t.view == Some(v)) {
+                ops.push(Op::Hide(v));
             }
         }
+        for v in &want_shown {
+            if !self.shown.contains(v) {
+                ops.push(Op::Show(*v));
+            }
+        }
+        self.shown = want_shown;
 
-        if let Some(t) = active.filter(|t| t.view.is_none() && !t.url.is_empty()) {
-            ops.push(Op::Create { tab: t.id, profile: t.profile, url: t.url.clone(), visible: !hide_all });
+        for id in keep {
+            if let Some(t) = self.get(id).filter(|t| t.view.is_none() && !t.url.is_empty()) {
+                ops.push(Op::Create { tab: t.id, profile: t.profile, url: t.url.clone(), visible: !hide_all });
+            }
         }
         ops
     }
 
-    /// Marks the newly created view of the active tab as shown (call right after executing `Op::Create`).
+    /// Marks a newly created view as shown when it is visible (call right after executing `Op::Create`).
     pub fn created(&mut self, tab: TabId, view: ViewId, visible: bool) {
         self.attach_view(tab, view);
-        if visible && self.active() == Some(tab) {
-            self.shown = Some(view);
+        if visible && self.shown_tabs().contains(&tab) && !self.shown.contains(&view) {
+            self.shown.push(view);
         }
     }
 
@@ -855,6 +1030,12 @@ impl TabStrip {
                 favicon: t.favicon.clone(),
                 pinned: t.pinned,
                 active: self.actives.get(&t.workspace) == Some(&t.id),
+                // Only a pair whose right tab is saved too (not blank) can be restored.
+                split: self
+                    .splits
+                    .iter()
+                    .find(|s| s.left == t.id && self.get(s.right).is_some_and(|r| !r.url.is_empty()))
+                    .map(|s| s.ratio),
             })
             .collect();
         let groups = self.groups.iter().filter(|g| tabs.iter().any(|t| t.group == Some(g.id))).cloned().collect();

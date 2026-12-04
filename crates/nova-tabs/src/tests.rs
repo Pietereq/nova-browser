@@ -23,6 +23,7 @@ fn saved(u: &str, pinned: bool, active: bool) -> SavedTab {
         favicon: None,
         pinned,
         active,
+        split: None,
     }
 }
 
@@ -518,4 +519,124 @@ fn open_at_the_end_of_another_workspace_stays_in_the_background() {
     let c = s.open(p(), "https://c/", Placement::EndOf(w2()), true);
     assert_eq!(in_ws(&s, w2()), vec![b, c]);
     assert_eq!(s.active_in(w2()), Some(b), "background workspaces keep their active tab");
+}
+
+// ---- split view (D-018) ----
+
+#[test]
+fn split_pairs_tabs_next_to_each_other_and_focuses_the_right_one() {
+    let (mut s, a) = strip(4);
+    let r = s.create_split(a[0], Some(a[3])).unwrap();
+    assert_eq!(r, a[3]);
+    assert_eq!(order(&s), vec![a[0], a[3], a[1], a[2]]);
+    assert_eq!(s.active(), Some(a[3]));
+    assert_eq!(s.shown_tabs(), vec![a[0], a[3]]);
+    assert_eq!((s.pane(a[0]), s.pane(a[3]), s.pane(a[1])), (Pane::Left(500), Pane::Right(500), Pane::Full));
+    // Refused: pinned tab, tab already in a split, itself.
+    s.set_pinned(a[1], true);
+    assert!(s.create_split(a[2], Some(a[1])).is_none());
+    assert!(s.create_split(a[2], Some(a[0])).is_none());
+    assert!(s.create_split(a[2], Some(a[2])).is_none());
+}
+
+#[test]
+fn split_with_a_new_blank_tab() {
+    let (mut s, a) = strip(2);
+    let r = s.create_split(a[0], None).unwrap();
+    assert!(s.get(r).unwrap().url.is_empty());
+    assert_eq!(order(&s), vec![a[0], r, a[1]]);
+    assert_eq!(s.active(), Some(r));
+}
+
+#[test]
+fn plan_shows_both_halves_and_keeps_them_out_of_the_discard() {
+    let (mut s, a) = strip(4);
+    let mut v = 0;
+    for id in &a {
+        s.activate(*id);
+        run(&mut s, 4, false, &mut v);
+    }
+    s.create_split(a[0], Some(a[1]));
+    let ops = run(&mut s, 3, false, &mut v);
+    // Left (a0) and right (a1) shown; a3 hidden; one of the others discarded to stay within 3 live views.
+    let shown: Vec<ViewId> = [a[0], a[1]].iter().filter_map(|t| s.get(*t).unwrap().view).collect();
+    assert_eq!(shown.len(), 2);
+    for v in &shown {
+        assert!(ops.contains(&Op::Show(*v)) || s.active_tab().unwrap().view == Some(*v));
+    }
+    assert_eq!(s.live_views().len(), 3);
+    // Switching to a tab outside the split hides both halves.
+    s.activate(a[3]);
+    let ops = run(&mut s, 3, false, &mut v);
+    let hides = ops.iter().filter(|o| matches!(o, Op::Hide(_))).count();
+    assert_eq!(hides, 2);
+    // Coming back to either half shows both again.
+    s.activate(a[0]);
+    run(&mut s, 3, false, &mut v);
+    assert_eq!(s.shown_tabs(), vec![a[0], a[1]]);
+    assert!(s.get(a[0]).unwrap().view.is_some() && s.get(a[1]).unwrap().view.is_some());
+}
+
+#[test]
+fn focus_moves_only_inside_the_shown_split() {
+    let (mut s, a) = strip(3);
+    s.create_split(a[0], Some(a[1]));
+    assert!(s.focus(a[0]));
+    assert_eq!(s.active(), Some(a[0]));
+    assert!(!s.focus(a[2]), "a hidden tab cannot take focus");
+    assert_eq!(s.active(), Some(a[0]));
+}
+
+#[test]
+fn closing_pinning_or_moving_a_half_ends_the_split() {
+    let (mut s, a) = strip(4);
+    s.create_split(a[0], Some(a[1]));
+    s.close(a[1]);
+    assert!(s.splits().is_empty());
+    assert_eq!(s.active(), Some(a[0]), "closing the focused half focuses the other half");
+
+    s.create_split(a[2], Some(a[3]));
+    s.set_pinned(a[2], true);
+    assert!(s.splits().is_empty());
+
+    s.create_split(a[0], Some(a[3]));
+    s.move_to_workspace(a[3], w2());
+    assert!(s.splits().is_empty());
+}
+
+#[test]
+fn split_moves_and_groups_as_a_unit() {
+    let (mut s, a) = strip(4);
+    s.create_split(a[0], Some(a[1]));
+    // Dragging either half moves the pair.
+    assert!(s.move_to(a[1], 2, None));
+    assert_eq!(order(&s), vec![a[2], a[3], a[0], a[1]], "index 2 of the list without the pair");
+    let g = s.create_group(&[a[1]], "G", "#3fb68b").unwrap();
+    assert_eq!((s.get(a[0]).unwrap().group, s.get(a[1]).unwrap().group), (Some(g), Some(g)));
+    s.set_tab_group(a[1], None);
+    assert_eq!((s.get(a[0]).unwrap().group, s.get(a[1]).unwrap().group), (None, None));
+}
+
+#[test]
+fn split_ratio_is_clamped_and_persisted() {
+    let (mut s, a) = strip(3);
+    s.create_split(a[1], Some(a[2]));
+    assert!(s.set_split_ratio(a[2], 950));
+    assert_eq!(s.split_of(a[1]).unwrap().ratio, SPLIT_MAX);
+    s.set_split_ratio(a[1], 300);
+    let (saved, groups, closed) = s.session();
+    assert_eq!(saved.iter().map(|t| t.split).collect::<Vec<_>>(), vec![None, Some(300), None]);
+    let r = TabStrip::restore(w(), saved, groups, closed);
+    let ids: Vec<TabId> = r.tabs().iter().map(|t| t.id).collect();
+    assert_eq!(r.splits(), &[Split { left: ids[1], right: ids[2], ratio: 300 }]);
+    assert_eq!(r.shown_tabs(), vec![ids[1], ids[2]], "the right half was active");
+}
+
+#[test]
+fn split_with_a_blank_right_tab_is_not_saved() {
+    let (mut s, a) = strip(1);
+    s.create_split(a[0], None);
+    let (saved, ..) = s.session();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].split, None);
 }

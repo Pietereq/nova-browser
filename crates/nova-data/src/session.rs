@@ -40,8 +40,9 @@ pub fn save(db: &Database, s: &Session) -> Result<()> {
             g.execute(params![x.id.to_string(), x.workspace.to_string(), x.name, x.color, x.collapsed as i64])?;
         }
         let mut t = tx.prepare(
-            "INSERT INTO session_tabs (position, workspace_id, profile_id, group_id, url, title, favicon, pinned, active)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT INTO session_tabs
+               (position, workspace_id, profile_id, group_id, url, title, favicon, pinned, active, split_ratio)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         )?;
         for (i, x) in s.tabs.iter().enumerate() {
             t.execute(params![
@@ -53,7 +54,8 @@ pub fn save(db: &Database, s: &Session) -> Result<()> {
                 x.title,
                 small(&x.favicon),
                 x.pinned as i64,
-                x.active as i64
+                x.active as i64,
+                x.split.map(i64::from)
             ])?;
         }
         let mut c = tx.prepare(
@@ -113,7 +115,7 @@ pub fn load(db: &Database) -> Result<Session> {
     let mut tabs = vec![];
     {
         let mut stmt = conn.prepare(
-            "SELECT workspace_id, profile_id, group_id, url, title, favicon, pinned, active
+            "SELECT workspace_id, profile_id, group_id, url, title, favicon, pinned, active, split_ratio
              FROM session_tabs WHERE workspace_id IS NOT NULL ORDER BY position",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -126,10 +128,11 @@ pub fn load(db: &Database) -> Result<Session> {
                 r.get::<_, Option<String>>(5)?,
                 r.get::<_, i64>(6)?,
                 r.get::<_, i64>(7)?,
+                r.get::<_, Option<i64>>(8)?,
             ))
         })?;
         for row in rows {
-            let (ws, profile, group, url, title, favicon, pinned, active) = row?;
+            let (ws, profile, group, url, title, favicon, pinned, active, split) = row?;
             let (Some(workspace), Some(profile)) = (uuid(&ws), uuid(&profile)) else { continue };
             tabs.push(SavedTab {
                 workspace,
@@ -140,6 +143,7 @@ pub fn load(db: &Database) -> Result<Session> {
                 favicon,
                 pinned: pinned == 1,
                 active: active == 1,
+                split: split.and_then(|r| u16::try_from(r).ok()),
             });
         }
     }
@@ -229,6 +233,7 @@ mod tests {
             favicon: Some("data:image/png;base64,AAAA".into()),
             pinned: false,
             active,
+            split: None,
         }
     }
 
@@ -238,6 +243,7 @@ mod tests {
         let g = Group { id: gid, workspace: w, name: "G".into(), color: "#3fb68b".into(), collapsed: true };
         let mut t1 = tab(w, p, "https://a/", true);
         t1.group = Some(gid);
+        t1.split = Some(420);
         let s = Session {
             tabs: vec![t1, tab(w, p, "https://b/", false)],
             groups: vec![g],
