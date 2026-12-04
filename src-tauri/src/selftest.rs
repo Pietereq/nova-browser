@@ -1975,6 +1975,37 @@ async fn adblock_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
         json!(rows),
     );
 
+    // 7b. YouTube (D-029): the document-start script ran before YouTube's own scripts and the player data
+    // carries no ad schedule. An EU consent page is still youtube.com, so the script must be there too.
+    ui_eval(app, "window.__novaShell.go('https://www.youtube.com/watch?v=jNQXAC9IVRw')");
+    until(20_000, || {
+        let b = core.browser();
+        b.strip.active_tab().is_some_and(|t| t.url.contains("youtube.com") && t.view.is_some()) && !b.active_loading()
+    })
+    .await;
+    sleep(2500).await;
+    let yt_view = core.browser().strip.active_tab().and_then(|t| t.view);
+    let yt = match yt_view {
+        Some(v) => run_js(app, v, r#"JSON.stringify({
+  script: window.__novaYt === true,
+  host: location.hostname,
+  player: typeof ytInitialPlayerResponse === 'object' && ytInitialPlayerResponse !== null,
+  adsInPlayer: ['adPlacements','playerAds','adSlots'].filter(k => window.ytInitialPlayerResponse && k in window.ytInitialPlayerResponse),
+  parsePruned: JSON.parse('{"adPlacements":[1],"videoDetails":{}}').adPlacements === undefined,
+  style: !!document.querySelector('style[data-nova=yt]'),
+})"#).await,
+        None => "no view".into(),
+    };
+    r.step(
+        "adblock: YouTube page has NOVA's ad remover from document start; player data and parsed JSON carry no ads",
+        Some(
+            yt.contains(r#"\"script\":true"#)
+                && yt.contains(r#"\"adsInPlayer\":[]"#)
+                && yt.contains(r#"\"parsePruned\":true"#),
+        ),
+        json!({"probe": yt}),
+    );
+
     // 8. Daily total reaches app.db. The table holds only (day, count); no URL or site name is written.
     st.flush(&core);
     let daily = nova_data::adblock::daily(core.db(), 7).unwrap_or_default();

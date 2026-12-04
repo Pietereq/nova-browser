@@ -24,7 +24,7 @@ use crate::util::{take_pwstr, take_pwstr_secret};
 use crate::{
     active_shortcut, Bounds, ColorScheme, EngineError, EngineEvent, HistoryAction, ProfileSpec, Result, ViewId,
 };
-use crate::{FilterStats, RequestFilter, RequestInfo, ResourceKind};
+use crate::{DocumentScript, FilterStats, RequestFilter, RequestInfo, ResourceKind};
 
 mod downloads;
 mod extensions;
@@ -90,7 +90,14 @@ struct View {
     pending_url: Option<String>,
     /// When the view was last hidden (`None` while shown); background sleep counts from here (D-025).
     hidden_since: Option<std::time::Instant>,
+    /// Engine profile name (also for InPrivate views).
+    profile: Rc<str>,
+    /// The installed document script (D-029).
+    doc_script: DocScriptSlot,
 }
+
+/// Which document script a view has: a generation (bumped on every change) and the id WebView2 gave it.
+type DocScriptSlot = Rc<RefCell<(u64, Option<String>)>>;
 
 struct Inner {
     env: ICoreWebView2Environment,
@@ -111,6 +118,8 @@ struct Inner {
     profile_helpers: Vec<ViewId>,
     /// Running downloads of every view (Stage 11).
     downloads: downloads::Downloads,
+    /// Document script chooser for all views (D-029).
+    doc_script: Option<DocumentScript>,
 }
 
 /// Owns all content views of one parent window. `!Send`: lives on the UI thread.
@@ -179,6 +188,45 @@ fn raise(hwnd: HWND) {
     }
 }
 
+/// Replaces a view's document script. WebView2 hands out the id asynchronously; an id that arrives after a
+/// newer change (the generation moved on) is removed again, so a view never keeps two scripts.
+fn install_document_script(controller: &ICoreWebView2Controller, slot: &DocScriptSlot, script: Option<String>) {
+    // SAFETY: COM calls on the UI thread on a live controller; the handler only touches the shared slot.
+    unsafe {
+        let Ok(core) = controller.CoreWebView2() else { return };
+        let gen = {
+            let mut s = slot.borrow_mut();
+            s.0 += 1;
+            if let Some(old) = s.1.take() {
+                let _ = core.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(old));
+            }
+            s.0
+        };
+        let Some(script) = script else { return };
+        let slot = slot.clone();
+        let core2 = core.clone();
+        let r = core.AddScriptToExecuteOnDocumentCreated(
+            &HSTRING::from(script),
+            &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |hr, id| {
+                if let Err(e) = hr {
+                    tracing::warn!(error = %e, "document script not installed");
+                    return Ok(());
+                }
+                let mut s = slot.borrow_mut();
+                if s.0 == gen {
+                    s.1 = Some(id);
+                } else {
+                    let _ = core2.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(id));
+                }
+                Ok(())
+            })),
+        );
+        if let Err(e) = r {
+            tracing::warn!(error = %e, "document script not installed");
+        }
+    }
+}
+
 /// Controller bounds inside its host window.
 fn inner_rect(b: Bounds) -> RECT {
     RECT { left: 0, top: 0, right: b.width.max(0), bottom: b.height.max(0) }
@@ -200,6 +248,7 @@ impl EngineHost {
                 profile_waiting: HashMap::new(),
                 profile_helpers: Vec::new(),
                 downloads: Default::default(),
+                doc_script: None,
             })),
         }
     }
@@ -207,6 +256,26 @@ impl EngineHost {
     /// Sets (or clears) the request filter used by all views, current and future.
     pub fn set_request_filter(&self, filter: Option<RequestFilter>) {
         *self.inner.borrow().filter.borrow_mut() = filter;
+    }
+
+    /// Sets (or clears) the document script chooser and applies it to every view; pages get the new script
+    /// from their next document on.
+    pub fn set_document_script(&self, chooser: Option<DocumentScript>) {
+        self.inner.borrow_mut().doc_script = chooser.clone();
+        let views: Vec<(ICoreWebView2Controller, Rc<str>, DocScriptSlot)> = self
+            .inner
+            .borrow()
+            .views
+            .values()
+            .filter_map(|v| match &v.state {
+                ViewState::Ready(c) => Some((c.clone(), v.profile.clone(), v.doc_script.clone())),
+                ViewState::Creating => None,
+            })
+            .collect();
+        for (c, profile, slot) in views {
+            let script = chooser.as_ref().and_then(|f| f(&profile));
+            install_document_script(&c, &slot, script);
+        }
     }
 
     /// Handler timing since the last reset (measurements).
@@ -243,6 +312,8 @@ impl EngineHost {
                     visible,
                     pending_url: Some(url.to_string()),
                     hidden_since: (!visible).then(std::time::Instant::now),
+                    profile: Rc::from(profile.engine_name.as_str()),
+                    doc_script: Rc::new(RefCell::new((0, None))),
                 },
             );
             (inner.env.clone(), id)
@@ -271,15 +342,17 @@ impl EngineHost {
             // The view may have been closed while it was being created.
             let pending = {
                 let mut inner = inner_rc.borrow_mut();
+                let chooser = inner.doc_script.clone();
                 match inner.views.get_mut(&id) {
                     None => None,
                     Some(v) => {
                         v.state = ViewState::Ready(controller.clone());
-                        Some((v.bounds, v.visible, v.pending_url.take()))
+                        let script = chooser.and_then(|f| f(&v.profile));
+                        Some((v.bounds, v.visible, v.pending_url.take(), v.doc_script.clone(), script))
                     }
                 }
             };
-            let Some((bounds, visible, url)) = pending else {
+            let Some((bounds, visible, url, slot, script)) = pending else {
                 // SAFETY: valid controller, UI thread.
                 unsafe {
                     let _ = controller.Close();
@@ -300,6 +373,8 @@ impl EngineHost {
             if let Err(e) = configure(&controller, id, sink.clone(), scheme, blocking) {
                 tracing::error!(view = id, error = %e, "configuring content view failed");
             }
+            // Before the first navigation, so the first page already has it.
+            install_document_script(&controller, &slot, script);
             // SAFETY: valid controller, UI thread.
             unsafe {
                 let _ = controller.SetBounds(inner_rect(bounds));
