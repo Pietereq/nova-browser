@@ -67,7 +67,7 @@ logic; `src-tauri/src/os.rs` the Windows clipboard, file dialogs, idle time and 
   view (loading, back/forward, crashed). Commands and engine events change it and return `Effect`s that run on the
   UI thread (`browser::run_effects`); every change publishes a full `BrowserSnapshot` on `browser://tabs`. The UI only
   renders snapshots. `TabStrip::plan` decides which views exist: the active one is shown, at most
-  `MAX_LIVE_VIEWS = 4` live views, the least recently used beyond that are closed (discarded) and recreated from their
+  `performance.liveTabs` live views (default 4, D-025), the least recently used beyond that are closed (discarded) and recreated from their
   URL on activation. A discarded tab loses its back/forward list (WebView2 cannot serialise it).
 - **Session** lives in `app.db` (`session_tabs`, migration 0002, cascades on profile delete), not in a per-profile file
   as planned in §6, because one window can mix profiles. Saved every 1.5 s when dirty and on exit; restored lazily
@@ -254,7 +254,9 @@ Rule: crates `nova-tabs`, `nova-data`, `nova-vault`, `nova-adblock`, `nova-impor
 ```
 - **Unloaded**: tab restored from session or opened in background with lazy loading — no WebView2 controller exists.
 - **Live/hidden**: controller exists, `IsVisible=false`, `MemoryUsageTargetLevel=Low`.
-- **Suspended**: `ICoreWebView2_3::TrySuspend` — cheap to resume (~instant), memory partially reclaimed. *(PoC)*
+- **Suspended**: `ICoreWebView2_3::TrySuspend` after `performance.sleepAfterMinutes` hidden (D-025) — cheap to
+  resume (wakes when shown or before NOVA navigates/scripts it), timers stop, memory partially reclaimed. Refused
+  by WebView2 while the page plays audio.
 - **Discarded**: controller closed → renderer process memory fully freed; restoring reloads the page.
 
 ### 4.2 Data model (Rust)
