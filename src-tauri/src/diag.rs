@@ -178,6 +178,17 @@ pub fn child_windows(hwnd_raw: isize) -> Vec<ChildWin> {
 }
 
 /// What a window answers to `WM_NCHITTEST` at a screen point (the code Windows uses for real mouse input).
+/// Bounding box of a window's region (`None`: no region, the window is a plain rectangle).
+pub fn window_region(hwnd_raw: isize) -> Option<(i32, i32, i32, i32)> {
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::Graphics::Gdi::{GetWindowRgnBox, NULLREGION};
+    let mut r = RECT::default();
+    // SAFETY: read-only query on a window handle.
+    let kind = unsafe { GetWindowRgnBox(HWND(hwnd_raw as _), &mut r) };
+    // 0 = error (no region), 1 = empty, 2/3 = simple/complex region.
+    (kind.0 > NULLREGION.0).then_some((r.left, r.top, r.right - r.left, r.bottom - r.top))
+}
+
 pub fn nc_hit(hwnd_raw: isize, x: i32, y: i32) -> isize {
     use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_NCHITTEST};

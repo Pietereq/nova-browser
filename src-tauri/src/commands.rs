@@ -80,6 +80,17 @@ pub async fn settings_get(core: State<'_, AppCore>) -> AppResult<Settings> {
     Ok(core.settings())
 }
 
+/// Page corner radius in physical pixels for the corner setting (D-029); matches the interface's panels.
+pub fn page_radius(app: &AppHandle, s: &Settings) -> i32 {
+    let logical = match s.appearance.corners {
+        nova_data::settings::Corners::Sharp => 0.0,
+        nova_data::settings::Corners::Normal => 8.0,
+        nova_data::settings::Corners::Round => 14.0,
+    };
+    let scale = app.get_webview_window("main").and_then(|w| w.scale_factor().ok()).unwrap_or(1.0);
+    (logical * scale).round() as i32
+}
+
 /// Pages follow the NOVA theme (D-015); "system" lets WebView2 follow Windows.
 pub fn color_scheme(s: &Settings) -> ColorScheme {
     color_scheme_of(s.appearance.effective_theme())
@@ -112,6 +123,10 @@ pub async fn settings_update(
         let handle = app.clone();
         bridge::call(&app, move |h| crate::browser::run_effects(&handle, h, vec![crate::browser::Effect::Sync]))
             .await?;
+    }
+    if old.corners != s.appearance.corners {
+        let r = page_radius(&app, &s);
+        bridge::call(&app, move |h| h.set_corner_radius(r)).await?;
     }
     let (before, after) = (color_scheme_of(old.effective_theme()), color_scheme(&s));
     if before != after {

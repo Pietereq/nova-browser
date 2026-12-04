@@ -120,6 +120,8 @@ struct Inner {
     downloads: downloads::Downloads,
     /// Document script chooser for all views (D-029).
     doc_script: Option<DocumentScript>,
+    /// Rounded page corners, physical pixels (D-029); 0 = square.
+    corner_radius: i32,
 }
 
 /// Owns all content views of one parent window. `!Send`: lives on the UI thread.
@@ -177,6 +179,22 @@ fn create_host_window(parent: HWND, b: Bounds, visible: bool) -> Result<HWND> {
         )?;
         raise(hwnd);
         Ok(hwnd)
+    }
+}
+
+/// Clips a host window (and the page inside it) to a rounded rectangle; radius 0 removes the clip.
+fn round_corners(hwnd: HWND, b: Bounds, radius: i32) {
+    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn, HRGN};
+    // SAFETY: our own window, UI thread. The system owns the region after SetWindowRgn succeeds.
+    unsafe {
+        if radius <= 0 {
+            SetWindowRgn(hwnd, Some(HRGN::default()), true);
+            return;
+        }
+        let rgn = CreateRoundRectRgn(0, 0, b.width.max(0) + 1, b.height.max(0) + 1, radius * 2, radius * 2);
+        if SetWindowRgn(hwnd, Some(rgn), true) == 0 {
+            let _ = windows::Win32::Graphics::Gdi::DeleteObject(rgn.into());
+        }
     }
 }
 
@@ -249,6 +267,7 @@ impl EngineHost {
                 profile_helpers: Vec::new(),
                 downloads: Default::default(),
                 doc_script: None,
+                corner_radius: 0,
             })),
         }
     }
@@ -278,6 +297,19 @@ impl EngineHost {
         }
     }
 
+    /// Rounds the corners of every page (physical pixels; 0 = square). Pages are native windows above the
+    /// interface, so CSS cannot round them: their host windows get a rounded window region instead.
+    pub fn set_corner_radius(&self, radius: i32) {
+        let views: Vec<(HWND, Bounds)> = {
+            let mut inner = self.inner.borrow_mut();
+            inner.corner_radius = radius.max(0);
+            inner.views.values().map(|v| (v.host, v.bounds)).collect()
+        };
+        for (host, b) in views {
+            round_corners(host, b, radius);
+        }
+    }
+
     /// Handler timing since the last reset (measurements).
     pub fn take_filter_stats(&self) -> FilterStats {
         std::mem::take(&mut *self.inner.borrow().filter_stats.borrow_mut())
@@ -297,8 +329,12 @@ impl EngineHost {
         if let NavigationDecision::Block(r) = check_navigation(url) {
             return Err(EngineError::Blocked(r.code()));
         }
-        let parent = self.inner.borrow().parent;
+        let (parent, radius) = {
+            let i = self.inner.borrow();
+            (i.parent, i.corner_radius)
+        };
         let host = create_host_window(parent, bounds, visible)?;
+        round_corners(host, bounds, radius);
         let (env, id) = {
             let mut inner = self.inner.borrow_mut();
             let id = inner.next_id;
@@ -423,12 +459,17 @@ impl EngineHost {
     }
 
     pub fn set_bounds(&self, id: ViewId, bounds: Bounds) -> Result<()> {
-        let host = {
+        let (host, radius) = {
             let mut inner = self.inner.borrow_mut();
+            let radius = inner.corner_radius;
             let v = inner.views.get_mut(&id).ok_or(EngineError::NoSuchView(id))?;
+            let resized = (v.bounds.width, v.bounds.height) != (bounds.width, bounds.height);
             v.bounds = bounds;
-            v.host
+            (v.host, resized.then_some(radius))
         };
+        if let Some(r) = radius {
+            round_corners(host, bounds, r);
+        }
         // SAFETY: our own window, UI thread.
         unsafe {
             SetWindowPos(

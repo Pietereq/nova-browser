@@ -8,7 +8,7 @@
   import type { SidebarBlock } from "../bindings/SidebarBlock";
   import type { ThemePreset } from "../bindings/ThemePreset";
   import type { ToolbarSettings } from "../bindings/ToolbarSettings";
-  import { BLOCK_LABELS, CSS_HOOKS, cssProblem, moveBlock, resetPatch, WIDGET_LABELS, widgetRows, type ResetGroup } from "../look";
+  import { BLOCK_LABELS, BROWSER_STYLES, CSS_HOOKS, cssProblem, currentStyle, moveBlock, resetPatch, WIDGET_LABELS, widgetRows, type ResetGroup } from "../look";
   import { shell } from "../shell.svelte";
   import { ACCENTS, PRESETS, derive } from "../themes";
   import Icon from "./Icon.svelte";
@@ -123,6 +123,9 @@
       patch: { appearance: { layout: "vertical" }, arrangement: { sidebarOrder: ["navigation", "tabs", "workspaces", "address", "footer"] } },
     },
   ];
+
+  const styleNow = $derived(currentStyle(s));
+  const sidebarMode = $derived(s.sidebar.autoHide ? "hidden" : s.sidebar.collapsed ? "rail" : "shown");
 
   const cards: ThemePreset[] = ["halpha", "graphite", "forest", "ocean", "paper", "contrast", "custom"];
   const swatch = (p: ThemePreset) => (p === "custom" ? derive(a.customTheme, a.accentColor) : PRESETS[p][shell.theme]);
@@ -265,7 +268,28 @@
 
   {#if showSection("colors")}
     {#if !q}
-      <h3>Gotowe style</h3>
+      <h3>Styl przeglądarki</h3>
+      <div class="looks" role="radiogroup" aria-label="Styl przeglądarki">
+        {#each BROWSER_STYLES as b (b.id)}
+          {@const pa = b.patch.appearance}
+          <button role="radio" aria-checked={styleNow === b.id} class="look" class:on={styleNow === b.id} title={b.hint} data-style={b.id} onclick={() => save(b.patch)}>
+            <!-- A tiny window drawn from the style's own settings. -->
+            <span class="mini" class:top={pa.layout === "topBar"} class:hidden={b.patch.sidebar.autoHide} class:round={pa.corners === "round"} style:--g="{(pa.pageGap ?? 8) / 3}px" aria-hidden="true">
+              {#if pa.layout === "topBar"}<span class="mbar">{#if pa.captionStyle !== "mac"}<i class="sq"></i>{/if}</span>{/if}
+              {#if !b.patch.sidebar.autoHide}
+                <span class="mside">
+                  {#if pa.captionStyle === "mac"}<span class="dots"><i></i><i></i><i></i></span>{/if}
+                  <i class="tabline on"></i><i class="tabline"></i><i class="tabline"></i>
+                </span>
+              {:else}<span class="medge"></span>{/if}
+              <span class="mpage">{#if pa.layout !== "topBar" && pa.captionStyle !== "mac"}<i class="sq"></i>{/if}</span>
+            </span>
+            <b>{b.label}</b>
+          </button>
+        {/each}
+      </div>
+      <p class="hint">{BROWSER_STYLES.find((b) => b.id === styleNow)?.hint ?? "Własne ustawienia — wybierz styl, aby zacząć od gotowego."}</p>
+      <h3 class="minor">Szybkie zmiany</h3>
       <div class="styles">
         {#each STYLES as st (st.id)}
           <button class="style" onclick={() => save(st.patch)}><b>{st.label}</b><small>{st.hint}</small></button>
@@ -359,7 +383,17 @@
     {#if a.sidebarSide === "left" && a.layout === "vertical"}
       {@render seg("Przyciski okna", a.captionPlacement, [["abovePage", "Nad stroną"], ["sidebar", "W pasku"]], (v) => save({ appearance: { captionPlacement: v } }))}
     {/if}
-    {@render seg("Pasek zwinięty", s.sidebar.collapsed ? "yes" : "no", [["no", "Nie"], ["yes", "Tak"]], (v) => save({ sidebar: { collapsed: v === "yes" } }))}
+    {@render seg("Pasek boczny widoczny", sidebarMode, [["shown", "Zawsze"], ["rail", "Wąski"], ["hidden", "Chowany"]], (v) => save({ sidebar: { collapsed: v === "rail", autoHide: v === "hidden" } }))}
+    {#if sidebarMode === "hidden" && !q}<p class="hint">Pasek wysuwa się, gdy wskaźnik dotknie krawędzi okna obok strony. Przypniesz go przyciskiem na dole paska albo z Ctrl+K.</p>{/if}
+    {@render seg("Styl przycisków okna", a.captionStyle, [["windows", "Windows"], ["mac", "macOS"]], (v) => save({ appearance: { captionStyle: v } }))}
+    {#if m("Odstęp wokół strony margines")}
+      <label class="row">
+        <span>Odstęp wokół strony</span>
+        <input type="range" min="0" max="24" step="2" value={a.pageGap} aria-label="Odstęp wokół strony w pikselach"
+          oninput={(e) => shell.previewAppearance({ pageGap: Number(e.currentTarget.value) })}
+          onchange={(e) => save({ appearance: { pageGap: Number(e.currentTarget.value) } })} />
+      </label>
+    {/if}
     {#if m("Szerokość paska")}
       <label class="row">
         <span>Szerokość paska</span>
@@ -408,6 +442,7 @@
     {@render seg("Aktywna karta", a.tabStyle, [["filled", "Wypełniona"], ["outline", "Obrys"], ["minimal", "Znacznik"]], (v) => save({ appearance: { tabStyle: v } }))}
     {@render seg("Przycisk ×", a.closeButton, [["hover", "Po najechaniu"], ["always", "Zawsze"], ["never", "Nigdy"]], (v) => save({ appearance: { closeButton: v } }))}
     {@render seg("Cienie", a.shadows ? "yes" : "no", [["yes", "Tak"], ["no", "Nie"]], (v) => save({ appearance: { shadows: v === "yes" } }))}
+    {@render seg("Ruch", a.motion, [["smooth", "Płynny"], ["spring", "Sprężysty"]], (v) => save({ appearance: { motion: v } }))}
     {@render seg("Animacje", !a.animations ? "off" : a.animationSpeed, [["slow", "Wolne"], ["normal", "Zwykłe"], ["fast", "Szybkie"], ["off", "Wyłączone"]], (v) =>
       save({ appearance: v === "off" ? { animations: false } : { animations: true, animationSpeed: v } }))}
   {/if}
@@ -565,6 +600,38 @@
   .seg button { padding: 4px 8px; border-radius: calc(var(--radius-field) - 2px); font-size: 12px; color: var(--muted); }
   .seg button:hover { color: var(--text); }
   .seg button.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); }
+  /* Browser styles (D-029): a tiny window per style, drawn from that style's settings. */
+  .looks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .look {
+    display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 6px 4px 5px;
+    border: 1px solid var(--line); border-radius: var(--radius-field); font-size: 12px;
+  }
+  .look:hover { background: var(--hover); }
+  .look.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .look b { font-weight: 600; }
+  .mini {
+    position: relative; width: 100%; aspect-ratio: 16 / 11; border-radius: 5px; overflow: hidden;
+    display: grid; grid-template-columns: 30% 1fr; grid-template-rows: 1fr; background: var(--chrome-2);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .mini.top { grid-template-rows: 18% 1fr; }
+  .mini.hidden { grid-template-columns: 6% 1fr; }
+  .mbar { grid-column: 1 / -1; display: flex; justify-content: flex-end; align-items: center; padding: 0 3px; background: var(--chrome); }
+  .mside { display: flex; flex-direction: column; gap: 2px; padding: 3px; background: var(--chrome); }
+  .medge { background: var(--chrome); }
+  .mpage {
+    position: relative; margin: var(--g); background: var(--surface); border-radius: 2px;
+    box-shadow: 0 0 0 0.5px var(--line);
+  }
+  .mini.round .mpage { border-radius: 4px; }
+  .tabline { display: block; height: 3px; border-radius: 2px; background: var(--line); }
+  .tabline.on { background: var(--accent); }
+  .dots { display: flex; gap: 1.5px; margin-bottom: 1px; }
+  .dots i { width: 3px; height: 3px; border-radius: 50%; background: #ff5f57; }
+  .dots i:nth-child(2) { background: #febc2e; }
+  .dots i:nth-child(3) { background: #28c840; }
+  .sq { position: absolute; top: 2px; right: 2px; width: 9px; height: 3px; border-radius: 1px; background: var(--muted); opacity: 0.6; }
+  .mbar .sq { position: static; }
   .styles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   .style { text-align: left; border: 1px solid var(--line); border-radius: var(--radius-field); padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
   .style:hover { background: var(--hover); border-color: var(--accent); }

@@ -4,4 +4,8 @@ export type SidebarSettings = {
 /**
  * Logical pixels, `SIDEBAR_MIN..=SIDEBAR_MAX`.
  */
-width: number, collapsed: boolean, };
+width: number, collapsed: boolean, 
+/**
+ * Hidden until the pointer reaches the window edge, then shown above the page (D-029).
+ */
+autoHide: boolean, };

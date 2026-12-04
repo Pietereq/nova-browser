@@ -54,7 +54,9 @@ pub fn install(app: AppHandle, env: ICoreWebView2Environment, parent: HWND) {
             with_host_on_main(|h| browser::run_effects(&app, h, fx));
         });
     });
-    host.set_color_scheme(crate::commands::color_scheme(&app.state::<AppCore>().settings()));
+    let settings = app.state::<AppCore>().settings();
+    host.set_color_scheme(crate::commands::color_scheme(&settings));
+    host.set_corner_radius(crate::commands::page_radius(&app, &settings));
     HOST.with(|h| *h.borrow_mut() = Some(host));
 }
 

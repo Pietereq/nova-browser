@@ -175,6 +175,10 @@ class Shell {
   });
   collapsed = $derived((this.settings?.sidebar.collapsed ?? false) || this.autoCollapsed);
   focusMode = $derived(this.settings?.arrangement.focusMode ?? false);
+  /** Sidebar hidden until the pointer reaches the window edge (D-029, "Zen"); not in focus mode. */
+  autoHide = $derived((this.settings?.sidebar.autoHide ?? false) && !this.focusMode);
+  /** Caption buttons as Windows buttons or as three coloured dots on the left (D-029). */
+  macCaptions = $derived(this.settings?.appearance.captionStyle === "mac");
   sidebarOrder = $derived(this.settings?.arrangement.sidebarOrder ?? ["navigation", "address", "tabs", "workspaces", "footer"]);
   barBottom = $derived(this.settings?.arrangement.barPosition === "bottom");
   /** Interface background image as a data URL (D-027), loaded when the image fill is on. */
@@ -340,8 +344,21 @@ class Shell {
     if (id !== this.activeId) return this.#call(api.tabActivate(id));
   }
 
+  /** Tabs being closed by the user: only these leave the list with an animation (not on a workspace switch). */
+  closing = new Set<number>();
+
   close(id: number) {
+    this.closing.add(id);
+    setTimeout(() => this.closing.delete(id), 2000);
     return this.#call(api.tabClose(id));
+  }
+
+  /** Length of an interface animation in ms (D-029): follows the animation settings and reduced motion. */
+  motionMs(base = 180): number {
+    const a = this.settings?.appearance;
+    if (a && !a.animations) return 0;
+    if (typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches) return 0;
+    return base * (a?.animationSpeed === "fast" ? 0.5 : a?.animationSpeed === "slow" ? 2 : 1);
   }
 
   /** Moves a tab to `index` (within the current workspace) and into `group` (null: no group). */
@@ -599,11 +616,19 @@ class Shell {
 
   /** Sidebar button: in the auto-collapsed state it expands for now instead of changing the setting. */
   async toggleSidebar() {
+    // A hidden sidebar is shown above the page for now (the shortcut works like the window edge).
+    if (this.autoHide) return this.overlay === "flyout" ? this.closeOverlay() : this.openOverlay("flyout");
     if (this.autoCollapsed || this.autoExpand) {
       this.autoExpand = !this.autoExpand;
       return;
     }
     await this.updateSettings({ sidebar: { collapsed: !this.collapsed } });
+  }
+
+  /** Hidden sidebar → always shown (the pin in the floating sidebar). */
+  async pinSidebar() {
+    if (this.overlay === "flyout") await this.closeOverlay();
+    await this.updateLook({ sidebar: { autoHide: false, collapsed: false } });
   }
 
   async loadBackground() {

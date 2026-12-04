@@ -2,11 +2,13 @@
 import type { AnimationSpeed } from "./AnimationSpeed";
 import type { Backdrop } from "./Backdrop";
 import type { CaptionPlacement } from "./CaptionPlacement";
+import type { CaptionStyle } from "./CaptionStyle";
 import type { ChromeFill } from "./ChromeFill";
 import type { CloseButton } from "./CloseButton";
 import type { Corners } from "./Corners";
 import type { CustomTheme } from "./CustomTheme";
 import type { Layout } from "./Layout";
+import type { Motion } from "./Motion";
 import type { SidebarSide } from "./SidebarSide";
 import type { TabDensity } from "./TabDensity";
 import type { TabStyle } from "./TabStyle";
@@ -52,4 +54,8 @@ imageDim: number, schedule: ThemeSchedule,
 /**
  * The accent follows the colour of the active workspace (D-028).
  */
-workspaceAccent: boolean, };
+workspaceAccent: boolean, captionStyle: CaptionStyle, motion: Motion, 
+/**
+ * Space between the page and the window chrome, logical pixels `0..=PAGE_GAP_MAX` (D-029).
+ */
+pageGap: number, };

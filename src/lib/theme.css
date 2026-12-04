@@ -10,7 +10,12 @@
   --caption-h: 32px;
   --topbar-h: 40px;
   --ease: cubic-bezier(0.2, 0, 0, 1);
+  /* Overshooting curve for things that move or grow (D-029); colour fades keep --ease. */
+  --ease-move: cubic-bezier(0.2, 0, 0, 1);
   --dur: 0.18s;
+  /* Page frame (D-029): space around the page and its corner radius (the native page is clipped to match). */
+  --gap: 8px;
+  --page-radius: 8px;
   color-scheme: dark;
   /* dark (default) */
   --chrome: #18202b;
@@ -46,6 +51,7 @@
 /* See-through backdrops (Mica, Mica Alt, Acrylic): the theme colour covers them by --tint (D-023); pages and panels
    stay opaque. */
 :root:not([data-backdrop="solid"]) body { background: color-mix(in srgb, var(--chrome) var(--tint, 45%), transparent); }
+:root[data-motion="spring"] { --ease-move: cubic-bezier(0.34, 1.45, 0.64, 1); }
 :root[data-speed="fast"] { --dur: 0.09s; }
 :root[data-speed="slow"] { --dur: 0.36s; }
 :root[data-animations="false"] { --dur: 0s; }
@@ -53,8 +59,8 @@
 :root[data-tab-density="compact"] { --tab-h: 28px; }
 @media (prefers-reduced-motion: reduce) { :root { --dur: 0s; } }
 /* Customization (D-026). Corners scale every radius token. */
-:root[data-corners="sharp"] { --radius-tab: 2px; --radius-field: 3px; --radius-panel: 4px; }
-:root[data-corners="round"] { --radius-tab: 12px; --radius-field: 16px; --radius-panel: 20px; }
+:root[data-corners="sharp"] { --radius-tab: 2px; --radius-field: 3px; --radius-panel: 4px; --page-radius: 0px; }
+:root[data-corners="round"] { --radius-tab: 12px; --radius-field: 16px; --radius-panel: 20px; --page-radius: 14px; }
 /* Interface font: fonts that ship with Windows 11. */
 :root[data-font="narrow"] { --font: Bahnschrift, "Segoe UI", sans-serif; --font-text: Bahnschrift, "Segoe UI", sans-serif; }
 :root[data-font="serif"] { --font: Georgia, "Times New Roman", serif; --font-text: Georgia, "Times New Roman", serif; }
@@ -89,4 +95,12 @@ svg.i { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-widt
   width: 32px; height: 32px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); flex: none;
 }
 .icon-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+/* Motion (D-029): every control fades its colours, and answers a press with a small squeeze. */
+button, .icon-btn, input, select, textarea {
+  transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease), opacity var(--dur) var(--ease), transform calc(var(--dur) * 1.2) var(--ease-move);
+}
+button:active:not(:disabled) { transform: scale(0.96); }
+.icon-btn:active:not(:disabled) svg.i { transform: scale(0.9); }
+svg.i { transition: transform calc(var(--dur) * 1.2) var(--ease-move); }
 .icon-btn:disabled { opacity: 0.35; cursor: default; }

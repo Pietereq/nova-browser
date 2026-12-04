@@ -2,16 +2,18 @@
   import AddressBar from "./AddressBar.svelte";
   import CaptionButtons from "./CaptionButtons.svelte";
   import NavButtons from "./NavButtons.svelte";
+  import { shell } from "../shell.svelte";
 
   /** False when the bar sits at the bottom: the caption buttons then stay in the strip above the page (D-027). */
   let { captions = true }: { captions?: boolean } = $props();
 </script>
 
 <div class="topbar">
+  {#if captions && shell.macCaptions}<CaptionButtons />{/if}
   <NavButtons />
   <div class="addr"><AddressBar compact /></div>
   <span class="drag" data-tauri-drag-region></span>
-  {#if captions}<CaptionButtons />{/if}
+  {#if captions && !shell.macCaptions}<CaptionButtons />{/if}
 </div>
 
 <style>

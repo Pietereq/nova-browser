@@ -8,13 +8,16 @@
   import TabList from "./TabList.svelte";
   import WorkspaceBar from "./WorkspaceBar.svelte";
 
+  // `floating`: the full sidebar shown above the page, from the collapsed rail or the hidden sidebar (D-029).
+  let { floating = false }: { floating?: boolean } = $props();
   const vertical = $derived(shell.layout === "vertical");
-  const capsHere = $derived(vertical && (shell.captionPlacement === "sidebar" || shell.sidebarRight));
+  const compact = $derived(!floating && shell.collapsed);
+  const capsHere = $derived(!floating && vertical && (shell.captionPlacement === "sidebar" || shell.sidebarRight));
 
   // Collapsed rail: hovering opens the full panel above the page (snapshot overlay, D-014).
   let hoverTimer = 0;
   function enter() {
-    if (!shell.collapsed || shell.overlay) return;
+    if (floating || !shell.collapsed || shell.overlay) return;
     clearTimeout(hoverTimer);
     hoverTimer = window.setTimeout(() => void shell.openOverlay("flyout"), 140);
   }
@@ -23,32 +26,33 @@
   }
 </script>
 
-<aside class="sidebar" class:collapsed={shell.collapsed} aria-label="Pasek boczny" data-nova="sidebar" onmouseenter={enter} onmouseleave={leave}>
+<aside class="sidebar" class:collapsed={compact} class:floating aria-label="Pasek boczny" data-nova="sidebar" onmouseenter={enter} onmouseleave={leave}>
   <!-- Blocks in the user's order (D-027); in the top-bar layout navigation and address live in the top bar. -->
   {#each shell.sidebarOrder as block (block)}
     {#if block === "navigation"}
-      <div class="head" class:stack={shell.collapsed}>
-        {#if vertical}<NavButtons showForward={!shell.collapsed} />{/if}
-        {#if !shell.collapsed}<span class="drag" data-tauri-drag-region></span>{/if}
-        {#if capsHere}<CaptionButtons vertical={shell.collapsed} />{/if}
+      <div class="head" class:stack={compact}>
+        {#if capsHere && shell.macCaptions}<CaptionButtons vertical={compact} />{/if}
+        {#if vertical}<NavButtons showForward={!compact} />{/if}
+        {#if !compact}<span class="drag" data-tauri-drag-region></span>{/if}
+        {#if capsHere && !shell.macCaptions}<CaptionButtons vertical={compact} />{/if}
       </div>
     {:else if block === "address"}
-      {#if vertical && !shell.collapsed}<div data-nova="address"><AddressBar /></div>{/if}
+      {#if vertical && !compact}<div data-nova="address"><AddressBar /></div>{/if}
     {:else if block === "tabs"}
       <div class="tabs">
-        {#if !shell.collapsed && (shell.show?.tabsLabel !== false || (vertical && shell.show?.extensions !== false))}
+        {#if !compact && (shell.show?.tabsLabel !== false || (vertical && shell.show?.extensions !== false))}
           <div class="label">{#if shell.show?.tabsLabel !== false}Karty{/if}{#if vertical && shell.show?.extensions !== false}<ExtensionStrip />{/if}</div>
         {/if}
-        <TabList compact={shell.collapsed} />
+        <TabList compact={compact} />
         <div class="spacer" data-tauri-drag-region></div>
       </div>
     {:else if block === "workspaces"}
-      {#if shell.show?.workspaces !== false}<div data-nova="workspaces"><WorkspaceBar compact={shell.collapsed} /></div>{/if}
+      {#if shell.show?.workspaces !== false}<div data-nova="workspaces"><WorkspaceBar compact={compact} /></div>{/if}
     {:else}
-      <div class="foot" class:stack={shell.collapsed} data-nova="footer">
+      <div class="foot" class:stack={compact} data-nova="footer">
         <button class="profile" onclick={() => shell.openOverlay("settings")} aria-label="Profil i ustawienia" title={`Profil obszaru: ${shell.activeProfile?.name ?? "?"}`}>
           <span class="dot" style:background={shell.activeProfile?.color ?? "var(--accent)"}>{(shell.activeProfile?.name ?? "?")[0]}</span>
-          {#if !shell.collapsed}<span class="pname">{shell.activeProfile?.name ?? "Profil"}</span>{/if}
+          {#if !compact}<span class="pname">{shell.activeProfile?.name ?? "Profil"}</span>{/if}
         </button>
         {#if shell.show?.history !== false}<button class="icon-btn" aria-label={`Historia${shell.keyHint("history")}`} title={`Historia${shell.keyHint("history")}`} onclick={() => shell.openOverlay("history")}><Icon name="clock" /></button>{/if}
         {#if shell.show?.downloads !== false || shell.activeDownloads.length}
@@ -63,7 +67,9 @@
         {#if shell.show?.passwords !== false}<button class="icon-btn" aria-label="Hasła" title="Hasła" onclick={() => shell.openOverlay("passwords")}><Icon name="key" /></button>{/if}
         <button class="icon-btn" aria-label="Dostosuj wygląd" title="Dostosuj wygląd" onclick={() => shell.openOverlay("customize")}><Icon name="brush" /></button>
         {#if shell.show?.settings !== false}<button class="icon-btn" aria-label="Ustawienia" title="Ustawienia" onclick={() => shell.openOverlay("settings")}><Icon name="settings" /></button>{/if}
-        <button class="icon-btn" aria-label={shell.collapsed ? "Rozwiń pasek boczny" : "Zwiń pasek boczny"} onclick={() => shell.toggleSidebar()}>
+        <button class="icon-btn" aria-label={shell.autoHide ? "Przypnij pasek boczny" : compact ? "Rozwiń pasek boczny" : "Zwiń pasek boczny"}
+          title={shell.autoHide ? "Przypnij pasek boczny" : undefined}
+          onclick={() => (shell.autoHide ? shell.pinSidebar() : shell.toggleSidebar())}>
           <Icon name="sidebar" />
         </button>
       </div>
