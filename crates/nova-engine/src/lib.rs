@@ -15,7 +15,7 @@ mod util;
 pub use login::PageSecret;
 
 #[cfg(windows)]
-pub use host::{create_environment, EngineHost, EnvironmentConfig};
+pub use host::{create_environment, EngineHost, EnvironmentConfig, ExtensionInfo};
 
 /// Identifier of a content view, unique for the life of the process.
 pub type ViewId = u64;
