@@ -39,6 +39,9 @@ pub fn install(app: AppHandle, env: ICoreWebView2Environment, parent: HWND) {
                 crate::vault::on_login_submitted(&app, view, &url, username, password);
                 return;
             }
+            if crate::downloads::on_event(&app, &ev) {
+                return;
+            }
             // Extension popups and helper views are not tabs.
             if crate::extensions::on_side_view_event(&app, &ev) {
                 return;

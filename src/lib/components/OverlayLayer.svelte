@@ -3,6 +3,8 @@
   // snapshot is painted in its place, so HTML can cover it.
   import { shell } from "../shell.svelte";
   import AddressBar from "./AddressBar.svelte";
+  import CommandPalette from "./CommandPalette.svelte";
+  import DownloadsPanel from "./DownloadsPanel.svelte";
   import ExtensionConsent from "./ExtensionConsent.svelte";
   import ExtensionMenu from "./ExtensionMenu.svelte";
   import ExtensionsPanel from "./ExtensionsPanel.svelte";
@@ -25,7 +27,7 @@
   function keydown(e: KeyboardEvent) {
     if (e.key === "Escape" && shell.overlay) void shell.closeOverlay();
   }
-  const modal = $derived(shell.overlay === "settings" || shell.overlay === "history" || shell.overlay === "bookmarks" || shell.overlay === "workspace" || shell.overlay === "import" || shell.overlay === "passwords" || shell.overlay === "vault" || shell.overlay === "extconsent" || shell.overlay === "extensions");
+  const modal = $derived(shell.overlay === "settings" || shell.overlay === "history" || shell.overlay === "bookmarks" || shell.overlay === "workspace" || shell.overlay === "import" || shell.overlay === "passwords" || shell.overlay === "vault" || shell.overlay === "extconsent" || shell.overlay === "extensions" || shell.overlay === "downloads");
 </script>
 
 <svelte:window onkeydown={keydown} />
@@ -48,6 +50,7 @@
 {/if}
 {#if shell.overlay === "settings"}<SettingsPanel />
 {:else if shell.overlay === "history"}<HistoryPanel />
+{:else if shell.overlay === "downloads"}<DownloadsPanel />
 {:else if shell.overlay === "bookmarks"}<BookmarksPanel />
 {:else if shell.overlay === "menu"}<TabMenu />
 {:else if shell.overlay === "suggest"}<Suggestions />
@@ -61,6 +64,7 @@
 {:else if shell.overlay === "extmenu"}<ExtensionMenu />
 {:else if shell.overlay === "extconsent"}<ExtensionConsent />
 {:else if shell.overlay === "extensions"}<ExtensionsPanel />
+{:else if shell.overlay === "palette"}<CommandPalette />
 {:else if shell.overlay === "flyout"}
   <div
     class="flyout"

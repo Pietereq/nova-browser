@@ -7,6 +7,7 @@ mod commands;
 mod core;
 #[cfg(debug_assertions)]
 mod diag;
+mod downloads;
 mod error;
 mod extensions;
 mod logging;
@@ -131,6 +132,13 @@ pub fn run() {
             extensions::ext_open_popup,
             extensions::ext_close_popup,
             extensions::ext_update_now,
+            commands::tab_devtools,
+            downloads::downloads_list,
+            downloads::download_control,
+            downloads::download_open,
+            downloads::download_show,
+            downloads::download_remove,
+            downloads::downloads_clear,
             themes::theme_import_file,
             themes::theme_export_file,
             themes::theme_import_chrome,
@@ -163,6 +171,8 @@ pub fn run() {
             let adblock_on = app.state::<AppCore>().settings().adblock.enabled;
             app.manage(adblock::AdblockState::new(&paths.root.join("AdBlock"), adblock_on));
             app.manage(extensions::ExtState::default());
+            app.manage(downloads::DlState::default());
+            downloads::start(app.handle());
 
             // One WebView2 environment for the UI and every content profile → one engine process set.
             let env = nova_engine::create_environment(nova_engine::EnvironmentConfig {

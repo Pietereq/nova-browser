@@ -24,7 +24,9 @@ use crate::util::{take_pwstr, take_pwstr_secret};
 use crate::{shortcut_for, Bounds, ColorScheme, EngineError, EngineEvent, HistoryAction, ProfileSpec, Result, ViewId};
 use crate::{FilterStats, RequestFilter, RequestInfo, ResourceKind};
 
+mod downloads;
 mod extensions;
+pub use downloads::DownloadAction;
 pub use extensions::ExtensionInfo;
 
 pub struct EnvironmentConfig<'a> {
@@ -103,6 +105,8 @@ struct Inner {
     profile_waiting: HashMap<String, Vec<extensions::ProfileOp>>,
     /// Hidden views opened only to reach a profile.
     profile_helpers: Vec<ViewId>,
+    /// Running downloads of every view (Stage 11).
+    downloads: downloads::Downloads,
 }
 
 /// Owns all content views of one parent window. `!Send`: lives on the UI thread.
@@ -191,6 +195,7 @@ impl EngineHost {
                 view_profiles: HashMap::new(),
                 profile_waiting: HashMap::new(),
                 profile_helpers: Vec::new(),
+                downloads: Default::default(),
             })),
         }
     }
@@ -273,6 +278,7 @@ impl EngineHost {
             let (scheme, blocking) = {
                 let i = inner_rc.borrow();
                 let b = Blocking {
+                    downloads: i.downloads.clone(),
                     env: i.env.clone(),
                     filter: i.filter.clone(),
                     stats: i.filter_stats.clone(),
@@ -402,6 +408,13 @@ impl EngineHost {
         // SAFETY: valid controller, UI thread.
         self.with_controller(id, |c| unsafe { c.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC) })?
             .transpose()?;
+        Ok(())
+    }
+
+    /// Opens the DevTools window of a view (F12 inside a page works natively; this is for the UI and the palette).
+    pub fn open_devtools(&self, id: ViewId) -> Result<()> {
+        // SAFETY: valid controller, UI thread.
+        self.with_controller(id, |c| unsafe { c.CoreWebView2()?.OpenDevToolsWindow() })?.transpose()?;
         Ok(())
     }
 
@@ -591,6 +604,7 @@ fn apply_color_scheme(c: &ICoreWebView2Controller, scheme: ColorScheme) {
 }
 
 struct Blocking {
+    downloads: downloads::Downloads,
     env: ICoreWebView2Environment,
     filter: Rc<RefCell<Option<RequestFilter>>>,
     stats: Rc<RefCell<FilterStats>>,
@@ -681,6 +695,7 @@ fn configure(
     // `id` and `sink` (no borrow of the host), so re-entrancy cannot double-borrow the RefCell.
     unsafe {
         let core = controller.CoreWebView2()?;
+        downloads::wire(&core, id, sink.clone(), blocking.downloads.clone())?;
         let settings = core.Settings()?;
         // Enabled only for the login-capture script, which hides the channel from page scripts (D-020).
         settings.SetIsWebMessageEnabled(true)?;

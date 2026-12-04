@@ -1,9 +1,9 @@
-<script lang="ts">
+﻿<script lang="ts">
   // Small stroke icon set used by the browser chrome.
   type Name =
     | "back" | "forward" | "reload" | "stop" | "lock" | "globe" | "settings" | "sidebar" | "plus" | "close" | "warning" | "info"
     | "star" | "starFill" | "clock" | "pin" | "reopen" | "folder" | "chevron" | "import"
-    | "key" | "copy" | "eye" | "eyeOff" | "dice" | "trash" | "unlock" | "shield" | "shieldOff" | "puzzle";
+    | "key" | "copy" | "eye" | "eyeOff" | "dice" | "trash" | "unlock" | "shield" | "shieldOff" | "puzzle" | "download";
   let { name }: { name: Name } = $props();
 </script>
 
@@ -37,6 +37,7 @@
   {:else if name === "unlock"}<rect x="3.5" y="7" width="9" height="6.5" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 4.8-1" />
   {:else if name === "shield"}<path d="M8 1.8 13 3.6v4c0 3.1-2.1 5.4-5 6.6-2.9-1.2-5-3.5-5-6.6v-4z" />
   {:else if name === "shieldOff"}<path d="M8 1.8 13 3.6v4c0 3.1-2.1 5.4-5 6.6-2.9-1.2-5-3.5-5-6.6v-4z" /><path d="m2.5 13.5 11-11" />
+  {:else if name === "download"}<path d="M8 2.5v8M4.8 7.5 8 10.7l3.2-3.2M3 13.5h10" />
   {:else if name === "puzzle"}<path d="M2.5 5.5h2.6a1.6 1.6 0 1 1 3.2 0h2.6v2.6a1.6 1.6 0 1 1 0 3.2v2.6h-8.4z" />{/if}
 </svg>
 

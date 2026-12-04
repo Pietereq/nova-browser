@@ -328,6 +328,15 @@ pub async fn tab_set_pinned(app: AppHandle, core: State<'_, AppCore>, tab: TabId
     exec(&app, vec![Effect::Publish]).await
 }
 
+/// DevTools of a tab (F12 or the palette while the UI has focus; inside pages F12 is native).
+#[tauri::command]
+pub async fn tab_devtools(app: AppHandle, core: State<'_, AppCore>, tab: TabId) -> AppResult<()> {
+    let view = core.browser().strip.get(tab).and_then(|t| t.view);
+    let view = view.ok_or_else(|| AppError::new(ErrorCode::NotFound, "this tab has no loaded page"))?;
+    bridge::call(&app, move |h| h.open_devtools(view)).await??;
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn tab_history(
     app: AppHandle,

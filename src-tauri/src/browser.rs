@@ -150,6 +150,8 @@ pub enum UiAction {
     History,
     SearchTabs,
     Passwords,
+    Palette,
+    Downloads,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -636,6 +638,8 @@ impl BrowserState {
             Shortcut::History => ui(UiAction::History),
             Shortcut::SearchTabs => ui(UiAction::SearchTabs),
             Shortcut::Passwords => ui(UiAction::Passwords),
+            Shortcut::Palette => ui(UiAction::Palette),
+            Shortcut::Downloads => ui(UiAction::Downloads),
         }
     }
 
@@ -644,7 +648,10 @@ impl BrowserState {
         if let EngineEvent::WebMessageDropped { .. }
         | EngineEvent::LoginSubmitted { .. }
         | EngineEvent::DomContentLoaded { .. }
-        | EngineEvent::CloseRequested { .. } = ev
+        | EngineEvent::CloseRequested { .. }
+        | EngineEvent::DownloadStarted { .. }
+        | EngineEvent::DownloadProgress { .. }
+        | EngineEvent::DownloadStateChanged { .. } = ev
         {
             return vec![]; // logged by the engine / handled by the vault (crate::vault)
         }
@@ -666,6 +673,9 @@ impl BrowserState {
             | EngineEvent::LoginSubmitted { view, .. }
             | EngineEvent::DomContentLoaded { view }
             | EngineEvent::CloseRequested { view } => *view,
+            EngineEvent::DownloadStarted { .. }
+            | EngineEvent::DownloadProgress { .. }
+            | EngineEvent::DownloadStateChanged { .. } => return vec![], // crate::downloads
         };
         let Some(tab) = self.strip.tab_for_view(view).map(|t| (t.id, t.profile)) else { return vec![] };
         let (id, profile) = tab;
@@ -743,7 +753,10 @@ impl BrowserState {
             EngineEvent::WebMessageDropped { .. }
             | EngineEvent::LoginSubmitted { .. }
             | EngineEvent::DomContentLoaded { .. }
-            | EngineEvent::CloseRequested { .. } => vec![],
+            | EngineEvent::CloseRequested { .. }
+            | EngineEvent::DownloadStarted { .. }
+            | EngineEvent::DownloadProgress { .. }
+            | EngineEvent::DownloadStateChanged { .. } => vec![],
         }
     }
 }

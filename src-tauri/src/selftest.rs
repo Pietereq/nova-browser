@@ -36,6 +36,8 @@ pub enum Phase {
     Extensions,
     /// Only the Stage 10 personalization checks.
     Personalization,
+    /// Only the Stage 11 checks (palette, DevTools, downloads, reading mode, PDF, profiles).
+    Extras,
 }
 
 #[derive(Debug, Clone)]
@@ -60,6 +62,7 @@ impl Mode {
                     "adblock" => Some(Phase::Adblock),
                     "extensions" => Some(Phase::Extensions),
                     "personalization" => Some(Phase::Personalization),
+                    "extras" => Some(Phase::Extras),
                     _ => None,
                 };
             } else if let Some(d) = a.strip_prefix("--selftest-dir=") {
@@ -168,6 +171,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
         Phase::Adblock => return adblock_only(&app).await,
         Phase::Extensions => return extensions_only(&app).await,
         Phase::Personalization => return personalization_only(&app).await,
+        Phase::Extras => return extras_only(&app).await,
     }
     let mut r = Report(vec![]);
     let started = Instant::now();
@@ -349,6 +353,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
     adblock_checks(&app, &mut r, main_hwnd).await;
     extension_checks(&app, &mut r, main_hwnd).await;
     personalization_checks(&app, &mut r, main_hwnd).await;
+    extras_checks(&app, &mut r, main_hwnd).await;
 
     finish(&app, r, started, "stage2-selftest.json").await;
 }
@@ -2500,4 +2505,281 @@ async fn extension_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
     sleep(800).await;
     let _ = std::fs::remove_dir_all(&tmp);
     r.step("ui: Stage 9 window captures", None, json!(shots));
+}
+
+// ---- Stage 11: extras (D-024) ----
+
+async fn extras_only(app: &AppHandle) {
+    let started = Instant::now();
+    let mut r = Report(vec![]);
+    let ok = wait_ui(app).await;
+    r.step("ipc: UI ready", Some(ok), json!({}));
+    let main_hwnd = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize).unwrap_or(0);
+    sleep(1500).await;
+    extras_checks(app, &mut r, main_hwnd).await;
+    finish(app, r, started, "stage11-extras.json").await;
+}
+
+fn shot11(main_hwnd: isize, name: &str) -> String {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("test-results").join("stage11-ui");
+    let _ = std::fs::create_dir_all(&dir);
+    diag::capture_window(main_hwnd, &dir.join(format!("{name}.png"))).unwrap_or_else(|e| e)
+}
+
+/// Size of the test download and the byte at position `i` (a pattern the check can verify).
+const DL_SIZE: usize = 3 * 1024 * 1024;
+fn dl_byte(i: usize) -> u8 {
+    (i % 251) as u8
+}
+
+/// A tiny local HTTP server for the download checks: `/file.bin` sends `DL_SIZE` bytes slowly (about 2.5 s)
+/// as an attachment and honours `Range: bytes=N-` (needed for resume). Runs until the process ends.
+fn start_download_server() -> Option<u16> {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+    let port = listener.local_addr().ok()?.port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(match stream.try_clone() {
+                    Ok(s) => s,
+                    Err(_) => return,
+                });
+                let mut first = String::new();
+                if reader.read_line(&mut first).is_err() {
+                    return;
+                }
+                let mut start = 0usize;
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                        break;
+                    }
+                    let lower = line.to_ascii_lowercase();
+                    if let Some(v) = lower.strip_prefix("range: bytes=") {
+                        start =
+                            v.trim().trim_end_matches('-').split('-').next().and_then(|n| n.parse().ok()).unwrap_or(0);
+                    }
+                }
+                let mut s = stream;
+                if !first.starts_with("GET /file.bin") {
+                    let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    return;
+                }
+                let start = start.min(DL_SIZE);
+                let head = if start > 0 {
+                    format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=\"nova-test.bin\"\r\nAccept-Ranges: bytes\r\nETag: \"nova-test-1\"\r\nContent-Range: bytes {start}-{}/{DL_SIZE}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        DL_SIZE - 1,
+                        DL_SIZE - start
+                    )
+                } else {
+                    format!("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=\"nova-test.bin\"\r\nAccept-Ranges: bytes\r\nETag: \"nova-test-1\"\r\nContent-Length: {DL_SIZE}\r\nConnection: close\r\n\r\n")
+                };
+                if s.write_all(head.as_bytes()).is_err() {
+                    return;
+                }
+                let chunk = 64 * 1024;
+                let mut i = start;
+                while i < DL_SIZE {
+                    let end = (i + chunk).min(DL_SIZE);
+                    let buf: Vec<u8> = (i..end).map(dl_byte).collect();
+                    if s.write_all(&buf).is_err() {
+                        return; // paused or cancelled: the client closed the connection
+                    }
+                    i = end;
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            });
+        }
+    });
+    Some(port)
+}
+
+/// Stage 11: command palette, DevTools, downloads manager.
+async fn extras_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
+    use nova_data::downloads::{self as dl, DownloadStatus};
+    let core = app.state::<AppCore>();
+    let mut shots = vec![];
+    let host_visible = || diag::child_windows(main_hwnd).iter().any(|c| c.class == "NovaContentHost" && c.visible);
+
+    ui_eval(app, "window.__novaShell.go('https://example.com/')");
+    until(15_000, || {
+        let b = core.browser();
+        b.strip.active_tab().is_some_and(|t| t.url.starts_with("https://example.com") && t.view.is_some())
+            && !b.active_loading()
+    })
+    .await;
+    sleep(800).await;
+
+    // 1. Command palette (Ctrl+K → UiAction::Palette): opens as an overlay over the page, Escape-equivalent closes it.
+    ui_eval(app, "window.__novaShell.uiAction('palette')");
+    let opened = until(3000, || !host_visible()).await;
+    sleep(300).await;
+    shots.push(shot11(main_hwnd, "1-palette"));
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    let closed = until(3000, host_visible).await;
+    r.step("extras: command palette opens over the page and closes", Some(opened && closed), json!({}));
+
+    // 2. DevTools (F12) open in their own window of NOVA's WebView2 processes.
+    let tab = core.browser().strip.active_tab().map(|t| t.id);
+    let before = diag::own_windows_titled("DevTools").len();
+    let res = match tab {
+        Some(t) => crate::commands::tab_devtools(app.clone(), app.state(), t).await.map_err(|e| e.message),
+        None => Err("no tab".into()),
+    };
+    let appeared = until(8000, || diag::own_windows_titled("DevTools").len() > before).await;
+    let wins = diag::own_windows_titled("DevTools");
+    for (h, _) in &wins {
+        diag::close_window(*h);
+    }
+    let gone = until(5000, || diag::own_windows_titled("DevTools").is_empty()).await;
+    r.step(
+        "extras: DevTools open in a separate window (and close)",
+        Some(res.is_ok() && appeared && gone),
+        json!({"error": res.err(), "titles": wins.iter().map(|w| w.1.clone()).collect::<Vec<_>>()}),
+    );
+
+    // 3. Downloads: to a test folder (not the user's Downloads), from a local slow server.
+    let Some(profile) = core.browser().current_profile() else {
+        r.step("downloads: profile", Some(false), json!({}));
+        return;
+    };
+    let Some(port) = start_download_server() else {
+        r.step("downloads: local test server", Some(false), json!({}));
+        return;
+    };
+    let dir = core.paths.root.join("selftest-downloads");
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::create_dir_all(&dir);
+    let d2 = dir.clone();
+    let _ = bridge::call(app, move |h| h.set_download_dir(Some(d2))).await;
+    let db = match core.profile_db(profile) {
+        Ok(db) => db,
+        Err(e) => {
+            r.step("downloads: profile database", Some(false), json!({"error": e.message}));
+            return;
+        }
+    };
+    let _ = dl::clear_finished(&db);
+    let url = format!("http://127.0.0.1:{port}/file.bin");
+    let newest = || dl::list(&db).ok().and_then(|l| l.into_iter().next());
+
+    let t = Instant::now();
+    ui_eval(app, &format!("window.__novaShell.go('{url}')"));
+    let started = until(10_000, || newest().is_some_and(|d| d.url == url)).await;
+    let first = newest();
+    let start_ms = round(t.elapsed().as_secs_f64() * 1000.0);
+    sleep(400).await;
+    shots.push(shot11(main_hwnd, "2-download-notice"));
+    r.step(
+        "downloads: a download starts in NOVA's list (own folder, size known, WebView2 flyout replaced)",
+        Some(started && first.as_ref().is_some_and(|d| d.total == Some(DL_SIZE as u64) && d.path.starts_with(&*dir.to_string_lossy()))),
+        json!({"ms": start_ms, "entry": first.as_ref().map(|d| json!({"path": d.path, "total": d.total, "status": d.status}))}),
+    );
+    let Some(first) = first else { return };
+    let id = first.id;
+    let status = |db: &nova_storage::Database| dl::get(db, id).ok().flatten();
+
+    // Progress arrives.
+    let moving = until(5000, || status(&db).is_some_and(|d| d.received > 0)).await;
+    r.step("downloads: progress updates arrive", Some(moving), json!({"received": status(&db).map(|d| d.received)}));
+
+    // 4. Pause → paused, bytes stop; resume → continues; finishes with the right bytes.
+    let st = app.state::<crate::downloads::DlState>();
+    let p = crate::downloads::download_control(
+        app.clone(),
+        st.clone(),
+        profile,
+        id,
+        crate::downloads::DownloadCommand::Pause,
+    )
+    .await;
+    let paused = until(4000, || status(&db).is_some_and(|d| d.status == DownloadStatus::Paused)).await;
+    let at_pause = status(&db).map(|d| d.received).unwrap_or(0);
+    sleep(1000).await;
+    let still = status(&db).map(|d| d.received).unwrap_or(0);
+    // Open the panel while one download is paused (screenshot).
+    ui_eval(app, "window.__novaShell.uiAction('downloads')");
+    let panel = until(3000, || !host_visible()).await;
+    sleep(400).await;
+    shots.push(shot11(main_hwnd, "3-downloads-panel-paused"));
+    r.step(
+        "downloads: pause stops the transfer; the panel opens (Ctrl+J action)",
+        Some(p.is_ok() && paused && still == at_pause && still < DL_SIZE as u64 && panel),
+        json!({"error": p.err().map(|e| e.message), "at_pause": at_pause, "after_1s": still}),
+    );
+    let res = crate::downloads::download_control(
+        app.clone(),
+        st.clone(),
+        profile,
+        id,
+        crate::downloads::DownloadCommand::Resume,
+    )
+    .await;
+    let done = until(20_000, || status(&db).is_some_and(|d| d.status == DownloadStatus::Completed)).await;
+    sleep(300).await;
+    shots.push(shot11(main_hwnd, "4-downloads-panel-done"));
+    let fin = status(&db);
+    let bytes = fin.as_ref().and_then(|d| std::fs::read(&d.path).ok());
+    let intact =
+        bytes.as_ref().is_some_and(|b| b.len() == DL_SIZE && b.iter().enumerate().all(|(i, x)| *x == dl_byte(i)));
+    r.step(
+        "downloads: resume continues and completes; file has every byte in order",
+        Some(res.is_ok() && done && intact),
+        json!({"error": res.err().map(|e| e.message), "status": fin.as_ref().map(|d| d.status), "len": bytes.as_ref().map(|b| b.len())}),
+    );
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    until(3000, host_visible).await;
+
+    // 5. Second download of the same file gets a unique name; cancel removes the partial file.
+    ui_eval(app, &format!("window.__novaShell.go('{url}')"));
+    let second = until(10_000, || newest().is_some_and(|d| d.id != id)).await;
+    let two = newest();
+    until(5000, || two.as_ref().and_then(|d| dl::get(&db, d.id).ok().flatten()).is_some_and(|d| d.received > 0)).await;
+    let c = match &two {
+        Some(d) => crate::downloads::download_control(
+            app.clone(),
+            st.clone(),
+            profile,
+            d.id,
+            crate::downloads::DownloadCommand::Cancel,
+        )
+        .await
+        .map_err(|e| e.message),
+        None => Err("no second download".into()),
+    };
+    let canceled = until(5000, || {
+        two.as_ref()
+            .and_then(|d| dl::get(&db, d.id).ok().flatten())
+            .is_some_and(|d| d.status == DownloadStatus::Canceled)
+    })
+    .await;
+    sleep(800).await;
+    let path2 = two.as_ref().map(|d| d.path.clone()).unwrap_or_default();
+    r.step(
+        "downloads: same file again gets a unique name; cancel marks it cancelled and leaves no partial file",
+        Some(
+            second
+                && path2.ends_with("nova-test (1).bin")
+                && c.is_ok()
+                && canceled
+                && !std::path::Path::new(&path2).exists(),
+        ),
+        json!({"path": path2, "error": c.err()}),
+    );
+
+    // 6. Clear finished keeps nothing finished; remove deletes the entry but never the file.
+    let file1 = fin.map(|d| d.path).unwrap_or_default();
+    let rm = crate::downloads::download_remove(app.clone(), app.state(), st.clone(), profile, id).await;
+    let cleared = crate::downloads::downloads_clear(app.state(), profile).await;
+    let left = dl::list(&db).map(|l| l.len()).unwrap_or(99);
+    r.step(
+        "downloads: remove from list keeps the file; clear finished empties the list",
+        Some(rm.is_ok() && cleared.is_ok() && left == 0 && std::path::Path::new(&file1).is_file()),
+        json!({"left": left, "file_kept": std::path::Path::new(&file1).is_file()}),
+    );
+    let _ = bridge::call(app, |h| h.set_download_dir(None)).await;
+    let _ = std::fs::remove_dir_all(&dir);
+    r.step("extras: screenshots", None, json!({"shots": shots}));
 }

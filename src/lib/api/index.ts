@@ -39,6 +39,9 @@ import type { PendingInstall } from "../bindings/PendingInstall";
 import type { UpdateReport } from "../bindings/UpdateReport";
 import type { CustomTheme } from "../bindings/CustomTheme";
 import type { ImportedTheme } from "../bindings/ImportedTheme";
+import type { Download } from "../bindings/Download";
+import type { DownloadChange } from "../bindings/DownloadChange";
+import type { DownloadCommand } from "../bindings/DownloadCommand";
 import { toApiError } from "./errors";
 
 export { ApiError, toApiError } from "./errors";
@@ -229,3 +232,15 @@ export const themeImportFile = () => call<ImportedTheme | null>("theme_import_fi
 export const themeExportFile = (theme: CustomTheme, accent: string) => call<boolean>("theme_export_file", { theme, accent });
 export const themeImportChrome = (link: string) => call<ImportedTheme>("theme_import_chrome", { link });
 export const themeImportCrx = () => call<ImportedTheme | null>("theme_import_crx");
+export const tabDevtools = (tab: number) => call<void>("tab_devtools", { tab });
+
+// ---- downloads (D-024) ----
+export const downloadsList = (profileId: string) => call<Download[]>("downloads_list", { profileId });
+export const downloadControl = (profileId: string, id: number, command: DownloadCommand) =>
+  call<void>("download_control", { profileId, id, command });
+export const downloadOpen = (profileId: string, id: number) => call<void>("download_open", { profileId, id });
+export const downloadShow = (profileId: string, id: number) => call<void>("download_show", { profileId, id });
+export const downloadRemove = (profileId: string, id: number) => call<void>("download_remove", { profileId, id });
+export const downloadsClear = (profileId: string) => call<number>("downloads_clear", { profileId });
+export const onDownload = (handler: (c: DownloadChange) => void): Promise<UnlistenFn> =>
+  listen<DownloadChange>("downloads://changed", (e) => handler(e.payload));

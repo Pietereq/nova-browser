@@ -29,6 +29,9 @@ describe("shortcutFor", () => {
     expect(shortcutFor(k("F5"))).toEqual({ ui: "reload" });
     expect(shortcutFor(k("KeyR", { c: true }))).toEqual({ ui: "reload" });
     expect(shortcutFor(k("ArrowLeft", { a: true }))).toEqual({ ui: "back" });
+    expect(shortcutFor(k("KeyK", { c: true }))).toEqual({ ui: "palette" });
+    expect(shortcutFor(k("KeyJ", { c: true }))).toEqual({ ui: "downloads" });
+    expect(shortcutFor(k("F12"))).toEqual({ ui: "devtools" });
   });
   it("maps workspace and tab-search shortcuts", () => {
     expect(shortcutFor(k("Digit1", { c: true, a: true }))).toEqual({ tab: { kind: "selectWorkspace", number: 1 } });

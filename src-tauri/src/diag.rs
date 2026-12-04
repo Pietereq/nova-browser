@@ -274,3 +274,44 @@ pub fn backdrop_type(hwnd_raw: isize) -> Option<i32> {
     .ok()
     .map(|_| v)
 }
+
+/// Visible top-level windows of NOVA's own processes (the app and its WebView2 descendants) whose title
+/// contains `needle`: (hwnd, title). Used by the self-test to find the DevTools window.
+pub fn own_windows_titled(needle: &str) -> Vec<(isize, String)> {
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+    };
+    let pids: Vec<u32> = snapshot().processes.iter().map(|p| p.pid).collect();
+    let mut found: Vec<(isize, u32, String)> = vec![];
+    unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
+        // SAFETY: `l` is the Vec passed below, alive for the whole EnumWindows call.
+        let out = unsafe { &mut *(l.0 as *mut Vec<(isize, u32, String)>) };
+        unsafe {
+            if IsWindowVisible(h).as_bool() {
+                let mut buf = [0u16; 256];
+                let n = GetWindowTextW(h, &mut buf);
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(h, Some(&mut pid));
+                out.push((h.0 as isize, pid, String::from_utf16_lossy(&buf[..n.max(0) as usize])));
+            }
+        }
+        BOOL(1)
+    }
+    // SAFETY: the callback only writes into `found`.
+    unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(&mut found as *mut _ as isize));
+    }
+    found.into_iter().filter(|(_, pid, t)| pids.contains(pid) && t.contains(needle)).map(|(h, _, t)| (h, t)).collect()
+}
+
+/// Asks a window to close (WM_CLOSE).
+pub fn close_window(hwnd: isize) {
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+    // SAFETY: posting a message to a window handle; harmless if the window is gone.
+    unsafe {
+        let _ = PostMessageW(Some(HWND(hwnd as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0));
+    }
+}

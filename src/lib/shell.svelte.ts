@@ -21,6 +21,9 @@ import type { TabInfo } from "./bindings/TabInfo";
 import type { TabShortcut } from "./bindings/TabShortcut";
 import type { VaultStatus } from "./bindings/VaultStatus";
 import type { Workspace } from "./bindings/Workspace";
+import type { Download } from "./bindings/Download";
+import type { DownloadChange } from "./bindings/DownloadChange";
+import { fileName } from "./downloads";
 import { blockMessage } from "./messages";
 import { shortcutFor } from "./shortcuts";
 import { resolve, type Mode, type Palette } from "./themes";
@@ -41,7 +44,9 @@ export type OverlayKind =
   | "shield"
   | "extmenu"
   | "extconsent"
-  | "extensions";
+  | "extensions"
+  | "palette"
+  | "downloads";
 
 export type Notice = {
   kind: "error" | "info";
@@ -125,6 +130,18 @@ class Shell {
 
   #overlaySeq = 0;
 
+  /** Downloads of the active profile (D-024), newest first; kept current by `downloads://changed`. */
+  downloads = $state<Download[]>([]);
+  #dlProfile: string | null = null;
+  activeDownloads = $derived(this.downloads.filter((d) => d.status === "in_progress"));
+  /** 0..1 over the running downloads that know their size; null when none does. */
+  downloadProgress = $derived.by(() => {
+    const known = this.activeDownloads.filter((d) => d.total);
+    if (!known.length) return null;
+    const total = known.reduce((n, d) => n + (d.total ?? 0), 0);
+    return total ? known.reduce((n, d) => n + d.received, 0) / total : null;
+  });
+
   /** Mode and palette as shown (D-023); null until settings are loaded. */
   #look = $derived(this.settings ? resolve(this.settings.appearance, this.systemDark) : null);
   theme = $derived<Mode>(this.#look?.mode ?? "dark");
@@ -159,6 +176,7 @@ class Shell {
     await api.onAdblockCount((tab, n) => (this.blocked = { tab, n }));
     await api.onAdblockStatus(() => this.adblockTick++);
     await api.onExtensionsChanged(() => void this.loadExtensions());
+    await api.onDownload((c) => this.#onDownload(c));
     await api.onExtensionPopup((open) => {
       if (!open && this.extPopup) this.#popupClosedAt = performance.now();
       this.extPopup = open;
@@ -183,6 +201,7 @@ class Shell {
       this.profiles = profiles;
       this.#apply(snap);
       void this.loadExtensions();
+      void this.loadDownloads();
       if (info.settingsRecovered) {
         this.notice = { kind: "error", text: "Zapisane ustawienia były nieczytelne. Używam domyślnych." };
       } else if (info.crashRecovered) {
@@ -210,6 +229,7 @@ class Shell {
     this.splits = s.splits;
     this.panes = s.panes;
     if (this.extProfile !== null && this.activeProfile && this.activeProfile.id !== this.extProfile) void this.loadExtensions();
+    if (this.#dlProfile !== null && this.activeProfile && this.activeProfile.id !== this.#dlProfile) void this.loadDownloads();
   }
 
   /** The split a tab belongs to. */
@@ -300,6 +320,10 @@ class Shell {
     } catch (e) {
       this.#fail(e);
     }
+  }
+
+  openDevTools(tab: number) {
+    return this.#call(api.tabDevtools(tab));
   }
 
   /** Crash notice action: close every restored tab and start with one blank tab. */
@@ -408,12 +432,17 @@ class Shell {
 
   // ---- keyboard ----
 
-  async uiAction(action: "focusAddress" | "bookmark" | "history" | "searchTabs" | "passwords") {
+  async uiAction(action: "focusAddress" | "bookmark" | "history" | "searchTabs" | "passwords" | "palette" | "downloads" | "devtools") {
     if (action === "focusAddress") {
       if (this.overlay && this.overlay !== "suggest") await this.closeOverlay();
       this.focusAddressTick++;
     } else if (action === "bookmark") await this.toggleBookmark();
     else if (action === "searchTabs") await this.switchOverlay("tabsearch");
+    else if (action === "palette") await this.switchOverlay("palette");
+    else if (action === "downloads") await this.switchOverlay("downloads");
+    else if (action === "devtools") {
+      if (this.activeId !== null) await this.openDevTools(this.activeId);
+    }
     else if (action === "passwords") await this.openLogins(null);
     else await this.switchOverlay("history");
   }
@@ -608,6 +637,38 @@ class Shell {
     }
   }
 
+
+  // ---- downloads (D-024) ----
+
+  async loadDownloads() {
+    const profile = this.activeProfile?.id;
+    if (!profile) return;
+    try {
+      const list = await api.downloadsList(profile);
+      if (profile !== this.activeProfile?.id) return;
+      this.downloads = list;
+      this.#dlProfile = profile;
+    } catch (e) {
+      this.#fail(e);
+    }
+  }
+
+  #onDownload(c: DownloadChange) {
+    if (c.profileId !== this.#dlProfile) {
+      if (c.started && c.profileId === this.activeProfile?.id) void this.loadDownloads();
+      return;
+    }
+    const i = this.downloads.findIndex((d) => d.id === c.download.id);
+    if (i >= 0) this.downloads[i] = c.download;
+    else this.downloads = [c.download, ...this.downloads];
+    if (c.started && this.overlay !== "downloads") {
+      this.notice = {
+        kind: "info",
+        text: `Pobieranie: ${fileName(c.download.path)}`,
+        action: { label: "Pokaż pobrane", run: () => this.switchOverlay("downloads") },
+      };
+    }
+  }
 
   // ---- extensions (D-022) ----
 
