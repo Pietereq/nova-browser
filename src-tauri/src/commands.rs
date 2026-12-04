@@ -3,7 +3,7 @@
 
 use nova_data::bookmarks::{self, Bookmark, BookmarkFolder, BookmarkImportStats, BookmarkTree};
 use nova_data::history::{self, HistoryEntry, HistoryImportStats};
-use nova_data::profiles::Profile;
+use nova_data::profiles::{self, Profile};
 use nova_data::settings::{Settings, Theme};
 use nova_data::workspaces::Workspace;
 use nova_engine::{ColorScheme, ViewId};
@@ -127,8 +127,24 @@ pub async fn profile_rename(core: State<'_, AppCore>, id: Uuid, name: String) ->
 }
 
 #[tauri::command]
-pub async fn profile_delete(core: State<'_, AppCore>, id: Uuid) -> AppResult<Profile> {
-    core.delete_profile(&id)
+pub async fn profile_set_color(core: State<'_, AppCore>, id: Uuid, color: String) -> AppResult<Profile> {
+    core.set_profile_color(&id, &color)
+}
+
+/// Deletes a profile: the registry entry, its workspaces, NOVA's own files (history, bookmarks, downloads list,
+/// extensions) and its WebView2 data (cookies, logins of sites, cache, storage).
+#[tauri::command]
+pub async fn profile_delete(app: AppHandle, core: State<'_, AppCore>, id: Uuid) -> AppResult<Profile> {
+    let p = core.delete_profile(&id)?;
+    let name = profiles::engine_profile_name(&id);
+    let r = crate::extensions::engine(&app, move |h, done| h.delete_profile_data(&name, done)).await;
+    let _ = bridge::call(&app, |h| h.close_profile_helpers()).await;
+    match r {
+        Ok(()) => tracing::info!(profile = %id, "profile web data deleted"),
+        // The registry entry is gone already; WebView2's folder stays until a later delete succeeds.
+        Err(e) => tracing::error!(profile = %id, error = %e.message, "profile web data not deleted"),
+    }
+    Ok(p)
 }
 
 /// Reports where the UI draws the caption buttons (`None` when the layout shows none).
@@ -326,6 +342,15 @@ pub async fn tab_set_pinned(app: AppHandle, core: State<'_, AppCore>, tab: TabId
         return Err(no_tab());
     }
     exec(&app, vec![Effect::Publish]).await
+}
+
+/// DevTools of a tab (F12 or the palette while the UI has focus; inside pages F12 is native).
+#[tauri::command]
+pub async fn tab_devtools(app: AppHandle, core: State<'_, AppCore>, tab: TabId) -> AppResult<()> {
+    let view = core.browser().strip.get(tab).and_then(|t| t.view);
+    let view = view.ok_or_else(|| AppError::new(ErrorCode::NotFound, "this tab has no loaded page"))?;
+    bridge::call(&app, move |h| h.open_devtools(view)).await??;
+    Ok(())
 }
 
 #[tauri::command]

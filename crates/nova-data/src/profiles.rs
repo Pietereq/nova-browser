@@ -122,6 +122,15 @@ pub fn rename(db: &Database, id: &Uuid, name: &str) -> Result<Profile> {
     get(db, id)
 }
 
+pub fn set_color(db: &Database, id: &Uuid, color: &str) -> Result<Profile> {
+    if !is_hex_color(color) {
+        return Err(DataError::invalid("color", "expected #rrggbb"));
+    }
+    get(db, id)?;
+    db.conn().execute("UPDATE profiles SET color = ?1 WHERE id = ?2", params![color, id.to_string()])?;
+    get(db, id)
+}
+
 /// Removes a profile from the registry. Its WebView2 data is deleted separately by the engine
 /// (`ICoreWebView2Profile8::Delete`) once no view uses it.
 pub fn delete(db: &Database, id: &Uuid) -> Result<Profile> {
@@ -183,6 +192,9 @@ mod tests {
         assert!(matches!(rename(&db, &a.id, "b"), Err(DataError::Conflict(_))));
         rename(&db, &a.id, "a").unwrap(); // case change of own name is fine
         assert!(matches!(rename(&db, &Uuid::new_v4(), "Z"), Err(DataError::NotFound(_))));
+        assert_eq!(set_color(&db, &a.id, "#123abc").unwrap().color, "#123abc");
+        assert!(set_color(&db, &a.id, "red").is_err());
+        assert!(matches!(set_color(&db, &Uuid::new_v4(), "#000000"), Err(DataError::NotFound(_))));
     }
 
     #[test]

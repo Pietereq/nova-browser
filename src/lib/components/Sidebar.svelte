@@ -43,6 +43,12 @@
       {#if !shell.collapsed}<span class="pname">{shell.activeProfile?.name ?? "Profil"}</span>{/if}
     </button>
     <button class="icon-btn" aria-label="Historia (Ctrl+H)" title="Historia (Ctrl+H)" onclick={() => shell.openOverlay("history")}><Icon name="clock" /></button>
+    <button class="icon-btn dl" class:busy={shell.activeDownloads.length > 0} aria-label={shell.activeDownloads.length ? `Pobrane (Ctrl+J), trwa: ${shell.activeDownloads.length}` : "Pobrane (Ctrl+J)"} title="Pobrane (Ctrl+J)" onclick={() => shell.openOverlay("downloads")}>
+      <Icon name="download" />
+      {#if shell.activeDownloads.length}
+        <svg class="ring" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" pathLength="100" stroke-dasharray={shell.downloadProgress === null ? "25 75" : `${Math.max(4, shell.downloadProgress * 100)} 100`} class:spin={shell.downloadProgress === null} /></svg>
+      {/if}
+    </button>
     <button class="icon-btn" aria-label="Zakładki" title="Zakładki" onclick={() => shell.openOverlay("bookmarks")}><Icon name="star" /></button>
     <button class="icon-btn" aria-label="Hasła" title="Hasła" onclick={() => shell.openOverlay("passwords")}><Icon name="key" /></button>
     <button class="icon-btn" aria-label="Ustawienia" title="Ustawienia" onclick={() => shell.openOverlay("settings")}><Icon name="settings" /></button>
@@ -60,6 +66,13 @@
   .label { color: var(--muted); font-size: 12px; padding: 6px 2px 0 8px; display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
   .spacer { flex: 1; }
   .foot { display: flex; align-items: center; gap: 4px; }
+  .dl { position: relative; }
+  .dl.busy { color: var(--accent); }
+  .ring { position: absolute; inset: 2px; width: calc(100% - 4px); height: calc(100% - 4px); rotate: -90deg; pointer-events: none; }
+  .ring circle { fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; transition: stroke-dasharray 0.3s; }
+  .ring .spin { animation: ring-spin 1.2s linear infinite; transform-origin: center; }
+  @keyframes ring-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .ring .spin { animation: none; } }
   .profile { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 6px; flex: 1; min-width: 0; text-align: left; }
   .stack .profile { justify-content: center; padding: 6px 0; flex: none; }
   .profile:hover { background: var(--hover); }

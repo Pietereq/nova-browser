@@ -3,4 +3,4 @@
 /**
  * What the UI must do in response to a shortcut pressed inside a page.
  */
-export type UiAction = "focusAddress" | "bookmark" | "history" | "searchTabs" | "passwords";
+export type UiAction = "focusAddress" | "bookmark" | "history" | "searchTabs" | "passwords" | "palette" | "downloads" | "reader";

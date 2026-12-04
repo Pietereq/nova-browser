@@ -7,11 +7,13 @@ mod commands;
 mod core;
 #[cfg(debug_assertions)]
 mod diag;
+mod downloads;
 mod error;
 mod extensions;
 mod logging;
 mod os;
 mod paths;
+mod reader;
 #[cfg(debug_assertions)]
 mod selftest;
 mod themes;
@@ -44,6 +46,7 @@ pub fn run() {
             commands::profiles_list,
             commands::profile_create,
             commands::profile_rename,
+            commands::profile_set_color,
             commands::profile_delete,
             commands::window_set_caption_buttons,
             commands::browser_state,
@@ -131,6 +134,14 @@ pub fn run() {
             extensions::ext_open_popup,
             extensions::ext_close_popup,
             extensions::ext_update_now,
+            commands::tab_devtools,
+            reader::tab_reader,
+            downloads::downloads_list,
+            downloads::download_control,
+            downloads::download_open,
+            downloads::download_show,
+            downloads::download_remove,
+            downloads::downloads_clear,
             themes::theme_import_file,
             themes::theme_export_file,
             themes::theme_import_chrome,
@@ -157,12 +168,18 @@ pub fn run() {
             if core.settings_recovered {
                 tracing::warn!("settings were unreadable; running with defaults");
             }
+            let orphans = core.remove_orphan_profile_data();
+            if orphans > 0 {
+                tracing::info!(orphans, "leftover profile folders removed");
+            }
             let appearance = core.settings().appearance;
             app.manage(core);
             app.manage(vault::VaultState::open(&paths.root.join("vault.db"))?);
             let adblock_on = app.state::<AppCore>().settings().adblock.enabled;
             app.manage(adblock::AdblockState::new(&paths.root.join("AdBlock"), adblock_on));
             app.manage(extensions::ExtState::default());
+            app.manage(downloads::DlState::default());
+            downloads::start(app.handle());
 
             // One WebView2 environment for the UI and every content profile → one engine process set.
             let env = nova_engine::create_environment(nova_engine::EnvironmentConfig {

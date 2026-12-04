@@ -37,6 +37,7 @@ pub const PROFILE_MIGRATIONS: &[&str] = &[
     include_str!("../migrations/profile_0002_bookmark_folders.sql"),
     include_str!("../migrations/profile_0003_adblock_exceptions.sql"),
     include_str!("../migrations/profile_0004_extensions.sql"),
+    include_str!("../migrations/profile_0005_downloads.sql"),
 ];
 
 /// A database handle. One connection guarded by a mutex: adequate for the small, infrequent writes of

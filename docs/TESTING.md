@@ -175,6 +175,28 @@ Chrome 158 580 MB for the same URLs. Proper 5-run medians come with the benchmar
 - Unit tests: WCAG contrast of every preset in both modes, accent text ≥ 4.5:1, `.novatheme` round trip and refusals,
   Chrome theme colour reading.
 
+## Extras checks (Stage 11, `--selftest-phase=extras`, also in the full `--selftest`)
+- Command palette: opening it hides the native page (overlay), closing shows it again.
+- DevTools: a "DevTools" window of NOVA's own WebView2 processes appears, then closes.
+- Downloads, from a local HTTP server in the selftest (3 MB, slow, `Range` support) into a test folder: the entry
+  appears with its size, progress arrives, pause stops the bytes, resume completes it and every byte is compared,
+  the same file again gets a ` (1)` name, cancel leaves no partial file, remove keeps the file, clear empties the list.
+  Ran 4× in a row while building the stage (the first server version closed its socket abruptly and made resume flaky;
+  the server now closes gracefully).
+- Reading mode on a news-like test page: title, author, headings, quote and list are kept; navigation, share bar,
+  sidebar, comments and footer are left out; `&lt;img onerror&gt;` in the text stays text. A short page is refused.
+  F9 shows the view and closes back to the page.
+- PDF: `document.contentType` is `application/pdf` in the tab and no download is created.
+- Picture-in-Picture: a trusted click (DevTools protocol `Input.dispatchMouseEvent`, test only) on the page's button
+  opens PiP (`requestPictureInPicture` resolves), `exitPictureInPicture` closes it.
+- Profiles: rename and colour saved through the UI; deleting a profile that has a database and a WebView2 profile
+  folder (`EBWebView/WV2Profile_<name>`) removes NOVA's folder at once and WebView2 accepts the deletion. WebView2
+  removes its folder immediately when nothing holds it (seen in the `extras` phase, ~0.3 s), otherwise at
+  browser-process exit; the selftest reports that part as INFO when it is deferred.
+- Unit tests: download interrupt reasons, unique file names, download list lifecycle, reader parsing (unknown kinds
+  dropped, size limits, short pages refused), shortcuts Ctrl+K / Ctrl+J / F9 / F12, palette scoring, download
+  formatting.
+
 ## Benchmark methodology (Stage 1 baseline, Stage 12 full)
 - Scenarios: 5 / 10 / 20 / 30 tabs from a fixed URL list (mix of static, news, SPA, video page) — list versioned in repo.
 - Metrics: RAM (private working set) and CPU, **separated**: `nova.exe` vs all `msedgewebview2.exe` children

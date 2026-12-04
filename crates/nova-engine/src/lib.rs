@@ -15,7 +15,14 @@ mod util;
 pub use login::PageSecret;
 
 #[cfg(windows)]
-pub use host::{create_environment, EngineHost, EnvironmentConfig, ExtensionInfo};
+pub use host::{create_environment, DownloadAction, EngineHost, EnvironmentConfig, ExtensionInfo};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadState {
+    InProgress,
+    Interrupted,
+    Completed,
+}
 
 /// Identifier of a content view, unique for the life of the process.
 pub type ViewId = u64;
@@ -76,12 +83,19 @@ pub enum Shortcut {
     SearchTabs,
     /// Ctrl+Shift+L: saved logins for this page (D-020).
     Passwords,
+    /// Ctrl+K: the command palette (Stage 11).
+    Palette,
+    /// Ctrl+J: the downloads panel (Stage 11).
+    Downloads,
+    /// F9: reading mode (Stage 11).
+    Reader,
 }
 
 /// Maps a key press to a shortcut. `vk` is a Windows virtual-key code. Pure, so it is unit-tested.
 pub fn shortcut_for(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Shortcut> {
     const VK_TAB: u32 = 0x09;
     const VK_F6: u32 = 0x75;
+    const VK_F9: u32 = 0x78;
     let key = char::from_u32(vk).filter(|c| c.is_ascii_alphanumeric());
     match (ctrl, shift, alt, vk, key) {
         (true, false, false, _, Some('T')) => Some(Shortcut::NewTab),
@@ -99,6 +113,9 @@ pub fn shortcut_for(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Short
         (true, false, true, _, Some(c @ '1'..='9')) => Some(Shortcut::Workspace(c as u8 - b'0')),
         (true, true, false, _, Some('A')) => Some(Shortcut::SearchTabs),
         (true, true, false, _, Some('L')) => Some(Shortcut::Passwords),
+        (true, false, false, _, Some('K')) => Some(Shortcut::Palette),
+        (true, false, false, _, Some('J')) => Some(Shortcut::Downloads),
+        (false, false, false, VK_F9, _) => Some(Shortcut::Reader),
         _ => None,
     }
 }
@@ -224,6 +241,28 @@ pub enum EngineEvent {
         view: ViewId,
         kind: i32,
     },
+    /// A download began (Stage 11). `path` is where WebView2 saves it.
+    DownloadStarted {
+        view: ViewId,
+        id: u64,
+        url: String,
+        path: String,
+        mime: String,
+        total: Option<u64>,
+    },
+    DownloadProgress {
+        id: u64,
+        received: u64,
+        total: Option<u64>,
+    },
+    /// `reason` groups WebView2's interrupt reason ("paused", "canceled", "network", "blocked", …; "none").
+    DownloadStateChanged {
+        id: u64,
+        state: DownloadState,
+        reason: String,
+        received: u64,
+        path: String,
+    },
     /// The page received keyboard focus (the user clicked or tabbed into it).
     Focused {
         view: ViewId,
@@ -303,6 +342,9 @@ mod tests {
         assert_eq!(shortcut_for(k('0'), true, false, true), None);
         assert_eq!(shortcut_for(k('A'), true, true, false), Some(Shortcut::SearchTabs));
         assert_eq!(shortcut_for(k('L'), true, true, false), Some(Shortcut::Passwords));
+        assert_eq!(shortcut_for(k('K'), true, false, false), Some(Shortcut::Palette));
+        assert_eq!(shortcut_for(k('J'), true, false, false), Some(Shortcut::Downloads));
+        assert_eq!(shortcut_for(0x78, false, false, false), Some(Shortcut::Reader));
         // Left to WebView2 / the page.
         assert_eq!(shortcut_for(k('R'), true, false, false), None);
         assert_eq!(shortcut_for(k('F'), true, false, false), None);

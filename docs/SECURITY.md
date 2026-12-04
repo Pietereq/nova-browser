@@ -123,6 +123,18 @@ each entry: AES-256-GCM(VK, nonce=96-bit random, AAD = entry_id || schema_versio
   normal tabs and go through the usual navigation policy.
 - Privacy: the update check sends the store the extension ids and versions (like Chrome). Nothing else is sent.
 
+## 4c. Stage 11 (D-024)
+- Reading mode: the extractor's result is untrusted (the page can tamper with it). Only known block kinds and plain
+  text are accepted, with size limits (1500 blocks, 20 000 characters each, 400 000 in total); the UI renders text,
+  never HTML, and loads no page images.
+- Downloads: files are saved by WebView2 with the usual Mark-of-the-Web/SmartScreen handling; "open" only works for
+  finished downloads whose file still exists and goes through the Windows shell. Removing an entry never deletes a
+  file. Download URLs appear in the per-profile list only (nothing is sent anywhere).
+- Profile deletion removes the profile's data from disk (NOVA files and the WebView2 profile). The startup cleanup
+  only touches folders named like a profile id that is no longer registered, and does nothing if the registry is
+  empty or unreadable.
+- The engine's DevTools-protocol call exists for the selftest only (trusted clicks); it is not exposed through IPC.
+
 ## 5. Security tests (per stage)
 - IPC: content webview attempts to call `__TAURI__`/`invoke` → must fail.
 - Scheme policy unit tests (table-driven).

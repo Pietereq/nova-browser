@@ -5,6 +5,11 @@ All notable changes to this project are documented here. Format based on Keep a 
 ## [Unreleased]
 
 ### Added
+- Stage 11: extras (D-024). Command palette (Ctrl+K); DevTools (F12); downloads manager (Ctrl+J) replacing
+  WebView2's flyout, per profile, with pause/resume/cancel, open, show in folder and a progress ring on the sidebar
+  button (profile migration 0005); reading mode (F9, book icon in the address bar) from an own text-only extractor;
+  profile rename and colour; deleting a profile now deletes its data (NOVA files and WebView2 profile). PDF viewer and
+  Picture-in-Picture verified. Selftest phase `extras`.
 - Stage 10: personalization (D-023). Six themes in dark and light (Hα, Grafit, Las, Ocean, Papier, Wysoki kontrast),
   any accent colour with automatic readable text, a custom theme from five base colours with contrast warnings,
   `.novatheme` export/import, colours of Chrome Web Store themes (link or `.crx`), tab density and active-tab styles,

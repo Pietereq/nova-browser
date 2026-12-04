@@ -24,7 +24,9 @@ use crate::util::{take_pwstr, take_pwstr_secret};
 use crate::{shortcut_for, Bounds, ColorScheme, EngineError, EngineEvent, HistoryAction, ProfileSpec, Result, ViewId};
 use crate::{FilterStats, RequestFilter, RequestInfo, ResourceKind};
 
+mod downloads;
 mod extensions;
+pub use downloads::DownloadAction;
 pub use extensions::ExtensionInfo;
 
 pub struct EnvironmentConfig<'a> {
@@ -103,6 +105,8 @@ struct Inner {
     profile_waiting: HashMap<String, Vec<extensions::ProfileOp>>,
     /// Hidden views opened only to reach a profile.
     profile_helpers: Vec<ViewId>,
+    /// Running downloads of every view (Stage 11).
+    downloads: downloads::Downloads,
 }
 
 /// Owns all content views of one parent window. `!Send`: lives on the UI thread.
@@ -191,6 +195,7 @@ impl EngineHost {
                 view_profiles: HashMap::new(),
                 profile_waiting: HashMap::new(),
                 profile_helpers: Vec::new(),
+                downloads: Default::default(),
             })),
         }
     }
@@ -273,6 +278,7 @@ impl EngineHost {
             let (scheme, blocking) = {
                 let i = inner_rc.borrow();
                 let b = Blocking {
+                    downloads: i.downloads.clone(),
                     env: i.env.clone(),
                     filter: i.filter.clone(),
                     stats: i.filter_stats.clone(),
@@ -405,6 +411,13 @@ impl EngineHost {
         Ok(())
     }
 
+    /// Opens the DevTools window of a view (F12 inside a page works natively; this is for the UI and the palette).
+    pub fn open_devtools(&self, id: ViewId) -> Result<()> {
+        // SAFETY: valid controller, UI thread.
+        self.with_controller(id, |c| unsafe { c.CoreWebView2()?.OpenDevToolsWindow() })?.transpose()?;
+        Ok(())
+    }
+
     /// Native window hosting a view (diagnostics and tests).
     pub fn host_window(&self, id: ViewId) -> Option<HWND> {
         self.inner.borrow().views.get(&id).map(|v| v.host)
@@ -484,8 +497,8 @@ impl EngineHost {
         }
     }
 
-    /// Runs a script in the view's main frame and returns its JSON result. Diagnostics/tests only;
-    /// never called with page- or user-provided code.
+    /// Runs a script in the view's main frame and returns its JSON result. Used by diagnostics, tests and
+    /// NOVA's own fixed scripts (reading mode); never called with page- or user-provided code.
     pub fn execute_script(&self, id: ViewId, script: &str, done: impl FnOnce(Result<String>) + 'static) -> Result<()> {
         let script = HSTRING::from(script);
         let mut done = Some(done);
@@ -497,6 +510,44 @@ impl EngineHost {
                 core.ExecuteScript(
                     &script,
                     &ExecuteScriptCompletedHandler::create(Box::new(move |hr, json| {
+                        cb(hr.map(|_| json).map_err(EngineError::from));
+                        Ok(())
+                    })),
+                )
+            }
+        })?;
+        match res {
+            Some(r) => r.map_err(EngineError::from),
+            None => {
+                if let Some(cb) = done.take() {
+                    cb(Err(EngineError::WebView2("view not ready".into())));
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Calls a DevTools protocol method on the view (self-test only: e.g. a trusted click for checks that
+    /// need user activation, like Picture-in-Picture). Never exposed to the UI or to pages.
+    #[doc(hidden)]
+    pub fn devtools_protocol(
+        &self,
+        id: ViewId,
+        method: &str,
+        params_json: &str,
+        done: impl FnOnce(Result<String>) + 'static,
+    ) -> Result<()> {
+        let (method, params) = (HSTRING::from(method), HSTRING::from(params_json));
+        let mut done = Some(done);
+        let res = self.with_controller(id, |c| {
+            // SAFETY: valid controller, UI thread.
+            unsafe {
+                let core = c.CoreWebView2()?;
+                let cb = done.take().expect("callback");
+                core.CallDevToolsProtocolMethod(
+                    &method,
+                    &params,
+                    &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |hr, json| {
                         cb(hr.map(|_| json).map_err(EngineError::from));
                         Ok(())
                     })),
@@ -591,6 +642,7 @@ fn apply_color_scheme(c: &ICoreWebView2Controller, scheme: ColorScheme) {
 }
 
 struct Blocking {
+    downloads: downloads::Downloads,
     env: ICoreWebView2Environment,
     filter: Rc<RefCell<Option<RequestFilter>>>,
     stats: Rc<RefCell<FilterStats>>,
@@ -681,6 +733,7 @@ fn configure(
     // `id` and `sink` (no borrow of the host), so re-entrancy cannot double-borrow the RefCell.
     unsafe {
         let core = controller.CoreWebView2()?;
+        downloads::wire(&core, id, sink.clone(), blocking.downloads.clone())?;
         let settings = core.Settings()?;
         // Enabled only for the login-capture script, which hides the channel from page scripts (D-020).
         settings.SetIsWebMessageEnabled(true)?;

@@ -49,6 +49,6 @@ Import (Stage 6) ──► needs bookmarks, history, tabs (Stage 4–5) + vault 
 | PDF Viewer | Low | Built into WebView2 |
 | DevTools | Low | `OpenDevToolsWindow()` |
 | Picture-in-Picture | Low–Med | Chromium PiP works in WebView2 *(verify)* |
-| Reading Mode | Med | Port of Mozilla Readability (Apache-2.0) injected on demand |
+| Reading Mode | Med | Built in Stage 11 with an own text-only extractor instead of Readability (D-024) |
 | Notifications control | Med | Permission + WebView2 `NotificationReceived` |
 | Translation | High | Needs external service or local model — privacy decision required |

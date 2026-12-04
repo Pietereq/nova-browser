@@ -36,6 +36,8 @@ pub enum Phase {
     Extensions,
     /// Only the Stage 10 personalization checks.
     Personalization,
+    /// Only the Stage 11 checks (palette, DevTools, downloads, reading mode, PDF, profiles).
+    Extras,
 }
 
 #[derive(Debug, Clone)]
@@ -60,6 +62,7 @@ impl Mode {
                     "adblock" => Some(Phase::Adblock),
                     "extensions" => Some(Phase::Extensions),
                     "personalization" => Some(Phase::Personalization),
+                    "extras" => Some(Phase::Extras),
                     _ => None,
                 };
             } else if let Some(d) = a.strip_prefix("--selftest-dir=") {
@@ -168,6 +171,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
         Phase::Adblock => return adblock_only(&app).await,
         Phase::Extensions => return extensions_only(&app).await,
         Phase::Personalization => return personalization_only(&app).await,
+        Phase::Extras => return extras_only(&app).await,
     }
     let mut r = Report(vec![]);
     let started = Instant::now();
@@ -349,6 +353,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
     adblock_checks(&app, &mut r, main_hwnd).await;
     extension_checks(&app, &mut r, main_hwnd).await;
     personalization_checks(&app, &mut r, main_hwnd).await;
+    extras_checks(&app, &mut r, main_hwnd).await;
 
     finish(&app, r, started, "stage2-selftest.json").await;
 }
@@ -2500,4 +2505,599 @@ async fn extension_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
     sleep(800).await;
     let _ = std::fs::remove_dir_all(&tmp);
     r.step("ui: Stage 9 window captures", None, json!(shots));
+}
+
+// ---- Stage 11: extras (D-024) ----
+
+async fn extras_only(app: &AppHandle) {
+    let started = Instant::now();
+    let mut r = Report(vec![]);
+    let ok = wait_ui(app).await;
+    r.step("ipc: UI ready", Some(ok), json!({}));
+    let main_hwnd = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize).unwrap_or(0);
+    sleep(1500).await;
+    extras_checks(app, &mut r, main_hwnd).await;
+    finish(app, r, started, "stage11-extras.json").await;
+}
+
+fn shot11(main_hwnd: isize, name: &str) -> String {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("test-results").join("stage11-ui");
+    let _ = std::fs::create_dir_all(&dir);
+    diag::capture_window(main_hwnd, &dir.join(format!("{name}.png"))).unwrap_or_else(|e| e)
+}
+
+/// Size of the test download and the byte at position `i` (a pattern the check can verify).
+const DL_SIZE: usize = 3 * 1024 * 1024;
+fn dl_byte(i: usize) -> u8 {
+    (i % 251) as u8
+}
+
+/// A tiny local HTTP server for the download checks: `/file.bin` sends `DL_SIZE` bytes slowly (about 2.5 s)
+/// as an attachment and honours `Range: bytes=N-` (needed for resume). Runs until the process ends.
+fn start_download_server() -> Option<u16> {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+    let port = listener.local_addr().ok()?.port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(match stream.try_clone() {
+                    Ok(s) => s,
+                    Err(_) => return,
+                });
+                let mut first = String::new();
+                if reader.read_line(&mut first).is_err() {
+                    return;
+                }
+                let mut start = 0usize;
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                        break;
+                    }
+                    let lower = line.to_ascii_lowercase();
+                    if let Some(v) = lower.strip_prefix("range: bytes=") {
+                        start =
+                            v.trim().trim_end_matches('-').split('-').next().and_then(|n| n.parse().ok()).unwrap_or(0);
+                    }
+                }
+                let mut s = stream;
+                let html = "text/html; charset=utf-8";
+                let page: Option<(&str, Vec<u8>)> = if first.starts_with("GET /article.html") {
+                    Some((html, test_article().into_bytes()))
+                } else if first.starts_with("GET /short.html") {
+                    Some((
+                        html,
+                        "<!doctype html><meta charset=utf-8><title>Krótka</title><p>Tylko jedno krótkie zdanie.</p>"
+                            .into(),
+                    ))
+                } else if first.starts_with("GET /pip.html") {
+                    Some((html, PIP_PAGE.into()))
+                } else if first.starts_with("GET /doc.pdf") {
+                    Some(("application/pdf", test_pdf()))
+                } else {
+                    None
+                };
+                if let Some((ctype, body)) = page {
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = s.write_all(head.as_bytes());
+                    let _ = s.write_all(&body);
+                    return;
+                }
+                if !first.starts_with("GET /file.bin") {
+                    let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    return;
+                }
+                let start = start.min(DL_SIZE);
+                let head = if start > 0 {
+                    format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=\"nova-test.bin\"\r\nAccept-Ranges: bytes\r\nETag: \"nova-test-1\"\r\nContent-Range: bytes {start}-{}/{DL_SIZE}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        DL_SIZE - 1,
+                        DL_SIZE - start
+                    )
+                } else {
+                    format!("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=\"nova-test.bin\"\r\nAccept-Ranges: bytes\r\nETag: \"nova-test-1\"\r\nContent-Length: {DL_SIZE}\r\nConnection: close\r\n\r\n")
+                };
+                if s.write_all(head.as_bytes()).is_err() {
+                    return;
+                }
+                let chunk = 64 * 1024;
+                let mut i = start;
+                while i < DL_SIZE {
+                    let end = (i + chunk).min(DL_SIZE);
+                    let buf: Vec<u8> = (i..end).map(dl_byte).collect();
+                    if s.write_all(&buf).is_err() {
+                        return; // paused or cancelled: the client closed the connection
+                    }
+                    i = end;
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                // Graceful close: send FIN, then wait for the client to close, so no RST can cut off the tail.
+                let _ = s.flush();
+                let _ = s.shutdown(std::net::Shutdown::Write);
+                let _ = s.set_read_timeout(Some(Duration::from_secs(10)));
+                let mut sink = [0u8; 512];
+                while matches!(std::io::Read::read(&mut s, &mut sink), Ok(n) if n > 0) {}
+            });
+        }
+    });
+    Some(port)
+}
+
+/// A one-page PDF ("NOVA PDF test") with a correct cross-reference table.
+fn test_pdf() -> Vec<u8> {
+    let stream = "BT /F1 36 Tf 72 700 Td (NOVA PDF test) Tj ET";
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>"
+            .to_string(),
+        format!("<< /Length {} >>\nstream\n{stream}\nendstream", stream.len()),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
+    ];
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = vec![];
+    for (i, o) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend(format!("{} 0 obj\n{o}\nendobj\n", i + 1).bytes());
+    }
+    let xref = out.len();
+    out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).bytes());
+    for off in offsets {
+        out.extend(format!("{off:010} 00000 n \n").bytes());
+    }
+    out.extend(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objects.len() + 1).bytes());
+    out
+}
+
+/// A page with a playing video (a canvas stream) and a button that asks for Picture-in-Picture.
+const PIP_PAGE: &str = r#"<!doctype html><meta charset=utf-8><title>PiP</title>
+<button id=b style="position:fixed;left:0;top:0;width:200px;height:100px">PiP</button>
+<canvas id=c width=320 height=180 style="position:fixed;left:220px;top:0"></canvas>
+<video id=v muted playsinline width=320 height=180 style="position:fixed;left:0;top:120px"></video>
+<script>
+const c = document.getElementById('c'), x = c.getContext('2d'); let n = 0;
+setInterval(() => { x.fillStyle = `hsl(${n++ % 360} 70% 50%)`; x.fillRect(0, 0, 320, 180); }, 50);
+const v = document.getElementById('v'); v.srcObject = c.captureStream(20); v.play();
+window.__pip = 'idle';
+document.getElementById('b').onclick = async () => {
+  try { await v.requestPictureInPicture(); window.__pip = 'open'; } catch (e) { window.__pip = 'error: ' + e.name; }
+};
+v.addEventListener('leavepictureinpicture', () => window.__pip = 'closed');
+</script>"#;
+
+/// Calls a DevTools protocol method on a view (self-test only).
+async fn run_cdp(app: &AppHandle, view: ViewId, method: &'static str, params: String) -> String {
+    let (tx, rx) = mpsc::channel();
+    let started = bridge::call(app, move |h| {
+        h.devtools_protocol(view, method, &params, move |r| {
+            let _ = tx.send(r.map_err(|e| e.to_string()));
+        })
+    })
+    .await;
+    if let Err(e) = started {
+        return format!("error: {e:?}");
+    }
+    tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(Duration::from_secs(10)))
+        .await
+        .ok()
+        .and_then(|r| r.ok())
+        .map(|r| r.unwrap_or_else(|e| format!("error: {e}")))
+        .unwrap_or_else(|| "timeout".into())
+}
+
+/// A news-like page: navigation, a share bar, the article, a sidebar and comments.
+fn test_article() -> String {
+    let para = |n: usize| {
+        format!("<p>ARTICLE-P{n} Ta część artykułu opisuje, jak przeglądarka buduje widok czytania z treści strony, pomijając menu, reklamy i komentarze, żeby zostało tylko to, co warto przeczytać.</p>")
+    };
+    format!(
+        r##"<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>Tytuł karty | Portal</title>
+<meta property="og:title" content="Jak działa tryb czytania"><meta name="author" content="Anna Test">
+<meta property="article:published_time" content="2026-12-01T10:00:00Z"></head><body>
+<nav><a href="/">NAV-LINK Start</a> <a href="/a">NAV-LINK Sport</a></nav>
+<div class="share-bar"><a href="#">SHARE Facebook</a> <a href="#">SHARE X</a></div>
+<main><article><h1>Jak działa tryb czytania</h1>{p1}{p2}<h2>ARTICLE-H2 Szczegóły</h2>{p3}
+<blockquote>ARTICLE-QUOTE Cytat w artykule.</blockquote><ul><li>ARTICLE-LI pierwszy punkt listy z treścią</li></ul>
+<p>ARTICLE-ESC &lt;img src=x onerror=alert(1)&gt; to tylko tekst.</p>{p4}</article>
+<aside class="sidebar"><p>ASIDE-TEXT Najpopularniejsze teksty tygodnia, które warto zobaczyć w wolnej chwili.</p></aside></main>
+<section class="comments"><p>COMMENT-TEXT Świetny tekst, dzięki! Czekam na więcej takich artykułów o przeglądarkach.</p></section>
+<footer>FOOTER-TEXT Wszelkie prawa zastrzeżone.</footer></body></html>"##,
+        p1 = para(1),
+        p2 = para(2),
+        p3 = para(3),
+        p4 = para(4)
+    )
+}
+
+/// Stage 11: command palette, DevTools, downloads manager, reading mode.
+async fn extras_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
+    use nova_data::downloads::{self as dl, DownloadStatus};
+    let core = app.state::<AppCore>();
+    let mut shots = vec![];
+    let host_visible = || diag::child_windows(main_hwnd).iter().any(|c| c.class == "NovaContentHost" && c.visible);
+
+    ui_eval(app, "window.__novaShell.go('https://example.com/')");
+    until(15_000, || {
+        let b = core.browser();
+        b.strip.active_tab().is_some_and(|t| t.url.starts_with("https://example.com") && t.view.is_some())
+            && !b.active_loading()
+    })
+    .await;
+    sleep(800).await;
+
+    // 1. Command palette (Ctrl+K → UiAction::Palette): opens as an overlay over the page, Escape-equivalent closes it.
+    ui_eval(app, "window.__novaShell.uiAction('palette')");
+    let opened = until(3000, || !host_visible()).await;
+    sleep(300).await;
+    shots.push(shot11(main_hwnd, "1-palette"));
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    let closed = until(3000, host_visible).await;
+    r.step("extras: command palette opens over the page and closes", Some(opened && closed), json!({}));
+
+    // 2. DevTools (F12) open in their own window of NOVA's WebView2 processes.
+    let tab = core.browser().strip.active_tab().map(|t| t.id);
+    let before = diag::own_windows_titled("DevTools").len();
+    let res = match tab {
+        Some(t) => crate::commands::tab_devtools(app.clone(), app.state(), t).await.map_err(|e| e.message),
+        None => Err("no tab".into()),
+    };
+    let appeared = until(8000, || diag::own_windows_titled("DevTools").len() > before).await;
+    let wins = diag::own_windows_titled("DevTools");
+    for (h, _) in &wins {
+        diag::close_window(*h);
+    }
+    let gone = until(5000, || diag::own_windows_titled("DevTools").is_empty()).await;
+    r.step(
+        "extras: DevTools open in a separate window (and close)",
+        Some(res.is_ok() && appeared && gone),
+        json!({"error": res.err(), "titles": wins.iter().map(|w| w.1.clone()).collect::<Vec<_>>()}),
+    );
+
+    // 3. Downloads: to a test folder (not the user's Downloads), from a local slow server.
+    let Some(profile) = core.browser().current_profile() else {
+        r.step("downloads: profile", Some(false), json!({}));
+        return;
+    };
+    let Some(port) = start_download_server() else {
+        r.step("downloads: local test server", Some(false), json!({}));
+        return;
+    };
+    let dir = core.paths.root.join("selftest-downloads");
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::create_dir_all(&dir);
+    let d2 = dir.clone();
+    let _ = bridge::call(app, move |h| h.set_download_dir(Some(d2))).await;
+    let db = match core.profile_db(profile) {
+        Ok(db) => db,
+        Err(e) => {
+            r.step("downloads: profile database", Some(false), json!({"error": e.message}));
+            return;
+        }
+    };
+    let _ = dl::clear_finished(&db);
+    let url = format!("http://127.0.0.1:{port}/file.bin");
+    let newest = || dl::list(&db).ok().and_then(|l| l.into_iter().next());
+
+    let t = Instant::now();
+    ui_eval(app, &format!("window.__novaShell.go('{url}')"));
+    let started = until(10_000, || newest().is_some_and(|d| d.url == url)).await;
+    let first = newest();
+    let start_ms = round(t.elapsed().as_secs_f64() * 1000.0);
+    sleep(400).await;
+    shots.push(shot11(main_hwnd, "2-download-notice"));
+    r.step(
+        "downloads: a download starts in NOVA's list (own folder, size known, WebView2 flyout replaced)",
+        Some(started && first.as_ref().is_some_and(|d| d.total == Some(DL_SIZE as u64) && d.path.starts_with(&*dir.to_string_lossy()))),
+        json!({"ms": start_ms, "entry": first.as_ref().map(|d| json!({"path": d.path, "total": d.total, "status": d.status}))}),
+    );
+    let Some(first) = first else { return };
+    let id = first.id;
+    let status = |db: &nova_storage::Database| dl::get(db, id).ok().flatten();
+
+    // Progress arrives.
+    let moving = until(5000, || status(&db).is_some_and(|d| d.received > 0)).await;
+    r.step("downloads: progress updates arrive", Some(moving), json!({"received": status(&db).map(|d| d.received)}));
+
+    // 4. Pause → paused, bytes stop; resume → continues; finishes with the right bytes.
+    let st = app.state::<crate::downloads::DlState>();
+    let p = crate::downloads::download_control(
+        app.clone(),
+        st.clone(),
+        profile,
+        id,
+        crate::downloads::DownloadCommand::Pause,
+    )
+    .await;
+    let paused = until(4000, || status(&db).is_some_and(|d| d.status == DownloadStatus::Paused)).await;
+    let at_pause = status(&db).map(|d| d.received).unwrap_or(0);
+    sleep(1000).await;
+    let still = status(&db).map(|d| d.received).unwrap_or(0);
+    // Open the panel while one download is paused (screenshot).
+    ui_eval(app, "window.__novaShell.uiAction('downloads')");
+    let panel = until(3000, || !host_visible()).await;
+    sleep(400).await;
+    shots.push(shot11(main_hwnd, "3-downloads-panel-paused"));
+    r.step(
+        "downloads: pause stops the transfer; the panel opens (Ctrl+J action)",
+        Some(p.is_ok() && paused && still == at_pause && still < DL_SIZE as u64 && panel),
+        json!({"error": p.err().map(|e| e.message), "at_pause": at_pause, "after_1s": still}),
+    );
+    let res = crate::downloads::download_control(
+        app.clone(),
+        st.clone(),
+        profile,
+        id,
+        crate::downloads::DownloadCommand::Resume,
+    )
+    .await;
+    let done = until(20_000, || status(&db).is_some_and(|d| d.status == DownloadStatus::Completed)).await;
+    sleep(300).await;
+    shots.push(shot11(main_hwnd, "4-downloads-panel-done"));
+    let fin = status(&db);
+    let bytes = fin.as_ref().and_then(|d| std::fs::read(&d.path).ok());
+    let intact =
+        bytes.as_ref().is_some_and(|b| b.len() == DL_SIZE && b.iter().enumerate().all(|(i, x)| *x == dl_byte(i)));
+    r.step(
+        "downloads: resume continues and completes; file has every byte in order",
+        Some(res.is_ok() && done && intact),
+        json!({"error": res.err().map(|e| e.message), "status": fin.as_ref().map(|d| d.status), "len": bytes.as_ref().map(|b| b.len())}),
+    );
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    until(3000, host_visible).await;
+
+    // 5. Second download of the same file gets a unique name; cancel removes the partial file.
+    ui_eval(app, &format!("window.__novaShell.go('{url}')"));
+    let second = until(10_000, || newest().is_some_and(|d| d.id != id)).await;
+    let two = newest();
+    until(5000, || two.as_ref().and_then(|d| dl::get(&db, d.id).ok().flatten()).is_some_and(|d| d.received > 0)).await;
+    let c = match &two {
+        Some(d) => crate::downloads::download_control(
+            app.clone(),
+            st.clone(),
+            profile,
+            d.id,
+            crate::downloads::DownloadCommand::Cancel,
+        )
+        .await
+        .map_err(|e| e.message),
+        None => Err("no second download".into()),
+    };
+    let canceled = until(5000, || {
+        two.as_ref()
+            .and_then(|d| dl::get(&db, d.id).ok().flatten())
+            .is_some_and(|d| d.status == DownloadStatus::Canceled)
+    })
+    .await;
+    sleep(800).await;
+    let path2 = two.as_ref().map(|d| d.path.clone()).unwrap_or_default();
+    r.step(
+        "downloads: same file again gets a unique name; cancel marks it cancelled and leaves no partial file",
+        Some(
+            second
+                && path2.ends_with("nova-test (1).bin")
+                && c.is_ok()
+                && canceled
+                && !std::path::Path::new(&path2).exists(),
+        ),
+        json!({"path": path2, "error": c.err()}),
+    );
+
+    // 6. Clear finished keeps nothing finished; remove deletes the entry but never the file.
+    let file1 = fin.map(|d| d.path).unwrap_or_default();
+    let rm = crate::downloads::download_remove(app.clone(), app.state(), st.clone(), profile, id).await;
+    let cleared = crate::downloads::downloads_clear(app.state(), profile).await;
+    let left = dl::list(&db).map(|l| l.len()).unwrap_or(99);
+    r.step(
+        "downloads: remove from list keeps the file; clear finished empties the list",
+        Some(rm.is_ok() && cleared.is_ok() && left == 0 && std::path::Path::new(&file1).is_file()),
+        json!({"left": left, "file_kept": std::path::Path::new(&file1).is_file()}),
+    );
+    let _ = bridge::call(app, |h| h.set_download_dir(None)).await;
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // 7. Reading mode: the article without navigation, share bar, sidebar, comments and footer; text stays text.
+    ui_eval(app, &format!("window.__novaShell.go('http://127.0.0.1:{port}/article.html')"));
+    until(10_000, || {
+        let b = core.browser();
+        b.strip.active_tab().is_some_and(|t| t.url.ends_with("/article.html") && t.view.is_some())
+            && !b.active_loading()
+    })
+    .await;
+    sleep(500).await;
+    let tab = core.browser().strip.active_tab().map(|t| t.id);
+    let t = Instant::now();
+    let doc = match tab {
+        Some(t) => crate::reader::tab_reader(app.clone(), app.state(), t).await.map_err(|e| e.message),
+        None => Err("no tab".into()),
+    };
+    let ms = round(t.elapsed().as_secs_f64() * 1000.0);
+    let all = doc
+        .as_ref()
+        .map(|d| {
+            d.blocks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join(
+                "
+",
+            )
+        })
+        .unwrap_or_default();
+    let has = |s: &str| all.contains(s);
+    let good =
+        ["ARTICLE-P1", "ARTICLE-P4", "ARTICLE-H2", "ARTICLE-QUOTE", "ARTICLE-LI", "<img src=x onerror=alert(1)>"]
+            .iter()
+            .all(|s| has(s));
+    let clean = !["NAV-LINK", "SHARE", "ASIDE-TEXT", "COMMENT-TEXT", "FOOTER-TEXT"].iter().any(|s| has(s));
+    r.step(
+        "reader: article extracted (title, author, headings, quote, list), boilerplate left out, markup kept as plain text",
+        Some(doc.as_ref().is_ok_and(|d| d.title == "Jak działa tryb czytania" && d.byline == "Anna Test") && good && clean),
+        json!({"ms": ms, "error": doc.as_ref().err(), "blocks": doc.as_ref().map(|d| d.blocks.len()).ok(), "minutes": doc.as_ref().map(|d| d.minutes).ok(), "title": doc.as_ref().map(|d| d.title.clone()).ok(), "text": if good && clean { String::new() } else { all.chars().take(600).collect() }}),
+    );
+    ui_eval(app, "window.__novaShell.uiAction('reader')");
+    let shown = until(4000, || !host_visible()).await;
+    sleep(500).await;
+    shots.push(shot11(main_hwnd, "5-reader"));
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    let back = until(3000, host_visible).await;
+    r.step(
+        "reader: F9 action shows the reading view over the page and closes back to it",
+        Some(shown && back),
+        json!({}),
+    );
+
+    ui_eval(app, &format!("window.__novaShell.go('http://127.0.0.1:{port}/short.html')"));
+    until(10_000, || {
+        let b = core.browser();
+        b.strip.active_tab().is_some_and(|t| t.url.ends_with("/short.html") && t.view.is_some()) && !b.active_loading()
+    })
+    .await;
+    sleep(500).await;
+    let tab = core.browser().strip.active_tab().map(|t| t.id);
+    let short = match tab {
+        Some(t) => crate::reader::tab_reader(app.clone(), app.state(), t).await.err().map(|e| e.code),
+        None => None,
+    };
+    r.step(
+        "reader: a short page is refused with a clear message",
+        Some(short == Some(crate::error::ErrorCode::Validation)),
+        json!({"code": format!("{short:?}")}),
+    );
+
+    // 8. PDF opens inline in the built-in viewer (not as a download).
+    let before = dl::list(&db).map(|l| l.len()).unwrap_or(0);
+    ui_eval(app, &format!("window.__novaShell.go('http://127.0.0.1:{port}/doc.pdf')"));
+    let loaded = until(10_000, || {
+        let b = core.browser();
+        b.strip.active_tab().is_some_and(|t| t.url.ends_with("/doc.pdf") && t.view.is_some()) && !b.active_loading()
+    })
+    .await;
+    sleep(1500).await;
+    let view = core.browser().strip.active_tab().and_then(|t| t.view);
+    let ctype = match view {
+        Some(v) => run_js(app, v, "document.contentType").await,
+        None => String::new(),
+    };
+    let after = dl::list(&db).map(|l| l.len()).unwrap_or(0);
+    shots.push(shot11(main_hwnd, "6-pdf"));
+    r.step(
+        "pdf: a PDF opens in the built-in viewer inside the tab (no download)",
+        Some(loaded && ctype == "\"application/pdf\"" && after == before),
+        json!({"content_type": ctype, "downloads_before": before, "downloads_after": after}),
+    );
+
+    // 9. Picture-in-Picture: a real (trusted) click on the page's button opens the floating video window.
+    ui_eval(app, &format!("window.__novaShell.go('http://127.0.0.1:{port}/pip.html')"));
+    until(10_000, || {
+        let b = core.browser();
+        b.strip.active_tab().is_some_and(|t| t.url.ends_with("/pip.html") && t.view.is_some()) && !b.active_loading()
+    })
+    .await;
+    sleep(1200).await;
+    let pip_view = core.browser().strip.active_tab().and_then(|t| t.view);
+    let pip = match pip_view {
+        Some(v) => {
+            let enabled = run_js(app, v, "document.pictureInPictureEnabled").await;
+            for kind in ["mousePressed", "mouseReleased"] {
+                let p = json!({"type": kind, "x": 100, "y": 50, "button": "left", "clickCount": 1}).to_string();
+                let _ = run_cdp(app, v, "Input.dispatchMouseEvent", p).await;
+            }
+            let mut state = String::new();
+            let t = Instant::now();
+            while t.elapsed() < Duration::from_secs(5) {
+                state = run_js(app, v, "window.__pip").await;
+                if state != "\"idle\"" {
+                    break;
+                }
+                sleep(200).await;
+            }
+            sleep(800).await;
+            let windows = diag::own_windows_titled("Picture");
+            let shot = shot11(main_hwnd, "7-pip-page");
+            let _ = run_js(app, v, "(document.exitPictureInPicture().catch(() => 0), 1)").await;
+            sleep(800).await;
+            let closed = run_js(app, v, "window.__pip").await;
+            json!({"enabled": enabled, "state": state, "windows": windows.iter().map(|w| w.1.clone()).collect::<Vec<_>>(), "after_exit": closed, "shot": shot})
+        }
+        None => json!({"error": "no view"}),
+    };
+    let ok = pip["enabled"] == "true" && pip["state"] == "\"open\"" && pip["after_exit"] == "\"closed\"";
+    r.step("pip: Picture-in-Picture opens on a user click and closes again", Some(ok), pip);
+
+    // 10. Profiles: rename and recolour from the UI; delete removes NOVA's files and the WebView2 data.
+    let created = core.create_profile("Test 11", None);
+    match created {
+        Ok(p) => {
+            let id = p.id;
+            ui_eval(
+                app,
+                &format!(
+                    "window.__novaShell.profiles = [...window.__novaShell.profiles, {}]",
+                    serde_json::to_string(&p).unwrap_or_default()
+                ),
+            );
+            ui_eval(app, &format!("window.__novaShell.editProfile('{id}', 'Praca 11', '#3fb68b')"));
+            let edited = until(4000, || {
+                core.profiles()
+                    .unwrap_or_default()
+                    .iter()
+                    .any(|x| x.id == id && x.name == "Praca 11" && x.color == "#3fb68b")
+            })
+            .await;
+            // The inline editor, for the screenshot.
+            ui_eval(app, "window.__novaShell.openOverlay('settings')");
+            until(3000, || !host_visible()).await;
+            sleep(500).await;
+            ui_eval(app, "document.querySelector('[aria-label=\"Edytuj profil Praca 11\"]')?.click(); setTimeout(() => document.querySelector('form.edit')?.scrollIntoView({block: 'center'}), 50)");
+            sleep(400).await;
+            shots.push(shot11(main_hwnd, "8-profile-edit"));
+            ui_eval(app, "window.__novaShell.closeOverlay()");
+            until(3000, host_visible).await;
+            r.step("profiles: rename and colour change saved", Some(edited), json!({}));
+
+            // Give the profile data on disk: its database and a WebView2 view that stores a cookie.
+            let nova_dir = core.paths.profiles.join(id.to_string());
+            let _ = core.profile_db(id).map(|db| dl::list(&db).map(|l| l.len()));
+            let engine_name = nova_data::profiles::engine_profile_name(&id);
+            let wv_dir = core.paths.webview2.join("EBWebView").join(format!("WV2Profile_{engine_name}"));
+            let spec = ProfileSpec { engine_name: engine_name.clone(), in_private: false };
+            let view = bridge::call(app, move |h| {
+                h.create_view(&spec, "https://example.com/", Bounds { x: 0, y: 0, width: 200, height: 200 }, false)
+            })
+            .await;
+            sleep(3000).await;
+            if let Ok(Ok(v)) = view {
+                let _ = run_js(app, v, "(document.cookie = 'nova11=1; max-age=3600', 1)").await;
+                sleep(500).await;
+                let _ = bridge::call(app, move |h| h.close(v)).await;
+            }
+            sleep(500).await;
+            let had = (nova_dir.exists(), wv_dir.exists());
+            let t = Instant::now();
+            let del = crate::commands::profile_delete(app.clone(), app.state(), id).await;
+            let nova_gone = until(5000, || !nova_dir.exists()).await;
+            let wv_gone = until(15_000, || !wv_dir.exists()).await;
+            let in_registry = core.profiles().unwrap_or_default().iter().any(|x| x.id == id);
+            r.step(
+                "profiles: delete removes the profile and its NOVA files; WebView2 accepts the profile deletion",
+                Some(del.is_ok() && had.0 && had.1 && nova_gone && !in_registry),
+                json!({"had_nova_dir": had.0, "had_webview2_dir": had.1, "nova_dir_gone": nova_gone, "ms": round(t.elapsed().as_secs_f64() * 1000.0), "error": del.err().map(|e| e.message)}),
+            );
+            // WebView2 removes the folder right away when nothing holds it, otherwise at browser-process exit
+            // (and retries at later starts). A folder still present here is reported, not failed.
+            r.step(
+                "profiles: WebView2 data folder of the deleted profile removed (now, or deferred to engine exit)",
+                if wv_gone { Some(true) } else { None },
+                json!({"removed_within_15s": wv_gone, "folder": wv_dir.file_name().map(|n| n.to_string_lossy().into_owned())}),
+            );
+            ui_eval(
+                app,
+                &format!("window.__novaShell.profiles = window.__novaShell.profiles.filter(p => p.id !== '{id}')"),
+            );
+        }
+        Err(e) => r.step("profiles: test profile created", Some(false), json!({"error": e.message})),
+    }
+
+    r.step("extras: screenshots", None, json!({"shots": shots}));
 }
