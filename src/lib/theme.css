@@ -43,9 +43,13 @@
   --scrim: rgb(23 32 43 / 0.32);
   --shadow: 0 20px 50px rgb(23 32 43 / 0.22);
 }
-/* Mica (appearance.backdrop): the window backdrop shows through the chrome; pages and panels stay opaque. */
-:root[data-backdrop="mica"] body { background: color-mix(in srgb, var(--chrome) 45%, transparent); }
+/* See-through backdrops (Mica, Mica Alt, Acrylic): the theme colour covers them by --tint (D-023); pages and panels
+   stay opaque. */
+:root:not([data-backdrop="solid"]) body { background: color-mix(in srgb, var(--chrome) var(--tint, 45%), transparent); }
+:root[data-speed="fast"] { --dur: 0.09s; }
 :root[data-animations="false"] { --dur: 0s; }
+/* Tab rows (D-023): density. */
+:root[data-tab-density="compact"] { --tab-h: 28px; }
 @media (prefers-reduced-motion: reduce) { :root { --dur: 0s; } }
 
 * { box-sizing: border-box; }

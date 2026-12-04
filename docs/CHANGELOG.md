@@ -5,6 +5,10 @@ All notable changes to this project are documented here. Format based on Keep a 
 ## [Unreleased]
 
 ### Added
+- Stage 10: personalization (D-023). Six themes in dark and light (Hα, Grafit, Las, Ocean, Papier, Wysoki kontrast),
+  any accent colour with automatic readable text, a custom theme from five base colours with contrast warnings,
+  `.novatheme` export/import, colours of Chrome Web Store themes (link or `.crx`), tab density and active-tab styles,
+  Mica Alt and Acrylic backdrops with a tint slider, animation speed. Selftest phase `personalization`.
 - Stage 9: browser extensions per profile (D-022). Install from a Chrome Web Store / Edge Add-ons link, a `.crx`
   file or an unpacked folder; CRX3 signatures checked with Windows CNG (new crate `nova-extensions`, new dependency
   `zip`); consent screen with permissions in Polish; puzzle menu and pinned icons; extensions panel (turn on/off,

@@ -10,6 +10,7 @@
   import Sidebar from "./lib/components/Sidebar.svelte";
   import TopBar from "./lib/components/TopBar.svelte";
   import { shell } from "./lib/shell.svelte";
+  import { cssVars } from "./lib/themes";
 
   // Mirrors SIDEBAR_MIN / SIDEBAR_MAX in nova-data (validated there as well).
   const MIN = 180;
@@ -17,10 +18,18 @@
 
   onMount(() => void shell.init());
 
+  // Theme (D-023): the palette goes onto :root as CSS variables; theme.css holds the Hα defaults until settings load.
   $effect(() => {
-    document.documentElement.dataset.theme = shell.theme;
-    document.documentElement.dataset.backdrop = shell.backdrop;
-    document.documentElement.dataset.animations = String(shell.settings?.appearance.animations ?? true);
+    const root = document.documentElement;
+    const a = shell.settings?.appearance;
+    root.dataset.theme = shell.theme;
+    root.dataset.backdrop = shell.backdrop;
+    root.dataset.animations = String(a?.animations ?? true);
+    root.dataset.speed = a?.animationSpeed ?? "normal";
+    root.dataset.tabDensity = a?.tabDensity ?? "comfortable";
+    root.dataset.tabStyle = a?.tabStyle ?? "filled";
+    root.style.setProperty("--tint", `${a?.tint ?? 45}%`);
+    if (shell.palette) for (const [k, v] of Object.entries(cssVars(shell.theme, shell.palette))) root.style.setProperty(k, v);
   });
 
   const strip = $derived(shell.layout === "vertical" && shell.captionPlacement === "abovePage");

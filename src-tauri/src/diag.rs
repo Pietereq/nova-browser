@@ -170,6 +170,22 @@ pub fn child_zorder(hwnd_raw: isize) -> Vec<String> {
 /// Captures OUR window's client area with PrintWindow(PW_RENDERFULLCONTENT) and saves it as PNG. Never reads
 /// screen pixels, so other applications are never recorded (Stage 3 privacy rule). Returns the path or an error.
 pub fn capture_window(hwnd_raw: isize, path: &std::path::Path) -> Result<String, String> {
+    let (w, h, buf) = grab(hwnd_raw)?;
+    write_png(w, h, &buf, path)
+}
+
+/// Colour (`[r, g, b]`) of a client-area pixel of a window, from the same capture as [`capture_window`].
+pub fn pixel(hwnd_raw: isize, x: i32, y: i32) -> Option<[u8; 3]> {
+    let (w, h, buf) = grab(hwnd_raw).ok()?;
+    if x < 0 || y < 0 || x >= w || y >= h {
+        return None;
+    }
+    let i = ((y * w + x) * 4) as usize;
+    Some([buf[i + 2], buf[i + 1], buf[i]])
+}
+
+/// Client area as 32-bit BGRA rows (top first).
+fn grab(hwnd_raw: isize) -> Result<(i32, i32, Vec<u8>), String> {
     use windows::Win32::Foundation::{HWND, RECT};
     use windows::Win32::Graphics::Gdi::*;
     use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS, PW_CLIENTONLY};
@@ -209,6 +225,10 @@ pub fn capture_window(hwnd_raw: isize, path: &std::path::Path) -> Result<String,
     if !ok {
         return Err("PrintWindow failed".into());
     }
+    Ok((w, h, buf))
+}
+
+fn write_png(w: i32, h: i32, buf: &[u8], path: &std::path::Path) -> Result<String, String> {
     let bmp_path = path.with_extension("bmp");
     let mut file = Vec::with_capacity(54 + buf.len());
     file.extend_from_slice(b"BM");
@@ -221,7 +241,7 @@ pub fn capture_window(hwnd_raw: isize, path: &std::path::Path) -> Result<String,
     file.extend_from_slice(&1u16.to_le_bytes());
     file.extend_from_slice(&32u16.to_le_bytes());
     file.extend_from_slice(&[0; 24]);
-    file.extend_from_slice(&buf);
+    file.extend_from_slice(buf);
     std::fs::write(&bmp_path, file).map_err(|e| e.to_string())?;
     // BMP -> PNG with the .NET System.Drawing that ships with Windows (no extra dependency).
     let ps = format!(

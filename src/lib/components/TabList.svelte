@@ -277,6 +277,12 @@ ${h.url}` : ""}`}
     background: var(--accent); box-shadow: 0 0 10px var(--accent);
   }
   .tile.active { box-shadow: inset 0 -2px 0 var(--accent); }
+  /* Tab styles (D-023): outline draws a ring instead of the fill; minimal keeps only the marker. */
+  :global(:root[data-tab-style="outline"]) .row.active { background: transparent; box-shadow: inset 0 0 0 1px var(--accent); }
+  :global(:root[data-tab-style="outline"]) .row.active::before { display: none; }
+  :global(:root[data-tab-style="minimal"]) .row.active { background: transparent; }
+  :global(:root[data-tab-style="minimal"]) .row.active:hover { background: var(--hover); }
+  :global(:root[data-tab-style="minimal"]) .row.active::before { box-shadow: none; }
   /* Group members: a thin rail in the group colour along the left edge, the rows indented past it. */
   .row.grouped { padding-left: 14px; }
   .row.grouped::after {

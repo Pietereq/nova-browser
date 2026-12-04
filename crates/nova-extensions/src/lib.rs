@@ -3,11 +3,13 @@
 
 mod cng;
 mod manifest;
+mod theme;
 
 use std::io::Cursor;
 use std::path::Path;
 
 pub use manifest::{added_permissions, read_manifest, Manifest, Permission};
+pub use theme::{read_chrome_theme, ThemeColors};
 
 /// Largest package accepted (download or file).
 pub const MAX_CRX_BYTES: usize = 64 * 1024 * 1024;

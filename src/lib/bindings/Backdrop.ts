@@ -3,4 +3,4 @@
 /**
  * Window background behind the browser chrome (pages are always opaque).
  */
-export type Backdrop = "mica" | "solid";
+export type Backdrop = "mica" | "micaAlt" | "acrylic" | "solid";

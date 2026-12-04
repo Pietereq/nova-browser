@@ -2,6 +2,8 @@
 // snapshots (`browser://tabs`) and turns user intents into IPC calls.
 import * as api from "./api";
 import type { AppInfo } from "./bindings/AppInfo";
+import type { Appearance } from "./bindings/Appearance";
+import type { ImportedTheme } from "./bindings/ImportedTheme";
 import type { BrowserEvent } from "./bindings/BrowserEvent";
 import type { BrowserSnapshot } from "./bindings/BrowserSnapshot";
 import type { CssRect } from "./bindings/CssRect";
@@ -21,6 +23,7 @@ import type { VaultStatus } from "./bindings/VaultStatus";
 import type { Workspace } from "./bindings/Workspace";
 import { blockMessage } from "./messages";
 import { shortcutFor } from "./shortcuts";
+import { resolve, type Mode, type Palette } from "./themes";
 
 export type OverlayKind =
   | "settings"
@@ -122,10 +125,10 @@ class Shell {
 
   #overlaySeq = 0;
 
-  theme = $derived.by(() => {
-    const t = this.settings?.appearance.theme ?? "dark";
-    return t === "system" ? (this.systemDark ? "dark" : "light") : t;
-  });
+  /** Mode and palette as shown (D-023); null until settings are loaded. */
+  #look = $derived(this.settings ? resolve(this.settings.appearance, this.systemDark) : null);
+  theme = $derived<Mode>(this.#look?.mode ?? "dark");
+  palette = $derived<Palette | null>(this.#look?.palette ?? null);
   layout = $derived(this.settings?.appearance.layout ?? "vertical");
   backdrop = $derived(this.settings?.appearance.backdrop ?? "solid");
   captionPlacement = $derived(this.settings?.appearance.captionPlacement ?? "abovePage");
@@ -440,6 +443,19 @@ class Shell {
     } catch (e) {
       this.#fail(e);
     }
+  }
+
+  /** Live preview while a colour picker or slider moves (no IPC); `updateSettings` stores the final value. */
+  previewAppearance(patch: Partial<Appearance>) {
+    if (this.settings) this.settings = { ...this.settings, appearance: { ...this.settings.appearance, ...patch } };
+  }
+
+  /** Applies an imported theme as the custom theme. */
+  async applyImportedTheme(t: ImportedTheme) {
+    await this.updateSettings({
+      appearance: { preset: "custom", customTheme: t.theme, ...(t.accent ? { accentColor: t.accent } : {}) },
+    });
+    this.notice = { kind: "info", text: `Zastosowano motyw „${t.theme.name}”.` };
   }
 
   async createProfile(name: string): Promise<boolean> {

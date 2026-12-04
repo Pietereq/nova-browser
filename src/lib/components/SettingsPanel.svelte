@@ -1,9 +1,7 @@
 <script lang="ts">
   import { shell } from "../shell.svelte";
-  import type { CaptionPlacement } from "../bindings/CaptionPlacement";
-  import type { Layout } from "../bindings/Layout";
-  import type { Theme } from "../bindings/Theme";
   import AdblockSettings from "./AdblockSettings.svelte";
+  import AppearanceSettings from "./AppearanceSettings.svelte";
   import Icon from "./Icon.svelte";
 
   let newName = $state("");
@@ -15,10 +13,6 @@
     } else first?.focus();
   });
 
-  const themes: [Theme, string][] = [["dark", "Ciemny"], ["light", "Jasny"], ["system", "Systemowy"]];
-  const layouts: [Layout, string][] = [["vertical", "Pionowy"], ["topBar", "Sidebar + górny pasek"]];
-  const backdrops = [["mica", "Mica"], ["solid", "Jednolite"]] as const;
-  const caps: [CaptionPlacement, string][] = [["abovePage", "Nad stroną"], ["sidebar", "W sidebarze"]];
 
   async function add(e: SubmitEvent) {
     e.preventDefault();
@@ -33,42 +27,7 @@
   </header>
 
   {#if shell.settings}
-    <section>
-      <h3>Wygląd</h3>
-      <div class="row"><span>Motyw</span>
-        <div class="seg" role="radiogroup" aria-label="Motyw">
-          {#each themes as [v, l] (v)}
-            <button role="radio" aria-checked={shell.settings.appearance.theme === v} onclick={() => shell.updateSettings({ appearance: { theme: v } })}>{l}</button>
-          {/each}
-        </div>
-      </div>
-      <div class="row"><span>Tło okna</span>
-        <div class="seg" role="radiogroup" aria-label="Tło okna">
-          {#each backdrops as [v, l] (v)}
-            <button role="radio" aria-checked={shell.backdrop === v} onclick={() => shell.updateSettings({ appearance: { backdrop: v } })}>{l}</button>
-          {/each}
-        </div>
-      </div>
-      <p class="hint">Mica przepuszcza przez pasek boczny delikatny odcień tapety pulpitu (Windows 11). Strony zawsze mają własne tło.</p>
-      <div class="row"><span>Układ</span>
-        <div class="seg" role="radiogroup" aria-label="Układ">
-          {#each layouts as [v, l] (v)}
-            <button role="radio" aria-checked={shell.layout === v} onclick={() => shell.updateSettings({ appearance: { layout: v } })}>{l}</button>
-          {/each}
-        </div>
-      </div>
-      <div class="row" class:off={shell.layout !== "vertical"}><span>Przyciski okna</span>
-        <div class="seg" role="radiogroup" aria-label="Przyciski okna">
-          {#each caps as [v, l] (v)}
-            <button role="radio" disabled={shell.layout !== "vertical"} aria-checked={shell.captionPlacement === v} onclick={() => shell.updateSettings({ appearance: { captionPlacement: v } })}>{l}</button>
-          {/each}
-        </div>
-      </div>
-      {#if shell.layout !== "vertical"}<p class="hint">W układzie z górnym paskiem przyciski okna są zawsze w górnym pasku.</p>{/if}
-      <label class="row"><span>Animacje</span>
-        <input type="checkbox" checked={shell.settings.appearance.animations} onchange={(e) => shell.updateSettings({ appearance: { animations: e.currentTarget.checked } })} />
-      </label>
-    </section>
+    <AppearanceSettings />
 
     <section>
       <h3>Profile</h3>
@@ -127,12 +86,6 @@
   header { display: flex; align-items: center; justify-content: space-between; }
   h2 { font-size: 18px; font-weight: 600; margin: 8px 0; }
   h3 { font-size: 14px; font-weight: 600; margin: 18px 0 8px; }
-  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; }
-  .row.off > span { color: var(--muted); }
-  .seg { display: flex; background: var(--field); border: 1px solid var(--line); border-radius: 8px; padding: 2px; }
-  .seg button { padding: 4px 10px; border-radius: 6px; color: var(--muted); }
-  .seg button[aria-checked="true"] { background: var(--surface); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
-  .seg button:disabled { cursor: default; }
   .hint { color: var(--muted); font-size: 12px; margin: 4px 0; }
   .profiles { list-style: none; margin: 4px 0; padding: 0; }
   .profiles li { display: flex; align-items: center; justify-content: space-between; min-height: 34px; }
@@ -146,5 +99,4 @@
   .imp { padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); }
   .imp:hover { background: var(--hover); }
   .about { color: var(--muted); font-size: 12px; line-height: 1.6; word-break: break-all; }
-  input[type="checkbox"] { accent-color: var(--accent); }
 </style>

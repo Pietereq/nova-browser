@@ -98,6 +98,10 @@ fn main() {
         "ext_close_popup",
         "ext_update_now",
         "ext_accept_update",
+        "theme_import_file",
+        "theme_export_file",
+        "theme_import_chrome",
+        "theme_import_crx",
     ]));
     // Custom manifest: Common Controls v6 + Windows 10/11 supportedOS (see the file for why).
     let attributes = attributes.windows_attributes(

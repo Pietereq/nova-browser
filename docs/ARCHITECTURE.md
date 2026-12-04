@@ -143,6 +143,14 @@ Errors are `AppError { code, message, field }`; storage/engine internals go to t
   loss, daily update checks. UI: `ExtensionStrip` (pins + puzzle), `ExtensionMenu`, `ExtensionConsent`,
   `ExtensionsPanel`.
 
+### Personalization (Stage 10, D-023)
+- Settings `appearance`: `preset`, `customTheme` (five colours), `customAccent`, `tint`, `tabDensity`, `tabStyle`,
+  `animationSpeed`, `backdrop` (+ Mica Alt, Acrylic). `Appearance::effective_theme()` gives light/dark for the Mica
+  variant and pages.
+- `src/lib/themes.ts` resolves the palette (presets, derived custom palette, accent text by WCAG contrast) and
+  `App.svelte` writes it to `:root` as CSS variables. `src-tauri/src/themes.rs`: `.novatheme` files and Chrome theme
+  colours (`nova-extensions::read_chrome_theme`).
+
 ## 1. Goals and non-goals
 
 **Goals (in priority order):** stability → security → performance → quality of UX → feature count.

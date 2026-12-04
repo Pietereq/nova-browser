@@ -37,6 +37,8 @@ import type { PageBlock } from "../bindings/PageBlock";
 import type { ExtensionView } from "../bindings/ExtensionView";
 import type { PendingInstall } from "../bindings/PendingInstall";
 import type { UpdateReport } from "../bindings/UpdateReport";
+import type { CustomTheme } from "../bindings/CustomTheme";
+import type { ImportedTheme } from "../bindings/ImportedTheme";
 import { toApiError } from "./errors";
 
 export { ApiError, toApiError } from "./errors";
@@ -221,3 +223,9 @@ export const onExtensionsChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen<null>("extensions://changed", () => handler());
 export const onExtensionPopup = (handler: (open: boolean) => void): Promise<UnlistenFn> =>
   listen<boolean>("extensions://popup", (e) => handler(e.payload));
+
+// ---- themes (D-023) ----
+export const themeImportFile = () => call<ImportedTheme | null>("theme_import_file");
+export const themeExportFile = (theme: CustomTheme, accent: string) => call<boolean>("theme_export_file", { theme, accent });
+export const themeImportChrome = (link: string) => call<ImportedTheme>("theme_import_chrome", { link });
+export const themeImportCrx = () => call<ImportedTheme | null>("theme_import_crx");

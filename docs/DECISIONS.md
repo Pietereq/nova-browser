@@ -327,3 +327,22 @@ blocking off and on on onet.pl, wp.pl, theguardian.com and cnn.com.
 
 **Details decided during the stage:** extensions belong to a profile (WebView2 installs them per profile, each with its
 own data). If an ad blocker extension is installed, NOVA says it has its own blocking but changes nothing by itself.
+
+## D-023 — Stage 10 personalization (2026-12-04)
+**Decisions (owner):**
+- **Themes:** six built-in themes, each with a dark and a light variant: Hα (D-013), Grafit, Las, Ocean, Papier,
+  Wysoki kontrast. Any accent colour, with its text colour chosen automatically (white or a dark tint, whichever
+  has the higher WCAG contrast). A custom theme from five base colours (background, panels, lines, text, secondary
+  text); the rest of the palette is derived. A custom theme is light or dark according to its background.
+- **Theme import:** a NOVA `.novatheme` file (JSON, colours only, validated) for export and import, plus the colours of
+  Chrome Web Store themes from a store link or a `.crx` file (signature checked as in D-022). Images are not used.
+- **Tabs:** density comfortable 34 px / compact 28 px; active tab filled (with the glowing marker), outline or minimal.
+- **Window:** a tint slider (0–90 %, default 45 %) for see-through backdrops, plus Mica Alt and Acrylic next to Mica
+  and solid. Pages and panels stay opaque.
+- **Later (owner):** everything in NOVA should become customizable (every colour and more). The owner wants to do that
+  at the end, after seeing the finished product. All colours therefore stay CSS variables.
+
+**Details decided during the stage:** animations normal / fast / off (Windows "reduce animations" still wins); the
+light/dark mode follows the effective theme everywhere (pages' `prefers-color-scheme`, Mica variant); an import
+replaces the custom theme slot; the presets are tested for WCAG contrast (text ≥ 7:1, secondary text ≥ 4.5:1,
+accent ≥ 3:1 against the sidebar); the settings warn when a chosen accent or custom text colour falls below that.
