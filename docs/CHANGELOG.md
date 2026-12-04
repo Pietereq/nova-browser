@@ -5,6 +5,11 @@ All notable changes to this project are documented here. Format based on Keep a 
 ## [Unreleased]
 
 ### Added
+- Stage 6a: import from other browsers (D-019). New crate `nova-import` finds Chrome, Edge, Brave, Opera/Opera GX
+  and Firefox profiles and reads their bookmarks (with folders) and history from temporary copies. Import wizard
+  (bookmarks panel "Importuj", Settings → Import danych): source, preview with counts, choice of data and NOVA
+  profile, report. Repeated imports add no duplicates. Bookmark folders: tree in the bookmarks panel, new folder,
+  rename, move (drag or "Przenieś do"), delete with confirmation. Profile migration 0002.
 - Stage 5b: split view (D-018). Two tabs side by side as one pair in the tab list ("Podziel z…" / "Zakończ podział"
   in the tab menu), draggable divider (also with the arrow keys), focus ring on the focused page, clicking into a page
   focuses it, the address bar and shortcuts act on the focused page, overlays cover both pages, the pair is saved with

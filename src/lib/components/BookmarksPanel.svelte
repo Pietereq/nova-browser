@@ -275,7 +275,7 @@
         <button class="plain" onclick={() => (deleting = null)}>Anuluj</button>
       {:else}
         <button class="open toggle" aria-expanded={isOpen} onclick={() => (expanded[f.id] = !isOpen)}>
-          <span class="chev" class:open={isOpen}><Icon name="chevron" /></span>
+          <span class="chev" class:rot={isOpen}><Icon name="chevron" /></span>
           <span class="fi"><Icon name="folder" /></span>
           <span class="title">{f.title}</span>
           <small>{n}</small>
@@ -378,7 +378,7 @@
   .toggle { flex-direction: row; align-items: center; gap: 6px; }
   .toggle small { color: var(--muted); font-size: 12px; margin-left: auto; padding-right: 6px; }
   .chev { display: grid; place-items: center; color: var(--muted); transition: rotate var(--dur) var(--ease); }
-  .chev.open { rotate: 90deg; }
+  .chev.rot { rotate: 90deg; }
   .chev :global(svg), .fi :global(svg) { width: 14px; height: 14px; }
   .fi { display: grid; place-items: center; color: var(--accent); }
   .title, .url { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -3,7 +3,7 @@
 > Status: **Stage 2 (foundation) implemented.** Sections 0 and 2 describe what exists; sections 4–7 are still the
 > design for later stages. Where the original Stage 0 design was changed, section 0 says so and why.
 
-## 0. As built after Stage 5b
+## 0. As built after Stage 6a
 
 | Piece | Where | State |
 |---|---|---|
@@ -13,7 +13,8 @@
 | Settings (typed, merge-patch, recovery), profiles | `crates/nova-data` | done |
 | WebView2 host: own controllers, profiles, events, favicons, page shortcuts | `crates/nova-engine` | done |
 | Tab model (pure, no engine): workspaces, groups, closed stack, split pairs | `crates/nova-tabs` | done (Stage 5b), 43 tests |
-| History, bookmarks, session, workspaces, clean-exit flag | `crates/nova-data` | done (Stage 5a) |
+| History, bookmarks (folder tree), session, workspaces, clean-exit flag | `crates/nova-data` | done (Stage 6a) |
+| Import: detect browsers/profiles, read bookmarks + history (temp copies) | `crates/nova-import` | done (Stage 6a); open tabs in 6b |
 | Browser state: tabs ↔ engine views, effects | `src-tauri/src/browser.rs` | done (Stage 4) |
 | Window chrome: frameless, custom caption buttons + Snap Layouts | `src-tauri/src/window_chrome.rs` | done (Stage 3) |
 | Svelte UI shell (Hα, two layouts, overlays, settings, tabs, history, bookmarks) | `src/` | done |

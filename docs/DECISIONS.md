@@ -218,3 +218,21 @@ as the fallback if a live page under a non-modal overlay is ever required.
   No shortcut and no drag-onto-page (that would need a snapshot overlay during every tab drag).
 - **Focus:** the active tab is the focused half; the address bar, back/forward, bookmarks and shortcuts act on it.
   Clicking into the other page moves the focus there.
+
+## D-019 — Stage 6 import scope (2026-12-04)
+**Decisions (owner):**
+- **Bookmark folders.** Bookmarks become a tree (profile migration 0002: `bookmark_folders`, `bookmarks.folder_id`).
+  One bookmark per URL stays. Inside a folder, subfolders are listed before bookmarks. At most 16 levels; deeper
+  imported folders are flattened into level 16. Deleting a folder deletes its contents after a confirmation.
+- **Import targets.** The wizard picks the NOVA profile (default: the current one). Bookmarks go into a top-level
+  folder "Z <browser> (<profile>)"; folders are merged by name and URLs already bookmarked are skipped, so importing
+  again adds nothing. History is merged: new visits are added, visits already known (same page, same time) are not.
+- **Split in two:** 6a = folders, bookmarks, history, wizard (own report); 6b = open tabs (Chromium SNSS best-effort,
+  Firefox `jsonlz4` with the new `lz4_flex` crate, approved), opened in a new workspace named after the source.
+- **Sources:** Chrome, Edge, Brave (`%LOCALAPPDATA%`), Opera and Opera GX (`%APPDATA%`, best-effort), Firefox
+  (`profiles.ini`). The UI chooses a source by id; paths never come from the UI.
+- **Safety:** source files are only read; SQLite files (with `-wal`/`-journal`) are copied to a private temp folder
+  and only the copy is opened, then deleted. Only `http`/`https` pages are imported. Passwords stay CSV-only (D-006).
+- **Testing on real profiles:** the owner allowed reading this computer's real Chrome and Edge profiles in tests
+  (`--selftest-phase=import-real`), into an in-memory database, reporting counts and timings only.
+

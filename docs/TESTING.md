@@ -92,6 +92,27 @@ compared with Rust's own `pane_rect` (tolerance 2 px).
 | Another tab shows one page; back to the pair shows both | pass |
 | Saved in the session with its ratio; ending the split leaves one page | pass |
 
+Stage 6a import checks (sample profiles written by `nova_import::sample`, never the user's browsers; captures in
+`test-results/stage6-ui/`). 49 checks in total.
+
+| Check | Stage 6a result (3 runs) |
+|---|---|
+| Sample Chrome and Firefox profiles detected (debug-only `NOVA_IMPORT_LOCAL/ROAMING` override) | pass |
+| Wizard (source → preview → Importuj) imports bookmarks with folders and history into the current profile | pass |
+| Importing the same profile again adds nothing | pass |
+
+Run 1 of the full gate had one failure in Stage 5b ("focusing the other page"): the check needs NOVA to be the foreground
+window. It passed in the next 3 runs; it is a known environment dependency, not a regression.
+
+Real profiles (`nova-browser.exe --selftest-phase=import-real`, owner's consent, D-019) read this computer's Chrome
+and Edge profiles into an in-memory database and write counts only to `test-results/stage6-import-real.json`.
+Stage 6a: 2 profiles, history read and imported twice (second import added 0 visits); neither profile has a
+`Bookmarks` file, so real bookmark files are covered by the sample formats only.
+
+Format unit tests (`crates/nova-import/tests/samples.rs`): Chromium `Local State` / `Bookmarks` / `History`, missing
+profile folders, damaged JSON and database (reported, never hidden), Opera old and new layout, Firefox `profiles.ini`
+(paths outside the folder rejected) and `places.sqlite` read while its WAL is still open.
+
 Crash recovery (`scripts/crash-test.ps1`, part of `check.ps1 -SelfTest`): phase 1 opens 3 pages in 2 workspaces
 with a group and (Stage 5b) a split, and saves the session, the script kills the process (`Stop-Process -Force`), phase 2 checks the crash
 flag, the restored tabs/workspaces/group/split, that only the shown pair got views (lazy), and clicks the notice's
