@@ -3,6 +3,7 @@ import type { AdblockSettings } from "./AdblockSettings";
 import type { AdvancedSettings } from "./AdvancedSettings";
 import type { Appearance } from "./Appearance";
 import type { Arrangement } from "./Arrangement";
+import type { KeyBindings } from "./KeyBindings";
 import type { NewTabSettings } from "./NewTabSettings";
 import type { PerformanceSettings } from "./PerformanceSettings";
 import type { PrivacySettings } from "./PrivacySettings";
@@ -20,4 +21,8 @@ arrangement: Arrangement,
 /**
  * User CSS for NOVA's own interface (D-027).
  */
-advanced: AdvancedSettings, };
+advanced: AdvancedSettings, 
+/**
+ * Changed keyboard shortcuts (D-028).
+ */
+keys: KeyBindings, };

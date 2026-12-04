@@ -258,7 +258,7 @@ ${h.url}` : ""}`}
     {/each}
     {#if drag?.moved && !drag.pinned && drag.before === null}<span class="drop"></span>{/if}
   </div>
-  <button class="row new" class:compact onclick={() => shell.newTab()} title="Nowa karta (Ctrl+T)">
+  <button class="row new" class:compact onclick={() => shell.newTab()} title={`Nowa karta${shell.keyHint("newTab")}`}>
     <Icon name="plus" />{#if !compact}<span class="t">Nowa karta</span>{/if}
   </button>
 </div>

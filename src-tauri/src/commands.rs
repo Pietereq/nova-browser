@@ -103,6 +103,9 @@ pub async fn settings_update(
     let old = previous.appearance.clone();
     let s = core.update_settings(&patch)?;
     crate::adblock::on_settings(&app, &previous.adblock);
+    if previous.keys != s.keys {
+        crate::browser::apply_keys(&s.keys);
+    }
     if previous.performance != s.performance {
         crate::browser::apply_performance(&s.performance);
         // A smaller budget unloads the least recently used tabs now.
@@ -520,6 +523,24 @@ pub async fn history_list(
 ) -> AppResult<Vec<HistoryEntry>> {
     let db = core.profile_db(profile_id)?;
     Ok(history::recent(&db, before, HISTORY_PAGE)?)
+}
+
+/// Most visited pages, for the new tab card (D-028).
+#[tauri::command]
+pub async fn history_top(core: State<'_, AppCore>, profile_id: Uuid, limit: u32) -> AppResult<Vec<HistoryEntry>> {
+    let db = core.profile_db(profile_id)?;
+    Ok(history::top(&db, limit.min(24))?)
+}
+
+/// The note and task list of the new tab cards (D-028).
+#[tauri::command]
+pub async fn widgets_get(core: State<'_, AppCore>) -> AppResult<nova_data::widgets::WidgetData> {
+    Ok(nova_data::widgets::get(core.db())?)
+}
+
+#[tauri::command]
+pub async fn widgets_set(core: State<'_, AppCore>, data: nova_data::widgets::WidgetData) -> AppResult<()> {
+    Ok(nova_data::widgets::set(core.db(), &data)?)
 }
 
 #[tauri::command]

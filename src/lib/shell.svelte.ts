@@ -27,7 +27,7 @@ import type { ReaderDoc } from "./bindings/ReaderDoc";
 import { fileName } from "./downloads";
 import { LookHistory, lookOf, sameLook, scheduledMode } from "./look";
 import { blockMessage } from "./messages";
-import { shortcutFor } from "./shortcuts";
+import { chordLabel, chordsOf, shortcutFor, type KeyId } from "./shortcuts";
 import { resolve, type Mode, type Palette } from "./themes";
 
 export type OverlayKind =
@@ -494,9 +494,21 @@ class Shell {
     else await this.switchOverlay("history");
   }
 
+  /** " (Ctrl+D)": the current shortcut of a command for tooltips, or "" when it has none (D-028). */
+  keyHint(id: KeyId): string {
+    const label = this.keyLabel(id);
+    return label ? ` (${label})` : "";
+  }
+
+  /** "Ctrl+D", or "" when the command has no shortcut. */
+  keyLabel(id: KeyId): string {
+    const c = chordsOf(this.settings?.keys, id)[0];
+    return c ? chordLabel(c) : "";
+  }
+
   /** Window-level keydown while the UI has focus. */
   onKeydown(e: KeyboardEvent) {
-    const s = shortcutFor(e);
+    const s = shortcutFor(e, this.settings?.keys);
     if (!s) return;
     e.preventDefault();
     if ("tab" in s) void this.tabShortcut(s.tab);

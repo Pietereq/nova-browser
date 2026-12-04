@@ -152,8 +152,8 @@
       type="button"
       class="star"
       class:on={shell.overlay === "logins"}
-      aria-label="Zapisane loginy (Ctrl+Shift+L)"
-      title="Zapisane loginy (Ctrl+Shift+L)"
+      aria-label={`Zapisane loginy${shell.keyHint("passwords")}`}
+      title={`Zapisane loginy${shell.keyHint("passwords")}`}
       onclick={() => shell.openLogins(anchor())}
     >
       <Icon name="key" />
@@ -166,8 +166,8 @@
       class="star"
       class:on={shell.activeBookmarked}
       aria-pressed={shell.activeBookmarked}
-      aria-label={shell.activeBookmarked ? "Usuń z zakładek (Ctrl+D)" : "Dodaj do zakładek (Ctrl+D)"}
-      title={shell.activeBookmarked ? "Usuń z zakładek (Ctrl+D)" : "Dodaj do zakładek (Ctrl+D)"}
+      aria-label={`${shell.activeBookmarked ? "Usuń z zakładek" : "Dodaj do zakładek"}${shell.keyHint("bookmark")}`}
+      title={`${shell.activeBookmarked ? "Usuń z zakładek" : "Dodaj do zakładek"}${shell.keyHint("bookmark")}`}
       onclick={() => shell.toggleBookmark()}
     >
       <Icon name={shell.activeBookmarked ? "starFill" : "star"} />

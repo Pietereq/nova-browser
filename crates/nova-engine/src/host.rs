@@ -21,7 +21,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::util::{take_pwstr, take_pwstr_secret};
-use crate::{shortcut_for, Bounds, ColorScheme, EngineError, EngineEvent, HistoryAction, ProfileSpec, Result, ViewId};
+use crate::{active_shortcut, Bounds, ColorScheme, EngineError, EngineEvent, HistoryAction, ProfileSpec, Result, ViewId};
 use crate::{FilterStats, RequestFilter, RequestInfo, ResourceKind};
 
 mod downloads;
@@ -1074,7 +1074,7 @@ fn configure(
             &mut token,
         )?;
 
-        // App shortcuts must work while the page has focus. Only the keys in `shortcut_for` are taken;
+        // App shortcuts must work while the page has focus. Only the keys of the keymap (`active_shortcut`) are taken;
         // everything else (including WebView2's own reload/back/find/zoom keys) passes through untouched.
         let s = sink.clone();
         controller.add_AcceleratorKeyPressed(
@@ -1091,7 +1091,7 @@ fn configure(
                 let (ctrl, shift, alt) = (down(0x11), down(0x10), down(0x12));
                 // AltGr (right Alt, reported as Ctrl+Alt) types characters such as ą or @: never a shortcut.
                 let alt_gr = down(0xA5);
-                if let Some(shortcut) = shortcut_for(vk, ctrl, shift, alt).filter(|_| !alt_gr) {
+                if let Some(shortcut) = active_shortcut(vk, ctrl, shift, alt).filter(|_| !alt_gr) {
                     args.SetHandled(true)?;
                     s(EngineEvent::Shortcut { view: id, shortcut });
                 }

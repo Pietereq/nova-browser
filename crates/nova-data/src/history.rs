@@ -103,6 +103,17 @@ pub fn recent(db: &Database, before: Option<i64>, limit: u32) -> Result<Vec<Hist
     Ok(out)
 }
 
+/// Pages visited most often, then most recently (the "top sites" card, D-028).
+pub fn top(db: &Database, limit: u32) -> Result<Vec<HistoryEntry>> {
+    let conn = db.conn();
+    let mut stmt = conn.prepare(
+        "SELECT id, url, title, visit_count, last_visit FROM history_urls
+         ORDER BY visit_count DESC, last_visit DESC LIMIT ?1",
+    )?;
+    let out = stmt.query_map(params![limit.min(MAX_RESULTS)], row)?.collect::<std::result::Result<_, _>>()?;
+    Ok(out)
+}
+
 /// Removes one page and all its visits.
 pub fn delete(db: &Database, id: i64) -> Result<()> {
     let n = db.conn().execute("DELETE FROM history_urls WHERE id = ?1", [id])?;

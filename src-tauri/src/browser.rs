@@ -45,6 +45,40 @@ pub fn set_sleep_after_secs(secs: u64) {
     SLEEP_AFTER_SECS.store(secs, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// The engine shortcut of a remappable command id (`nova_data::keys::DEFAULTS`).
+pub fn shortcut_of(id: &str) -> Option<Shortcut> {
+    Some(match id {
+        "newTab" => Shortcut::NewTab,
+        "closeTab" => Shortcut::CloseTab,
+        "reopenClosedTab" => Shortcut::ReopenClosedTab,
+        "nextTab" => Shortcut::NextTab,
+        "previousTab" => Shortcut::PreviousTab,
+        "focusAddress" => Shortcut::FocusAddress,
+        "bookmark" => Shortcut::Bookmark,
+        "history" => Shortcut::History,
+        "searchTabs" => Shortcut::SearchTabs,
+        "passwords" => Shortcut::Passwords,
+        "palette" => Shortcut::Palette,
+        "downloads" => Shortcut::Downloads,
+        "reader" => Shortcut::Reader,
+        "focusMode" => Shortcut::FocusMode,
+        _ => return None,
+    })
+}
+
+/// Hands the user's changed shortcuts to the engine, which takes them while a page has focus (D-028).
+pub fn apply_keys(keys: &nova_data::keys::KeyBindings) {
+    let map = keys
+        .overrides()
+        .into_iter()
+        .filter_map(|(id, chord)| {
+            let chord = chord.map(|c| nova_engine::Chord { ctrl: c.ctrl, shift: c.shift, alt: c.alt, vk: c.vk() });
+            Some((shortcut_of(id)?, chord))
+        })
+        .collect();
+    nova_engine::set_keymap(map);
+}
+
 /// Applies the performance settings (live-tab budget, background sleep).
 pub fn apply_performance(p: &nova_data::settings::PerformanceSettings) {
     set_live_budget(p.live_tabs as usize);
@@ -964,6 +998,18 @@ fn focus_ui(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keymap_defaults_match_the_engine() {
+        // nova_data::keys::DEFAULTS is what the settings UI shows; the engine must fire exactly those chords.
+        for (id, chords) in nova_data::keys::DEFAULTS {
+            let shortcut = shortcut_of(id).unwrap_or_else(|| panic!("{id} has no engine shortcut"));
+            for text in chords {
+                let c = nova_data::keys::Chord::parse(text).unwrap();
+                assert_eq!(nova_engine::shortcut_for(c.vk(), c.ctrl, c.shift, c.alt), Some(shortcut), "{text}");
+            }
+        }
+    }
 
     fn p() -> Uuid {
         Uuid::from_u128(7)
