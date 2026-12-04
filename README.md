@@ -4,8 +4,11 @@ A fast, private, fully customizable desktop browser for Windows 11, written in R
 already ships with Windows (WebView2), with its own window, tabs, workspaces, password vault, ad blocker and
 extension support around it.
 
-> **Status:** personal project in active development (stages 1–12b done, see the [roadmap](docs/ROADMAP.md)). There is
-> no installer or release yet. Interface language: Polish.
+> **Status:** version 1.0 (stages 1–12b done, see the [roadmap](docs/ROADMAP.md)). Interface language: Polish.
+
+**Download:** [NOVA 1.0 for Windows 11 x64](https://github.com/Pietereq/nova-browser/releases/latest). It is a single
+`.exe` in a zip, with no installer. Unpack it anywhere and run `nova-browser.exe`. Your data is kept in
+`%LOCALAPPDATA%\dev.novabrowser.app`. The program is not code-signed, so Windows SmartScreen may warn on first start.
 
 ![NOVA with the Dostosuj (customize) drawer open](docs/images/customize-drawer.png)
 

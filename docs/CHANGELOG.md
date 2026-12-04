@@ -4,6 +4,10 @@ All notable changes to this project are documented here. Format based on Keep a 
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-04
+
+First public release: everything from stages 1-12b below.
+
 ### Added
 - Stage 12b: customization (D-026). "Dostosuj" drawer with ready-made styles; sidebar on the left or right; corners,
   interface font and size, close-button visibility; show or hide every toolbar button and sidebar section; new-tab

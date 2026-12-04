@@ -1,6 +1,6 @@
 [package]
 name = "nova-extensions"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 description = "Chrome extension packages for NOVA: CRX3 verification, unpacking, manifests, permissions, update checks (D-022)."
 license.workspace = true
