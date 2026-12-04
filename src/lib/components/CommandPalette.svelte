@@ -40,6 +40,8 @@
     ["Hasła", "passwords sejf loginy", () => shell.switchOverlay("passwords")],
     ["Rozszerzenia", "extensions dodatki puzzle", () => shell.switchOverlay("extensions")],
     ["Ustawienia", "settings opcje preferencje", () => shell.switchOverlay("settings")],
+    ["Dostosuj wygląd", "customize kolory uklad motyw przyciski wyglad personalizacja", () => shell.switchOverlay("customize")],
+    [shell.sidebarRight ? "Pasek boczny z lewej" : "Pasek boczny z prawej", "sidebar strona prawa lewa", then(() => shell.updateSettings({ appearance: { sidebarSide: shell.sidebarRight ? "left" : "right" } }))],
     ["Importuj z innej przeglądarki", "import chrome edge firefox", () => shell.switchOverlay("import")],
     ["Nowy obszar roboczy", "workspace przestrzen", then(() => shell.openWorkspaceEditor({ mode: "create" }))],
     ["Podziel widok z nową kartą", "split view obok", then(() => page && shell.splitWith(page.id, null)), !page || !!shell.splitOf(page.id)],

@@ -15,6 +15,7 @@ mod downloads;
 mod error;
 mod extensions;
 mod logging;
+mod look;
 mod os;
 mod paths;
 mod reader;
@@ -152,6 +153,9 @@ pub fn run() {
             downloads::downloads_clear,
             themes::theme_import_file,
             themes::theme_export_file,
+            look::look_export_file,
+            look::look_import_file,
+            look::look_reset,
             themes::theme_import_chrome,
             themes::theme_import_crx,
             extensions::ext_accept_update,

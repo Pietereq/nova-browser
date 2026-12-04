@@ -9,7 +9,7 @@
   import WorkspaceBar from "./WorkspaceBar.svelte";
 
   const vertical = $derived(shell.layout === "vertical");
-  const capsHere = $derived(vertical && shell.captionPlacement === "sidebar");
+  const capsHere = $derived(vertical && (shell.captionPlacement === "sidebar" || shell.sidebarRight));
 
   // Collapsed rail: hovering opens the full panel above the page (snapshot overlay, D-014).
   let hoverTimer = 0;
@@ -33,25 +33,30 @@
     {#if capsHere}<CaptionButtons vertical={shell.collapsed} />{/if}
   </div>
   {#if vertical && !shell.collapsed}<AddressBar />{/if}
-  {#if !shell.collapsed}<div class="label">Karty{#if vertical}<ExtensionStrip />{/if}</div>{/if}
+  {#if !shell.collapsed && (shell.show?.tabsLabel !== false || (vertical && shell.show?.extensions !== false))}
+    <div class="label">{#if shell.show?.tabsLabel !== false}Karty{/if}{#if vertical && shell.show?.extensions !== false}<ExtensionStrip />{/if}</div>
+  {/if}
   <TabList compact={shell.collapsed} />
   <div class="spacer" data-tauri-drag-region></div>
-  <WorkspaceBar compact={shell.collapsed} />
+  {#if shell.show?.workspaces !== false}<WorkspaceBar compact={shell.collapsed} />{/if}
   <div class="foot" class:stack={shell.collapsed}>
     <button class="profile" onclick={() => shell.openOverlay("settings")} aria-label="Profil i ustawienia" title={`Profil obszaru: ${shell.activeProfile?.name ?? "?"}`}>
       <span class="dot" style:background={shell.activeProfile?.color ?? "var(--accent)"}>{(shell.activeProfile?.name ?? "?")[0]}</span>
       {#if !shell.collapsed}<span class="pname">{shell.activeProfile?.name ?? "Profil"}</span>{/if}
     </button>
-    <button class="icon-btn" aria-label="Historia (Ctrl+H)" title="Historia (Ctrl+H)" onclick={() => shell.openOverlay("history")}><Icon name="clock" /></button>
+    {#if shell.show?.history !== false}<button class="icon-btn" aria-label="Historia (Ctrl+H)" title="Historia (Ctrl+H)" onclick={() => shell.openOverlay("history")}><Icon name="clock" /></button>{/if}
+    {#if shell.show?.downloads !== false || shell.activeDownloads.length}
     <button class="icon-btn dl" class:busy={shell.activeDownloads.length > 0} aria-label={shell.activeDownloads.length ? `Pobrane (Ctrl+J), trwa: ${shell.activeDownloads.length}` : "Pobrane (Ctrl+J)"} title="Pobrane (Ctrl+J)" onclick={() => shell.openOverlay("downloads")}>
       <Icon name="download" />
       {#if shell.activeDownloads.length}
         <svg class="ring" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" pathLength="100" stroke-dasharray={shell.downloadProgress === null ? "25 75" : `${Math.max(4, shell.downloadProgress * 100)} 100`} class:spin={shell.downloadProgress === null} /></svg>
       {/if}
     </button>
-    <button class="icon-btn" aria-label="Zakładki" title="Zakładki" onclick={() => shell.openOverlay("bookmarks")}><Icon name="star" /></button>
-    <button class="icon-btn" aria-label="Hasła" title="Hasła" onclick={() => shell.openOverlay("passwords")}><Icon name="key" /></button>
-    <button class="icon-btn" aria-label="Ustawienia" title="Ustawienia" onclick={() => shell.openOverlay("settings")}><Icon name="settings" /></button>
+    {/if}
+    {#if shell.show?.bookmarks !== false}<button class="icon-btn" aria-label="Zakładki" title="Zakładki" onclick={() => shell.openOverlay("bookmarks")}><Icon name="star" /></button>{/if}
+    {#if shell.show?.passwords !== false}<button class="icon-btn" aria-label="Hasła" title="Hasła" onclick={() => shell.openOverlay("passwords")}><Icon name="key" /></button>{/if}
+    <button class="icon-btn" aria-label="Dostosuj wygląd" title="Dostosuj wygląd" onclick={() => shell.openOverlay("customize")}><Icon name="brush" /></button>
+    {#if shell.show?.settings !== false}<button class="icon-btn" aria-label="Ustawienia" title="Ustawienia" onclick={() => shell.openOverlay("settings")}><Icon name="settings" /></button>{/if}
     <button class="icon-btn" aria-label={shell.collapsed ? "Rozwiń pasek boczny" : "Zwiń pasek boczny"} onclick={toggle}>
       <Icon name="sidebar" />
     </button>
@@ -65,7 +70,9 @@
   .drag { flex: 1; align-self: stretch; }
   .label { color: var(--muted); font-size: 12px; padding: 6px 2px 0 8px; display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
   .spacer { flex: 1; }
-  .foot { display: flex; align-items: center; gap: 4px; }
+  .foot { display: flex; align-items: center; gap: 0; flex-wrap: wrap; }
+  .foot:not(.stack) .icon-btn { width: 28px; }
+  .foot:not(.stack) .profile { min-width: 40px; }
   .dl { position: relative; }
   .dl.busy { color: var(--accent); }
   .ring { position: absolute; inset: 2px; width: calc(100% - 4px); height: calc(100% - 4px); rotate: -90deg; pointer-events: none; }

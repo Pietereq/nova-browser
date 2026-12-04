@@ -51,6 +51,16 @@
 /* Tab rows (D-023): density. */
 :root[data-tab-density="compact"] { --tab-h: 28px; }
 @media (prefers-reduced-motion: reduce) { :root { --dur: 0s; } }
+/* Customization (D-026). Corners scale every radius token. */
+:root[data-corners="sharp"] { --radius-tab: 2px; --radius-field: 3px; --radius-panel: 4px; }
+:root[data-corners="round"] { --radius-tab: 12px; --radius-field: 16px; --radius-panel: 20px; }
+/* Interface font: fonts that ship with Windows 11. */
+:root[data-font="narrow"] { --font: Bahnschrift, "Segoe UI", sans-serif; --font-text: Bahnschrift, "Segoe UI", sans-serif; }
+:root[data-font="serif"] { --font: Georgia, "Times New Roman", serif; --font-text: Georgia, "Times New Roman", serif; }
+:root[data-font="mono"] { --font: "Cascadia Mono", Consolas, monospace; --font-text: "Cascadia Mono", Consolas, monospace; }
+/* Interface size: the sidebar and the top bar are zoomed as a whole (pages are not affected). */
+:root[data-text-size="small"] { --ui-zoom: 0.9; }
+:root[data-text-size="large"] { --ui-zoom: 1.15; }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; }

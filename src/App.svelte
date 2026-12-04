@@ -28,11 +28,17 @@
     root.dataset.speed = a?.animationSpeed ?? "normal";
     root.dataset.tabDensity = a?.tabDensity ?? "comfortable";
     root.dataset.tabStyle = a?.tabStyle ?? "filled";
+    // Customization (D-026): corners, interface font and text size, tab close buttons.
+    root.dataset.corners = a?.corners ?? "normal";
+    root.dataset.font = a?.font ?? "system";
+    root.dataset.textSize = a?.textSize ?? "normal";
+    root.dataset.closeButton = a?.closeButton ?? "hover";
     root.style.setProperty("--tint", `${a?.tint ?? 45}%`);
     if (shell.palette) for (const [k, v] of Object.entries(cssVars(shell.theme, shell.palette))) root.style.setProperty(k, v);
   });
 
-  const strip = $derived(shell.layout === "vertical" && shell.captionPlacement === "abovePage");
+  // With the sidebar on the right the caption buttons always sit in it, i.e. in the window's top-right corner.
+  const strip = $derived(shell.layout === "vertical" && shell.captionPlacement === "abovePage" && !shell.sidebarRight);
 
   // Sidebar resize: live width while dragging, persisted once on release.
   let dragWidth = $state<number | null>(null);
@@ -45,7 +51,8 @@
     el.setPointerCapture(e.pointerId);
     const startX = e.clientX;
     const startW = shell.sidebarWidth;
-    const move = (m: PointerEvent) => (dragWidth = clamp(startW + m.clientX - startX));
+    const dir = shell.sidebarRight ? -1 : 1;
+    const move = (m: PointerEvent) => (dragWidth = clamp(startW + dir * (m.clientX - startX)));
     const up = async () => {
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
@@ -61,14 +68,15 @@
   function resizeKey(e: KeyboardEvent) {
     if (shell.collapsed || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
     e.preventDefault();
-    void shell.updateSettings({ sidebar: { width: clamp(shell.sidebarWidth + (e.key === "ArrowRight" ? 16 : -16)) } });
+    const grow = (e.key === "ArrowRight") !== shell.sidebarRight;
+    void shell.updateSettings({ sidebar: { width: clamp(shell.sidebarWidth + (grow ? 16 : -16)) } });
   }
 </script>
 
 <svelte:window onkeydown={(e) => shell.onKeydown(e)} onpointerdown={() => shell.closeExtPopup()} />
 
 {#if shell.settings}
-  <div class="app {shell.layout}" style:--sidebar-w={width}>
+  <div class="app {shell.layout}" class:right={shell.sidebarRight} style:--sidebar-w={width}>
     {#if shell.layout === "topBar"}<header class="top"><TopBar /></header>{/if}
     <div class="side">
       <Sidebar />
@@ -109,9 +117,15 @@
   }
   .app.topBar { grid-template-rows: var(--topbar-h) minmax(0, 1fr); }
   .top { grid-column: 1 / -1; min-width: 0; }
+  /* Sidebar on the right (D-026): the page column comes first. */
+  .app.right { grid-template-columns: minmax(0, 1fr) var(--sidebar-w); }
+  .app.right .side { grid-column: 2; grid-row: -2; }
+  .app.right .main { grid-column: 1; grid-row: -2; padding: 8px 0 8px 8px; }
+  .app.right .resize { right: auto; left: -3px; }
   .side { position: relative; min-width: 0; min-height: 0; }
+  .side > :global(.sidebar), .top > :global(*) { zoom: var(--ui-zoom, 1); }
   .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 8px 8px 8px 0; }
-  .main.strip, .topBar .main { padding-top: 0; }
+  .main.strip, .topBar .main, .app.right .main.strip, .app.right.topBar .main { padding-top: 0; }
   .main > :global(.slot) { flex: 1; }
   .resize { position: absolute; top: 0; bottom: 0; right: -3px; width: 6px; cursor: col-resize; z-index: 2; }
   .resize:hover, .resize:focus-visible { background: color-mix(in srgb, var(--accent) 40%, transparent); outline: none; }

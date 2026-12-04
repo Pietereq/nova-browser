@@ -28,6 +28,8 @@ pub struct Settings {
     pub vault: VaultSettings,
     pub adblock: AdblockSettings,
     pub performance: PerformanceSettings,
+    pub toolbar: ToolbarSettings,
+    pub new_tab: NewTabSettings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -181,6 +183,62 @@ pub enum AnimationSpeed {
     Fast,
 }
 
+/// Which side of the window the sidebar sits on (D-026).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum SidebarSide {
+    Left,
+    Right,
+}
+
+/// Corner rounding of tabs, fields and panels (D-026).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum Corners {
+    Sharp,
+    Normal,
+    Round,
+}
+
+/// Typeface of NOVA's own interface (pages keep theirs). Only fonts that ship with Windows 11 (D-026).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum UiFont {
+    /// Segoe UI Variable.
+    System,
+    /// Bahnschrift.
+    Narrow,
+    /// Georgia.
+    Serif,
+    /// Cascadia Mono / Consolas.
+    Mono,
+}
+
+/// Interface text size (D-026).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum UiTextSize {
+    Small,
+    Normal,
+    Large,
+}
+
+/// When a tab shows its close button (D-026).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum CloseButton {
+    /// On the hovered and the active tab.
+    Hover,
+    Always,
+    /// Never (close with the middle button, Ctrl+W or the tab menu).
+    Never,
+}
+
 pub const TINT_MAX: u32 = 90;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -204,6 +262,11 @@ pub struct Appearance {
     pub tab_density: TabDensity,
     pub tab_style: TabStyle,
     pub animation_speed: AnimationSpeed,
+    pub sidebar_side: SidebarSide,
+    pub corners: Corners,
+    pub font: UiFont,
+    pub text_size: UiTextSize,
+    pub close_button: CloseButton,
 }
 
 impl Appearance {
@@ -299,6 +362,91 @@ impl Default for PerformanceSettings {
     }
 }
 
+/// Which buttons and sections are shown (D-026). Everything they open stays reachable from the command palette
+/// (Ctrl+K) and keyboard shortcuts, so hiding a button never hides a feature.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+#[ts(export)]
+pub struct ToolbarSettings {
+    pub forward: bool,
+    pub reload: bool,
+    pub reader: bool,
+    pub shield: bool,
+    pub logins: bool,
+    pub bookmark_star: bool,
+    pub extensions: bool,
+    pub tabs_label: bool,
+    pub workspaces: bool,
+    pub history: bool,
+    pub downloads: bool,
+    pub bookmarks: bool,
+    pub passwords: bool,
+    pub settings: bool,
+}
+
+impl Default for ToolbarSettings {
+    fn default() -> Self {
+        Self {
+            forward: true,
+            reload: true,
+            reader: true,
+            shield: true,
+            logins: true,
+            bookmark_star: true,
+            extensions: true,
+            tabs_label: true,
+            workspaces: true,
+            history: true,
+            downloads: true,
+            bookmarks: true,
+            passwords: true,
+            settings: true,
+        }
+    }
+}
+
+/// Background of the new-tab page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum NewTabBackground {
+    /// The theme's page colour.
+    Theme,
+    /// A soft gradient from the accent colour.
+    Accent,
+    /// `NewTabSettings::color`.
+    Color,
+}
+
+/// The page shown in an empty tab (D-026).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+#[ts(export)]
+pub struct NewTabSettings {
+    /// Heading; empty = no heading.
+    pub greeting: String,
+    pub clock: bool,
+    /// Tiles with the first bookmarks.
+    pub shortcuts: bool,
+    pub background: NewTabBackground,
+    /// `#rrggbb`, used when `background` is `Color`.
+    pub color: String,
+}
+
+impl Default for NewTabSettings {
+    fn default() -> Self {
+        Self {
+            greeting: "Dokąd dziś?".into(),
+            clock: false,
+            shortcuts: true,
+            background: NewTabBackground::Theme,
+            color: "#22314a".into(),
+        }
+    }
+}
+
+pub const GREETING_MAX: usize = 60;
+
 pub const LIVE_TABS_MIN: u32 = 2;
 pub const LIVE_TABS_MAX: u32 = 16;
 pub const SLEEP_AFTER_MAX_MINUTES: u32 = 240;
@@ -320,6 +468,8 @@ impl Default for Settings {
             vault: VaultSettings::default(),
             adblock: AdblockSettings::default(),
             performance: PerformanceSettings::default(),
+            toolbar: ToolbarSettings::default(),
+            new_tab: NewTabSettings::default(),
         }
     }
 }
@@ -339,6 +489,11 @@ impl Default for Appearance {
             tab_density: TabDensity::Comfortable,
             tab_style: TabStyle::Filled,
             animation_speed: AnimationSpeed::Normal,
+            sidebar_side: SidebarSide::Left,
+            corners: Corners::Normal,
+            font: UiFont::System,
+            text_size: UiTextSize::Normal,
+            close_button: CloseButton::Hover,
         }
     }
 }
@@ -379,6 +534,12 @@ impl Settings {
         }
         if !(1..=AUTOLOCK_MAX_MINUTES).contains(&self.vault.autolock_minutes) {
             return Err(DataError::invalid("vault.autolockMinutes", format!("must be 1–{AUTOLOCK_MAX_MINUTES}")));
+        }
+        if self.new_tab.greeting.chars().count() > GREETING_MAX || self.new_tab.greeting.chars().any(char::is_control) {
+            return Err(DataError::invalid("newTab.greeting", format!("at most {GREETING_MAX} characters")));
+        }
+        if !is_hex_color(&self.new_tab.color) {
+            return Err(DataError::invalid("newTab.color", "expected #rrggbb"));
         }
         let perf = &self.performance;
         if !(LIVE_TABS_MIN..=LIVE_TABS_MAX).contains(&perf.live_tabs) {
@@ -546,6 +707,10 @@ mod tests {
             json!({"performance": {"liveTabs": 1}}),
             json!({"performance": {"liveTabs": 17}}),
             json!({"performance": {"sleepAfterMinutes": 241}}),
+            json!({"newTab": {"color": "blue"}}),
+            json!({"newTab": {"greeting": "x".repeat(61)}}),
+            json!({"appearance": {"corners": "wavy"}}),
+            json!({"toolbar": {"teleport": true}}),
             json!({"search": {"urlTemplate": "http://evil.example/?q={query}"}}),
             json!({"search": {"urlTemplate": "https://example.com/"}}),
             json!("not an object"),
@@ -627,6 +792,25 @@ mod tests {
         let s = update(&db, &loaded, &serde_json::json!({"appearance": {"backdrop": "solid"}})).unwrap();
         assert_eq!(s.appearance.backdrop, Backdrop::Solid);
         assert!(update(&db, &s, &serde_json::json!({"appearance": {"backdrop": "glass"}})).is_err());
+    }
+
+    #[test]
+    fn customization_defaults_and_old_documents() {
+        let s = Settings::default();
+        assert_eq!((s.appearance.sidebar_side, s.appearance.corners), (SidebarSide::Left, Corners::Normal));
+        assert!(s.toolbar.downloads && s.toolbar.forward && s.new_tab.shortcuts);
+        // A Stage 12 document loads with the new defaults and accepts the new keys.
+        let old: Settings = serde_json::from_str(r##"{"schemaVersion":1,"performance":{"liveTabs":3}}"##).unwrap();
+        assert_eq!((old.performance.live_tabs, old.toolbar.clone()), (3, ToolbarSettings::default()));
+        let db = db();
+        let n = update(
+            &db,
+            &old,
+            &json!({"appearance": {"sidebarSide": "right", "font": "serif"}, "toolbar": {"history": false}, "newTab": {"greeting": ""}}),
+        )
+        .unwrap();
+        assert_eq!((n.appearance.sidebar_side, n.appearance.font), (SidebarSide::Right, UiFont::Serif));
+        assert!(!n.toolbar.history && n.toolbar.downloads && n.new_tab.greeting.is_empty());
     }
 
     #[test]

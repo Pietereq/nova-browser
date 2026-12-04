@@ -40,6 +40,8 @@ pub enum Phase {
     Extras,
     /// Only the Stage 12 checks (background sleep, live-tab setting).
     Performance,
+    /// Only the Stage 12b customization checks (layout, sizes, look file, screenshots).
+    Customize,
 }
 
 #[derive(Debug, Clone)]
@@ -66,6 +68,7 @@ impl Mode {
                     "personalization" => Some(Phase::Personalization),
                     "extras" => Some(Phase::Extras),
                     "performance" => Some(Phase::Performance),
+                    "customize" => Some(Phase::Customize),
                     _ => None,
                 };
             } else if let Some(d) = a.strip_prefix("--selftest-dir=") {
@@ -176,6 +179,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
         Phase::Personalization => return personalization_only(&app).await,
         Phase::Extras => return extras_only(&app).await,
         Phase::Performance => return performance_only(&app).await,
+        Phase::Customize => return customize_only(&app).await,
     }
     let mut r = Report(vec![]);
     let started = Instant::now();
@@ -359,6 +363,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
     personalization_checks(&app, &mut r, main_hwnd).await;
     extras_checks(&app, &mut r, main_hwnd).await;
     performance_checks(&app, &mut r).await;
+    customize_checks(&app, &mut r, main_hwnd).await;
 
     finish(&app, r, started, "stage2-selftest.json").await;
 }
@@ -2613,6 +2618,153 @@ async fn performance_checks(app: &AppHandle, r: &mut Report) {
     crate::browser::apply_performance(&core.settings().performance);
     ui_eval(app, "window.__novaShell.startFresh()");
     sleep(1000).await;
+}
+
+// ---- Stage 12b: customization (D-026) ----
+
+async fn customize_only(app: &AppHandle) {
+    let started = Instant::now();
+    let mut r = Report(vec![]);
+    let ok = wait_ui(app).await;
+    r.step("ipc: UI ready", Some(ok), json!({}));
+    let main_hwnd = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize).unwrap_or(0);
+    sleep(1500).await;
+    customize_checks(app, &mut r, main_hwnd).await;
+    finish(app, r, started, "stage12b-customize.json").await;
+}
+
+/// Window captures of NOVA's own window for the customization report and the README.
+fn shot12b(main_hwnd: isize, name: &str) -> String {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("test-results").join("stage12b-ui");
+    let _ = std::fs::create_dir_all(&dir);
+    diag::capture_window(main_hwnd, &dir.join(format!("{name}.png"))).unwrap_or_else(|e| e)
+}
+
+async fn customize_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
+    let core = app.state::<AppCore>();
+    let scale = app.get_webview_window("main").and_then(|w| w.scale_factor().ok()).unwrap_or(1.0);
+    let px = |css: f64| (css * scale).round() as i32;
+    let near = |a: i32, b: i32| (a - b).abs() <= 2;
+    let find = |cls: &str| diag::child_windows(main_hwnd).into_iter().find(|c| c.class == cls && c.visible);
+    let set = |patch: &str| ui_eval(app, &format!("window.__novaShell.updateSettings({patch})"));
+    let mut shots = vec![];
+    let Some(client) = find("WRY_WEBVIEW").map(|c| c.rect) else {
+        r.step("customize: UI webview found", Some(false), json!({}));
+        return;
+    };
+    let width = core.settings().sidebar.width as f64;
+
+    // Pages to look at, two of them bookmarked for the new-tab tiles.
+    ui_eval(app, "window.__novaShell.startFresh()");
+    sleep(1200).await;
+    for u in ["https://example.org/", "https://example.com/"] {
+        ui_eval(app, &format!("window.__novaShell.go('{u}')"));
+        until(15_000, || {
+            let b = core.browser();
+            b.strip.active_tab().is_some_and(|t| t.url.starts_with(u) && t.view.is_some()) && !b.active_loading()
+        })
+        .await;
+        sleep(400).await;
+        // Fresh profile in the selftest: the page is not bookmarked yet.
+        ui_eval(app, "window.__novaShell.toggleBookmark()");
+        sleep(400).await;
+        if u.contains(".org") {
+            ui_eval(app, "window.__novaShell.newTab()");
+            sleep(500).await;
+        }
+    }
+    sleep(600).await;
+    shots.push(shot12b(main_hwnd, "1-default"));
+
+    // 1. Sidebar on the right: the page fills the left part, the caption buttons sit in the top-right corner.
+    ui_eval(app, "window.__novaShell.notice = null"); // the bookmark notice would push the page down
+    set("{appearance: {sidebarSide: 'right'}}");
+    sleep(900).await;
+    let host = find("NovaContentHost").map(|c| c.rect);
+    let caps = find("NovaCaptionHit").map(|c| c.rect);
+    let want = (client.0 + px(8.0), client.1 + px(8.0), client.2 - px(width) - px(8.0), client.3 - px(16.0));
+    let host_ok =
+        host.is_some_and(|h| near(h.0, want.0) && near(h.1, want.1) && near(h.2, want.2) && near(h.3, want.3));
+    // The sidebar header keeps a small margin around its buttons.
+    let caps_ok = caps.is_some_and(|c| c.1 - client.1 <= px(10.0) && (client.0 + client.2) - (c.0 + c.2) <= px(10.0));
+    shots.push(shot12b(main_hwnd, "2-sidebar-right"));
+    r.step(
+        "customize: sidebar on the right (page left of it, caption buttons top-right)",
+        Some(host_ok && caps_ok),
+        json!({"host": format!("{host:?}"), "want": format!("{want:?}"), "caption": format!("{caps:?}")}),
+    );
+
+    // 2. Larger interface: the sidebar is zoomed and the caption hit area grows with the drawn buttons.
+    let normal_w = caps.map(|c| c.2).unwrap_or(0);
+    set("{appearance: {textSize: 'large'}}");
+    sleep(900).await;
+    let large_w = find("NovaCaptionHit").map(|c| c.rect.2).unwrap_or(0);
+    let ratio = if normal_w > 0 { large_w as f64 / normal_w as f64 } else { 0.0 };
+    shots.push(shot12b(main_hwnd, "3-large-right"));
+    r.step(
+        "customize: larger interface zooms the sidebar; caption hit area follows (×1.15)",
+        Some((ratio - 1.15).abs() < 0.05),
+        json!({"normal_w": normal_w, "large_w": large_w, "ratio": ratio}),
+    );
+
+    // 3. Ready-made looks and element options (captured for review): minimal style with sharp corners, classic
+    //    layout with the address bar on top, a light theme with round corners and a serif font.
+    set("{appearance: {sidebarSide: 'left', textSize: 'normal', corners: 'sharp', tabDensity: 'compact', tabStyle: 'minimal'}, toolbar: {forward: false, reader: false, logins: false, tabsLabel: false, history: false, bookmarks: false, passwords: false}}");
+    sleep(900).await;
+    shots.push(shot12b(main_hwnd, "4-minimal"));
+    set("{appearance: {layout: 'topBar', corners: 'normal', tabDensity: 'comfortable', tabStyle: 'outline'}, toolbar: {forward: true, reader: true, logins: true, tabsLabel: true, history: true, bookmarks: true, passwords: true}}");
+    sleep(900).await;
+    let host = find("NovaContentHost").map(|c| c.rect);
+    let top_ok = host.is_some_and(|h| near(h.1, client.1 + px(40.0)) && near(h.0, client.0 + px(width)));
+    shots.push(shot12b(main_hwnd, "5-classic-topbar"));
+    set("{appearance: {layout: 'vertical', theme: 'light', preset: 'paper', corners: 'round', font: 'serif', closeButton: 'always'}}");
+    sleep(900).await;
+    shots.push(shot12b(main_hwnd, "6-paper-round-serif"));
+    r.step(
+        "customize: classic top-bar layout places the page below the bar",
+        Some(top_ok),
+        json!({"host": format!("{host:?}")}),
+    );
+
+    // 4. The new-tab page: greeting, clock, bookmark tiles, accent background.
+    set("{appearance: {theme: 'dark', preset: 'ocean', font: 'system', corners: 'normal', closeButton: 'hover'}, newTab: {clock: true, background: 'accent', greeting: 'Dzień dobry'}}");
+    ui_eval(app, "window.__novaShell.newTab()");
+    sleep(1500).await;
+    let blank = core.browser().strip.active_tab().is_some_and(|t| t.url.is_empty() && t.view.is_none());
+    shots.push(shot12b(main_hwnd, "7-new-tab"));
+    r.step("customize: new tab shows NOVA's own page (no engine view)", Some(blank), json!({}));
+
+    // 5. The "Dostosuj" drawer opens over the page.
+    ui_eval(app, "window.__novaShell.openOverlay('customize')");
+    let opened = until(3000, || {
+        find("NovaContentHost").is_none() || core.browser().strip.active_tab().is_some_and(|t| t.view.is_none())
+    })
+    .await;
+    sleep(700).await;
+    shots.push(shot12b(main_hwnd, "8-customize-drawer"));
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    sleep(500).await;
+    r.step("customize: the Dostosuj drawer opens", Some(opened), json!({}));
+
+    // 6. Reset puts the whole look back to defaults (other settings untouched).
+    let live_before = core.settings().performance.clone();
+    let reset = crate::look::look_reset(app.clone(), app.state()).await;
+    let after = core.settings();
+    let d = nova_data::settings::Settings::default();
+    let ok = reset.is_ok()
+        && after.appearance == d.appearance
+        && after.toolbar == d.toolbar
+        && after.new_tab == d.new_tab
+        && after.performance == live_before;
+    r.step(
+        "customize: reset restores the default look and keeps other settings",
+        Some(ok),
+        json!({"error": reset.err().map(|e| e.message)}),
+    );
+    sleep(600).await;
+    ui_eval(app, "window.__novaShell.startFresh()");
+    sleep(800).await;
+    r.step("customize: window captures", None, json!(shots));
 }
 
 fn shot11(main_hwnd: isize, name: &str) -> String {
