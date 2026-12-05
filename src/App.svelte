@@ -29,7 +29,7 @@
     root.dataset.motion = a?.motion ?? "smooth";
     root.style.setProperty("--gap", `${a?.pageGap ?? 8}px`);
     // Bookmarks bar under the top bar (D-031): the header grows by its height.
-    const bm = shell.layout === "topBar" && !shell.focusMode && shell.show?.bookmarksBar !== false;
+    const bm = shell.layout === "topBar" && !shell.focusMode && shell.show?.bookmarksBar !== false && !shell.bookmarksBarEmpty;
     root.style.setProperty("--bm-h", bm ? "30px" : "0px");
     root.dataset.tabDensity = a?.tabDensity ?? "comfortable";
     root.dataset.tabStyle = a?.tabStyle ?? "filled";

@@ -4,6 +4,7 @@
   import AddressBar from "./AddressBar.svelte";
   import BookmarksBar from "./BookmarksBar.svelte";
   import CaptionButtons from "./CaptionButtons.svelte";
+  import DownloadButton from "./DownloadButton.svelte";
   import ExtensionStrip from "./ExtensionStrip.svelte";
   import Icon from "./Icon.svelte";
   import NavButtons from "./NavButtons.svelte";
@@ -21,12 +22,14 @@
 
 <div class="topbar">
   {#if captions && shell.macCaptions}<CaptionButtons />{/if}
-  <button class="icon-btn" data-nova="sidebar-toggle" aria-label={sideLabel} title={sideLabel} aria-pressed={!shell.autoHide} onclick={() => shell.toggleSidebarPinned()}>
+  <button class="icon-btn" data-nova="sidebar-toggle" aria-label={`${sideLabel}${shell.autoHide ? `, kart: ${shell.tabs.length}` : ""}`} title={`${sideLabel}${shell.autoHide ? ` (kart w obszarze: ${shell.tabs.length})` : ""}`} aria-pressed={!shell.autoHide} onclick={() => shell.toggleSidebarPinned()}>
     <Icon name="sidebar" />
+    {#if shell.autoHide && shell.tabs.length > 1}<span class="count" aria-hidden="true">{shell.tabs.length > 99 ? "99+" : shell.tabs.length}</span>{/if}
   </button>
   <NavButtons />
   <div class="addr" data-nova="topbar-address"><AddressBar compact /></div>
   <span class="drag" data-tauri-drag-region></span>
+  {#if shell.show?.downloads !== false && (shell.activeDownloads.length || shell.recentDownload)}<DownloadButton />{/if}
   {#if shell.show?.extensions !== false}<ExtensionStrip />{/if}
   <button
     class="icon-btn"
@@ -49,4 +52,11 @@
   .addr { flex: 1 1 auto; min-width: 160px; margin-left: 6px; }
   .drag { flex: 0 0 14px; align-self: stretch; }
   .on { color: var(--accent); }
+  [data-nova="sidebar-toggle"] { position: relative; }
+  /* Tabs in this workspace while the sidebar is hidden (D-032): nothing gets lost out of sight. */
+  .count {
+    position: absolute; right: 0; bottom: 1px; min-width: 14px; height: 13px; padding: 0 3px; border-radius: 7px;
+    background: var(--surface); border: 1px solid var(--line); color: var(--text); font-size: 9px; font-weight: 700;
+    line-height: 11px; font-variant-numeric: tabular-nums; pointer-events: none;
+  }
 </style>

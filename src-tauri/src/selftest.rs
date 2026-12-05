@@ -3397,6 +3397,30 @@ async fn styles_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
         Some(ok),
         json!({"icon": icon}),
     );
+    // D-032: the address field copies the address; "Wyczyść" closes the unpinned tabs and the notice brings them back.
+    let copy = ui_read(app, "String(!!document.querySelector('[data-nova=copy-url]'))").await;
+    ui_eval(app, "window.__novaShell.openInNewTab('https://example.com/?a', false)");
+    sleep(600).await;
+    ui_eval(app, "window.__novaShell.openInNewTab('https://example.com/?b', false)");
+    until(15_000, || core.browser().snapshot().tabs.iter().filter(|t| t.url.contains("example.com/?")).count() >= 2)
+        .await;
+    sleep(800).await;
+    let before = ui_read(app, "String(window.__novaShell.unpinned.length)").await;
+    ui_eval(app, "window.__novaShell.clearUnpinned()");
+    sleep(1500).await;
+    let after = ui_read(app, "JSON.stringify({ n: window.__novaShell.unpinned.filter((t) => t.url).length, undo: window.__novaShell.notice?.action?.label ?? null })").await;
+    ui_eval(app, "window.__novaShell.notice?.action?.run()");
+    until(15_000, || core.browser().snapshot().tabs.iter().filter(|t| t.url.contains("example.com/?")).count() >= 2)
+        .await;
+    sleep(500).await;
+    let back = ui_read(app, "String(window.__novaShell.unpinned.filter((t) => t.url).length)").await;
+    let before_n: usize = before.parse().unwrap_or(0);
+    let back_n: usize = back.parse().unwrap_or(0);
+    r.step(
+        "tabs: \"Wyczyść\" closes the unpinned tabs and \"Cofnij\" brings them back; the address field has a copy button (D-032)",
+        Some(copy == "true" && before_n >= 3 && after.contains(r#""n":0"#) && after.contains("Cofnij") && back_n >= before_n),
+        json!({"copy_button": copy, "before": before, "after": after, "restored": back}),
+    );
     r.step("ui: Stage 15 style captures", None, json!(shots));
 }
 

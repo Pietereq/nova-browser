@@ -26,6 +26,11 @@
     ...tree.bookmarks.filter((b) => b.folderId === null).sort((a, b) => a.createdAt - b.createdAt).map((b) => ({ kind: "bookmark" as const, id: b.id, title: b.title || hostOf(b.url) || b.url, url: b.url })),
   ]);
 
+  // An empty bar takes no room (D-032): the header shrinks until the first bookmark is added.
+  $effect(() => {
+    shell.bookmarksBarEmpty = items.length === 0;
+  });
+
   // Site icons we already have from open tabs (no request is made for bookmarks).
   const icons = $derived(new Map(shell.allTabs.filter((t) => t.favicon).map((t) => [hostOf(t.url), t.favicon as string])));
 
@@ -89,7 +94,6 @@
         </button>
       {/if}
     {/each}
-    {#if !items.length}<span class="empty">Dodaj zakładki gwiazdką w pasku adresu: pojawią się tutaj.</span>{/if}
     <span class="drag" data-tauri-drag-region></span>
   </div>
   {#if fit < items.length}
@@ -98,7 +102,7 @@
 </div>
 
 <style>
-  .bar { display: flex; align-items: center; height: var(--bm-h); padding: 0 8px 2px; min-width: 0; gap: 2px; }
+  .bar { display: flex; align-items: center; height: var(--bm-h); padding: 0 8px 2px; min-width: 0; gap: 2px; overflow: hidden; }
   .row { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; overflow: hidden; height: 100%; }
   .item {
     flex: none; display: flex; align-items: center; gap: 6px; height: 24px; max-width: 180px; padding: 0 8px;
@@ -114,6 +118,5 @@
     background: color-mix(in srgb, var(--accent) 30%, transparent); font-size: 9px; font-weight: 700;
   }
   .more { color: var(--muted); font-size: 14px; }
-  .empty { color: var(--muted); font-size: 12px; padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .drag { flex: 1; align-self: stretch; min-width: 12px; }
 </style>

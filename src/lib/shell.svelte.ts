@@ -127,6 +127,8 @@ class Shell {
   appMenuAnchor = $state<CssRect>(ZERO);
   /** Bookmarks bar folder menu: which folder and where (D-031). */
   bmFolder = $state<{ id: string; anchor: CssRect } | null>(null);
+  /** The bookmarks bar has nothing to show: it then takes no room (D-032). */
+  bookmarksBarEmpty = $state(true);
   /** Bumped when bookmarks may have changed, so the bookmarks bar reloads. */
   bookmarksTick = $state(0);
   /** Last update check (D-030). */
@@ -154,6 +156,9 @@ class Shell {
   downloads = $state<Download[]>([]);
   #dlProfile: string | null = null;
   activeDownloads = $derived(this.downloads.filter((d) => d.status === "in_progress"));
+  /** A download started since NOVA was opened: the top bar keeps its downloads button until restart (D-032). */
+  #sessionStart = Date.now() / 1000 - 5;
+  recentDownload = $derived(this.downloads.some((d) => d.startedAt >= this.#sessionStart));
   /** 0..1 over the running downloads that know their size; null when none does. */
   downloadProgress = $derived.by(() => {
     const known = this.activeDownloads.filter((d) => d.total);
@@ -374,6 +379,25 @@ class Shell {
     this.closing.add(id);
     setTimeout(() => this.closing.delete(id), 2000);
     return this.#call(api.tabClose(id));
+  }
+
+  /** "Wyczyść" (D-032, as in Zen and Arc): closes the unpinned tabs of this workspace; the notice can undo it. */
+  async clearUnpinned() {
+    const ids = this.unpinned.map((t) => t.id);
+    if (!ids.length) return;
+    for (const id of ids) await this.close(id);
+    const n = ids.length;
+    this.notice = {
+      kind: "info",
+      text: n === 1 ? "Zamknięto 1 kartę." : `Zamknięto karty: ${n}.`,
+      action: {
+        label: "Cofnij",
+        run: async () => {
+          this.notice = null;
+          for (let i = 0; i < n; i++) await this.reopenClosed();
+        },
+      },
+    };
   }
 
   /** Settings, scrolled to one part. */

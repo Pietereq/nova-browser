@@ -48,6 +48,15 @@
     if (err) shell.notice = { kind: "error", text: err };
   }
 
+  async function copyUrl() {
+    try {
+      await navigator.clipboard.writeText(url);
+      shell.notice = { kind: "info", text: "Skopiowano adres." };
+    } catch (e) {
+      shell.showError(e);
+    }
+  }
+
   function anchor() {
     const r = form?.getBoundingClientRect();
     return r ? { x: r.left, y: r.bottom, width: r.width, height: r.height } : { x: 0, y: 0, width: 0, height: 0 };
@@ -167,6 +176,10 @@
       <Icon name="key" />
     </button>
     {/if}
+  {/if}
+  {#if /^https?:/i.test(url)}
+    <!-- Copy the address in one click (D-032): Ctrl+Shift+C belongs to the page's inspector, so it is a button. -->
+    <button type="button" class="star" data-nova="copy-url" aria-label="Kopiuj adres" title="Kopiuj adres" onclick={copyUrl}><Icon name="copy" /></button>
   {/if}
   {#if url && shell.show?.bookmarkStar !== false}
     <button

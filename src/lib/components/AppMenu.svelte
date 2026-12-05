@@ -8,6 +8,7 @@
   type Entry = { label: string; icon: ComponentProps<typeof Icon>["name"]; key?: KeyId; run: () => unknown } | "sep";
   const entries = $derived<Entry[]>([
     { label: "Nowa karta", icon: "plus", key: "newTab", run: () => shell.newTab() },
+    ...(shell.canReopen ? [{ label: "Przywróć zamkniętą kartę", icon: "reopen", key: "reopenClosedTab", run: () => shell.reopenClosed() } as const] : []),
     { label: shell.autoHide ? "Pokaż pasek boczny" : "Ukryj pasek boczny", icon: "sidebar", run: () => shell.toggleSidebarPinned() },
     "sep",
     { label: "Zakładki", icon: "star", run: () => shell.openOverlay("bookmarks") },
