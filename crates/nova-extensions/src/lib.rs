@@ -8,6 +8,8 @@ mod theme;
 use std::io::Cursor;
 use std::path::Path;
 
+/// SHA-256 through Windows CNG, also used to check NOVA's own update downloads (D-034).
+pub use cng::sha256;
 pub use manifest::{added_permissions, read_manifest, Manifest, Permission};
 pub use theme::{read_chrome_theme, ThemeColors};
 

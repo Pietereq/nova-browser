@@ -11,6 +11,7 @@
     "allow-app-info",
     "allow-update-status",
     "allow-update-check",
+    "allow-update-install",
     "allow-app-open-data-folder",
     "allow-ui-ready",
     "allow-log-from-ui",

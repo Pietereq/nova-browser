@@ -67,6 +67,8 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 export const appInfo = () => call<AppInfo>("app_info");
 export const updateStatus = () => call<UpdateInfo>("update_status");
 export const updateCheck = () => call<UpdateInfo>("update_check");
+/** Downloads and checks the newest setup program, starts it and closes NOVA (D-034). */
+export const updateInstall = () => call<void>("update_install");
 export const openDataFolder = () => call<void>("app_open_data_folder");
 export const onUpdate = (handler: (i: UpdateInfo) => void): Promise<UnlistenFn> =>
   listen<UpdateInfo>("updates://available", (e) => handler(e.payload));

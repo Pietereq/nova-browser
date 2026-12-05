@@ -51,6 +51,7 @@ pub fn run() {
             commands::app_info,
             updates::update_status,
             updates::update_check,
+            updates::update_install,
             updates::app_open_data_folder,
             commands::ui_ready,
             commands::log_from_ui,
