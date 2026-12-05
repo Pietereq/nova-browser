@@ -22,6 +22,7 @@ mod reader;
 #[cfg(debug_assertions)]
 mod selftest;
 mod themes;
+mod updates;
 mod vault;
 mod window_chrome;
 
@@ -48,6 +49,9 @@ pub fn run() {
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
+            updates::update_status,
+            updates::update_check,
+            updates::app_open_data_folder,
             commands::ui_ready,
             commands::log_from_ui,
             commands::settings_get,
@@ -216,6 +220,7 @@ pub fn run() {
             app.manage(adblock::AdblockState::new(&paths.root.join("AdBlock"), adblock_on));
             app.manage(extensions::ExtState::default());
             app.manage(downloads::DlState::default());
+            app.manage(updates::UpdateState::default());
             downloads::start(app.handle());
 
             // One WebView2 environment for the UI and every content profile → one engine process set.
@@ -238,6 +243,9 @@ pub fn run() {
             bridge::install(app.handle().clone(), env, window.hwnd()?);
             adblock::start(app.handle());
             extensions::start(app.handle());
+            if !selftest {
+                updates::start(app.handle());
+            }
             if let Err(e) = window_chrome::install(app.handle().clone(), window.hwnd()?) {
                 // Not fatal: the window still works, only Snap Layouts / native button behaviour is missing.
                 tracing::error!(error = %e, "custom caption buttons unavailable");
