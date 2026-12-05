@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented here. Format based on Keep a Changelog; versions follow SemVer.
 
+## [Unreleased]
+
+### Fixed (D-033)
+- Picking a style in "Dostosuj" left the page in its old place, covering the address field.
+- The hidden sidebar slid back by itself while the pointer rested on the window edge.
+- The Zen style had no address field on screen.
+
+### Changed (D-033)
+- The hidden sidebar slides out beside the page and the page moves over and keeps playing; it stays out while the
+  pointer is on it or a menu is open.
+
 ## [2.2.0] - 2026-12-05
 
 ### Changed

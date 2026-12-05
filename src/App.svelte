@@ -81,17 +81,51 @@
       (shell.layout === "vertical" && (shell.autoHide || (shell.captionPlacement === "abovePage" && !shell.sidebarRight))),
   );
 
-  // Hidden sidebar: the pointer resting on the window edge beside the page shows it above the page.
-  let edgeTimer = 0;
+  // Hidden sidebar (D-033, behaviour taken from Zen's compact mode): the pointer on the window edge slides the sidebar
+  // out at once and the page moves over (it stays live: covering a native page would freeze it into a snapshot).
+  // It stays out while the pointer is on it, while a menu or panel is open, and when the pointer left through the
+  // window's own edge; otherwise it slides back shortly after the pointer leaves.
+  const KEEP_MS = 300;
+  const OUTSIDE_MS = 1500;
+  let hideTimer = 0;
+  let onSide = false;
   function edgeEnter() {
-    if (shell.overlay) return;
-    clearTimeout(edgeTimer);
-    edgeTimer = window.setTimeout(() => void shell.openOverlay("flyout"), 90);
+    clearTimeout(hideTimer);
+    shell.peek = true;
   }
+  function sideEnter() {
+    onSide = true;
+    clearTimeout(hideTimer);
+  }
+  function scheduleHide(ms: number) {
+    clearTimeout(hideTimer);
+    hideTimer = window.setTimeout(() => {
+      if (!onSide && !shell.overlay) shell.peek = false;
+    }, ms);
+  }
+  function sideLeave(e: MouseEvent) {
+    onSide = false;
+    if (!shell.autoHide || !shell.peek) return;
+    // Left through the window edge (within 10 px, as Zen checks): give the pointer time to come back.
+    const out = e.clientX <= 10 || e.clientX >= innerWidth - 10 || e.clientY <= 0 || e.clientY >= innerHeight - 1;
+    scheduleHide(out ? OUTSIDE_MS : KEEP_MS);
+  }
+  // A menu opened from the sidebar keeps it out; when it closes with the pointer elsewhere, it slides back.
+  // Only on the moment the overlay closes: sliding out must never start a hide timer by itself, or a pointer
+  // resting on the edge would see the sidebar come and go.
+  let hadOverlay = false;
+  $effect(() => {
+    const open = !!shell.overlay;
+    if (hadOverlay && !open && shell.peek && !onSide) scheduleHide(KEEP_MS);
+    hadOverlay = open;
+  });
+  $effect(() => {
+    if (!shell.autoHide) shell.peek = false;
+  });
 
   // Sidebar resize: live width while dragging, persisted once on release.
   let dragWidth = $state<number | null>(null);
-  const width = $derived(shell.autoHide ? "0px" : shell.collapsed ? "var(--rail)" : `${dragWidth ?? shell.sidebarWidth}px`);
+  const width = $derived(shell.autoHide ? (shell.peek ? `${shell.sidebarWidth}px` : "0px") : shell.collapsed ? "var(--rail)" : `${dragWidth ?? shell.sidebarWidth}px`);
   const clamp = (w: number) => Math.round(Math.min(MAX, Math.max(MIN, w)));
 
   function startResize(e: PointerEvent) {
@@ -128,7 +162,11 @@
   <div class="app {shell.layout}" class:right={shell.sidebarRight} class:focus={shell.focusMode} class:bottom={shell.barBottom} class:autohide={shell.autoHide} style:--sidebar-w={width}>
     {#if shell.layout === "topBar" && !shell.focusMode}<header class="top" data-nova="topbar"><TopBar captions={!shell.barBottom} /></header>{/if}
     {#if shell.autoHide}
-      <button class="edge" data-nova="edge" tabindex="-1" aria-label="Pokaż pasek boczny" onmouseenter={edgeEnter} onmouseleave={() => clearTimeout(edgeTimer)} onclick={() => shell.openOverlay("flyout")}></button>
+      {#if !shell.peek}<button class="edge" data-nova="edge" tabindex="-1" aria-label="Pokaż pasek boczny" onmouseenter={edgeEnter} onclick={edgeEnter}></button>{/if}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="side peek" class:out={shell.peek} style:--peek-w="{shell.sidebarWidth}px" onmouseenter={sideEnter} onmouseleave={sideLeave} inert={!shell.peek}>
+        <Sidebar floating />
+      </div>
     {:else if !shell.focusMode}
     <div class="side">
       <Sidebar />
@@ -188,11 +226,16 @@
   /* Focus mode (D-027): only the page and the caption strip. */
   .app.focus { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   .app.focus .main, .app.right.focus .main { grid-column: 1; grid-row: 1; padding: 0 var(--gap) var(--gap) var(--gap); }
-  /* Hidden sidebar (D-029): no sidebar column; a strip of window edge stays free beside the page to reach for it. */
-  .app.autohide { grid-template-columns: minmax(0, 1fr); }
-  .app.autohide .main, .app.right.autohide .main { grid-column: 1; padding-left: max(var(--gap), 6px); padding-right: max(var(--gap), 6px); }
-  .app.autohide.topBar .main { grid-row: 2; }
-  .app.autohide.topBar.bottom .main { grid-row: 1; }
+  /* Hidden sidebar (D-029, D-033): the column is 0 wide and slides open beside the page, which moves over. A strip of
+     window edge stays free beside the page to reach for it. Out: a short spring like Zen's; back: quicker, plain. */
+  .app.autohide { transition: grid-template-columns 0.15s ease; }
+  .app.autohide:has(.side.out) { transition: grid-template-columns 0.25s cubic-bezier(0.34, 1.2, 0.64, 1); }
+  .app.autohide .main { padding-left: max(var(--gap), 6px); padding-right: max(var(--gap), 6px); }
+  .app.autohide:has(.side.out):not(.right) .main { padding-left: 0; }
+  .app.right.autohide:has(.side.out) .main { padding-right: 0; }
+  .side.peek { overflow: hidden; }
+  .side.peek > :global(.sidebar) { width: var(--peek-w); }
+  :global(:root[data-animations="false"]) .app.autohide { transition: none; }
   .edge { position: fixed; z-index: 3; top: 0; bottom: 0; left: 0; width: max(var(--gap), 6px); border-radius: 0; cursor: default; }
   .edge:active { transform: none; }
   .app.right .edge { left: auto; right: 0; }
