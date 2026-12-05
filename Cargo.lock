@@ -2191,7 +2191,7 @@ dependencies = [
 
 [[package]]
 name = "nova-adblock"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "adblock",
  "serde",
@@ -2203,7 +2203,7 @@ dependencies = [
 
 [[package]]
 name = "nova-browser"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "base64 0.23.1",
  "nova-adblock",
@@ -2233,7 +2233,7 @@ dependencies = [
 
 [[package]]
 name = "nova-data"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "nova-storage",
  "nova-tabs",
@@ -2248,7 +2248,7 @@ dependencies = [
 
 [[package]]
 name = "nova-engine"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "nova-security",
  "thiserror 2.0.21",
@@ -2260,7 +2260,7 @@ dependencies = [
 
 [[package]]
 name = "nova-extensions"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "base64 0.23.1",
  "serde",
@@ -2273,7 +2273,7 @@ dependencies = [
 
 [[package]]
 name = "nova-import"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "lz4_flex",
  "nova-data",
@@ -2289,14 +2289,14 @@ dependencies = [
 
 [[package]]
 name = "nova-security"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "url",
 ]
 
 [[package]]
 name = "nova-storage"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "rusqlite",
  "thiserror 2.0.21",
@@ -2305,14 +2305,14 @@ dependencies = [
 
 [[package]]
 name = "nova-tabs"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "uuid",
 ]
 
 [[package]]
 name = "nova-vault"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "aes-gcm",
  "argon2",
