@@ -4,4 +4,8 @@
  * Which buttons and sections are shown (D-026). Everything they open stays reachable from the command palette
  * (Ctrl+K) and keyboard shortcuts, so hiding a button never hides a feature.
  */
-export type ToolbarSettings = { forward: boolean, reload: boolean, reader: boolean, shield: boolean, logins: boolean, bookmarkStar: boolean, extensions: boolean, tabsLabel: boolean, workspaces: boolean, history: boolean, downloads: boolean, bookmarks: boolean, passwords: boolean, settings: boolean, };
+export type ToolbarSettings = { forward: boolean, reload: boolean, reader: boolean, shield: boolean, logins: boolean, bookmarkStar: boolean, extensions: boolean, tabsLabel: boolean, workspaces: boolean, history: boolean, downloads: boolean, bookmarks: boolean, passwords: boolean, settings: boolean, 
+/**
+ * The bookmarks bar under the top bar (D-031).
+ */
+bookmarksBar: boolean, };

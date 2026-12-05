@@ -12,7 +12,8 @@ use ts_rs::TS;
 
 use crate::{is_hex_color, now_unix, DataError, Result};
 
-pub const SETTINGS_SCHEMA_VERSION: u32 = 1;
+/// 2: the default look became the top bar with a hidden sidebar (D-031); see `migrate`.
+pub const SETTINGS_SCHEMA_VERSION: u32 = 2;
 const KEY: &str = "app";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -505,6 +506,8 @@ pub struct ToolbarSettings {
     pub bookmarks: bool,
     pub passwords: bool,
     pub settings: bool,
+    /// The bookmarks bar under the top bar (D-031).
+    pub bookmarks_bar: bool,
 }
 
 impl Default for ToolbarSettings {
@@ -524,6 +527,7 @@ impl Default for ToolbarSettings {
             bookmarks: true,
             passwords: true,
             settings: true,
+            bookmarks_bar: true,
         }
     }
 }
@@ -708,7 +712,7 @@ impl Default for Appearance {
             theme: Theme::Dark,
             accent_color: "#ff6b81".into(),
             animations: true,
-            layout: Layout::Vertical,
+            layout: Layout::TopBar,
             caption_placement: CaptionPlacement::AbovePage,
             backdrop: Backdrop::Mica,
             preset: ThemePreset::Halpha,
@@ -738,7 +742,7 @@ impl Default for Appearance {
 }
 impl Default for SidebarSettings {
     fn default() -> Self {
-        Self { width: 260, collapsed: false, auto_hide: false }
+        Self { width: 260, collapsed: false, auto_hide: true }
     }
 }
 impl Default for SearchSettings {
@@ -921,10 +925,14 @@ pub fn load(db: &Database) -> Result<Loaded> {
     let Some(raw) = raw else {
         return Ok(Loaded { settings: Settings::default(), recovered: false });
     };
-    match serde_json::from_str::<Settings>(&raw).map_err(|e| e.to_string()).and_then(|s| {
-        s.validate().map_err(|e| e.to_string())?;
-        Ok(s)
-    }) {
+    match serde_json::from_str::<Value>(&raw)
+        .map(migrate)
+        .and_then(serde_json::from_value::<Settings>)
+        .map_err(|e| e.to_string())
+        .and_then(|s| {
+            s.validate().map_err(|e| e.to_string())?;
+            Ok(s)
+        }) {
         Ok(mut s) => {
             s.schema_version = SETTINGS_SCHEMA_VERSION;
             Ok(Loaded { settings: s, recovered: false })
@@ -935,6 +943,36 @@ pub fn load(db: &Database) -> Result<Loaded> {
             Ok(Loaded { settings: Settings::default(), recovered: true })
         }
     }
+}
+
+/// Brings an older stored document up to the current schema before it is read.
+///
+/// Version 2 (D-031) changed the default look from the vertical layout to the top bar with a hidden sidebar.
+/// A document that still had the old default look adopts the new one; any other look is kept, with the old
+/// defaults written out so the new defaults do not fill in missing fields.
+fn migrate(mut doc: Value) -> Value {
+    let version = doc.get("schemaVersion").and_then(Value::as_u64).unwrap_or(1);
+    if version >= 2 {
+        return doc;
+    }
+    let Value::Object(root) = &mut doc else { return doc };
+    let field = |root: &serde_json::Map<String, Value>, section: &str, key: &str| {
+        root.get(section).and_then(|s| s.get(key)).cloned()
+    };
+    let layout = field(root, "appearance", "layout").unwrap_or_else(|| Value::from("vertical"));
+    let captions = field(root, "appearance", "captionPlacement").unwrap_or_else(|| Value::from("abovePage"));
+    let collapsed = field(root, "sidebar", "collapsed").unwrap_or(Value::Bool(false));
+    let auto_hide = field(root, "sidebar", "autoHide").unwrap_or(Value::Bool(false));
+    let old_default = layout == "vertical" && captions == "abovePage" && collapsed == false && auto_hide == false;
+    let (layout, auto_hide) =
+        if old_default { (Value::from("topBar"), Value::Bool(true)) } else { (layout, auto_hide) };
+    for (section, key, value) in [("appearance", "layout", layout), ("sidebar", "autoHide", auto_hide)] {
+        let entry = root.entry(section).or_insert_with(|| Value::Object(Default::default()));
+        if let Value::Object(m) = entry {
+            m.insert(key.into(), value);
+        }
+    }
+    doc
 }
 
 pub fn save(db: &Database, settings: &Settings) -> Result<()> {
@@ -1114,6 +1152,44 @@ mod tests {
         .unwrap();
         assert_eq!((s.appearance.layout, s.appearance.caption_placement), (Layout::TopBar, CaptionPlacement::Sidebar));
         assert!(update(&db, &s, &serde_json::json!({"appearance": {"layout": "diagonal"}})).is_err());
+    }
+
+    fn stored(db: &Database, json: &str) {
+        db.conn()
+            .execute(
+                "INSERT INTO settings(key, value_json, updated_at) VALUES ('app', ?1, 0)",
+                nova_storage::rusqlite::params![json],
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn version1_with_the_old_default_look_moves_to_the_top_bar() {
+        let db = db();
+        stored(
+            &db,
+            r#"{"schemaVersion":1,"appearance":{"layout":"vertical","captionPlacement":"abovePage"},"sidebar":{"width":300,"collapsed":false,"autoHide":false}}"#,
+        );
+        let s = load(&db).unwrap().settings;
+        assert_eq!((s.appearance.layout, s.sidebar.auto_hide, s.sidebar.width), (Layout::TopBar, true, 300));
+        assert_eq!(s.schema_version, SETTINGS_SCHEMA_VERSION);
+        assert!(s.toolbar.bookmarks_bar);
+    }
+
+    #[test]
+    fn version1_with_a_chosen_look_keeps_it() {
+        let db = db();
+        stored(&db, r#"{"schemaVersion":1,"appearance":{"captionPlacement":"sidebar"}}"#);
+        let s = load(&db).unwrap().settings;
+        assert_eq!((s.appearance.layout, s.sidebar.auto_hide), (Layout::Vertical, false));
+    }
+
+    #[test]
+    fn version2_documents_are_not_migrated() {
+        let db = db();
+        stored(&db, r#"{"schemaVersion":2,"appearance":{"layout":"vertical"},"sidebar":{"autoHide":false}}"#);
+        let s = load(&db).unwrap().settings;
+        assert_eq!((s.appearance.layout, s.sidebar.auto_hide), (Layout::Vertical, false));
     }
 
     #[test]

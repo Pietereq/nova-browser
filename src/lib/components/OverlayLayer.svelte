@@ -22,12 +22,14 @@
   import WorkspaceEditor from "./WorkspaceEditor.svelte";
   import CustomizePanel from "./CustomizePanel.svelte";
   import Sidebar from "./Sidebar.svelte";
+  import AppMenu from "./AppMenu.svelte";
+  import BookmarkFolderMenu from "./BookmarkFolderMenu.svelte";
 
   let leaveTimer = 0;
   function keydown(e: KeyboardEvent) {
     if (e.key === "Escape" && shell.overlay && !e.defaultPrevented && !shell.recordingKeys) void shell.closeOverlay();
   }
-  const modal = $derived(shell.overlay === "settings" || shell.overlay === "history" || shell.overlay === "bookmarks" || shell.overlay === "workspace" || shell.overlay === "import" || shell.overlay === "passwords" || shell.overlay === "vault" || shell.overlay === "extconsent" || shell.overlay === "extensions" || shell.overlay === "downloads");
+  const modal = $derived(shell.overlay === "history" || shell.overlay === "bookmarks" || shell.overlay === "workspace" || shell.overlay === "import" || shell.overlay === "passwords" || shell.overlay === "vault" || shell.overlay === "extconsent" || shell.overlay === "extensions" || shell.overlay === "downloads");
 </script>
 
 <svelte:window onkeydown={keydown} />
@@ -67,12 +69,15 @@
 {:else if shell.overlay === "extensions"}<ExtensionsPanel />
 {:else if shell.overlay === "palette"}<CommandPalette />
 {:else if shell.overlay === "customize"}<CustomizePanel />
+{:else if shell.overlay === "appmenu"}<AppMenu />
+{:else if shell.overlay === "bmfolder"}<BookmarkFolderMenu />
 {:else if shell.overlay === "flyout"}
   <!-- The whole sidebar above the page: from the collapsed rail (D-014) or the hidden sidebar (D-029). -->
   <div
     class="flyout"
     class:right={shell.sidebarRight}
     class:edge={shell.autoHide}
+    class:below={shell.layout === "topBar" && !shell.barBottom && !shell.focusMode}
     style:width="{shell.sidebarWidth}px"
     role="dialog"
     aria-label="Pasek boczny"
@@ -95,6 +100,8 @@
     animation: fly calc(var(--dur) * 1.4) var(--ease);
   }
   .flyout.edge { left: 6px; }
+  /* Under the top bar and bookmarks bar, like Zen's floating sidebar (D-031). */
+  .flyout.below { top: calc(var(--header-h) + 2px); }
   .flyout.right { left: auto; right: calc(var(--rail) + 4px); animation-name: fly-left; }
   .flyout.right.edge { right: 6px; }
   .flyout > :global(.sidebar) { flex: 1; min-height: 0; }

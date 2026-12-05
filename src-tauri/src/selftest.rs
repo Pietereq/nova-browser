@@ -445,7 +445,67 @@ async fn ui_checks(app: &AppHandle, events: &Events, r: &mut Report, main_hwnd: 
     let caps_rect = || find("NovaCaptionHit").filter(|c| c.visible).map(|c| c.rect);
     let set = |patch: &str| ui_eval(app, &format!("window.__novaShell.updateSettings({patch})"));
 
-    // Fresh profile: vertical layout, captions above the page, sidebar 260 px.
+    // D-031: a fresh profile opens in the Zen-like default — one top bar with the address field across the width,
+    // a bookmarks bar, the sidebar hidden behind the window edge, the "⋯" menu and the settings page.
+    until(10_000, || app.state::<AppCore>().is_ui_ready()).await;
+    sleep(800).await;
+    let st = app.state::<AppCore>().settings();
+    let dom = ui_read(
+        app,
+        "JSON.stringify({ addr: Math.round(document.querySelector('[data-nova=topbar-address]')?.getBoundingClientRect().width ?? 0),          win: innerWidth, bar: !!document.querySelector('[data-nova=bookmarks-bar]'), edge: !!document.querySelector('[data-nova=edge]'),          sidebar: !!document.querySelector('.app [data-nova=sidebar]'), toggle: !!document.querySelector('[data-nova=sidebar-toggle]') })",
+    )
+    .await;
+    let v: Value = serde_json::from_str(&dom).unwrap_or(Value::Null);
+    let addr = v["addr"].as_f64().unwrap_or(0.0);
+    let win = v["win"].as_f64().unwrap_or(1.0);
+    r.step(
+        "ui: default look (D-031) — top bar, address field across the width, bookmarks bar, hidden sidebar",
+        Some(
+            st.appearance.layout == nova_data::settings::Layout::TopBar
+                && st.sidebar.auto_hide
+                && st.toolbar.bookmarks_bar
+                && addr > win * 0.6
+                && v["bar"] == true
+                && v["edge"] == true
+                && v["sidebar"] == false
+                && v["toggle"] == true,
+        ),
+        json!({"dom": v, "shot": shot("0-default-look")}),
+    );
+    ui_eval(app, "document.querySelector('[data-nova=app-menu]')?.click()");
+    sleep(700).await;
+    let menu = ui_read(app, "JSON.stringify({ overlay: window.__novaShell.overlay, items: document.querySelectorAll('[data-nova=app-menu-list] [role=menuitem]').length })").await;
+    let menu_shot = shot("0b-app-menu");
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    sleep(500).await;
+    r.step(
+        "ui: the \"⋯\" menu opens with the panels and settings (D-031)",
+        Some(menu.contains(r#""overlay":"appmenu""#) && !menu.contains(r#""items":0"#)),
+        json!({"menu": menu, "shot": menu_shot}),
+    );
+    ui_eval(app, "window.__novaShell.openOverlay('settings')");
+    sleep(900).await;
+    let page = ui_read(
+        app,
+        "(() => { const p = document.querySelector('[data-nova=settings-page]')?.getBoundingClientRect(); const c = window.__novaShell.contentRect;          return JSON.stringify({ fits: !!p && Math.abs(p.left - c.x) < 1.5 && Math.abs(p.top - c.y) < 1.5 && Math.abs(p.width - c.width) < 1.5 && Math.abs(p.height - c.height) < 1.5,          address: document.querySelector('[data-nova=topbar-address] input')?.value, sections: document.querySelectorAll('[data-nova=settings-page] [role=tab]').length }); })()",
+    )
+    .await;
+    let page_shot = shot("0c-settings-page");
+    ui_eval(app, "document.getElementById('settings-tab-privacy')?.click()");
+    sleep(400).await;
+    let privacy_shot = shot("0d-settings-privacy");
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    sleep(500).await;
+    r.step(
+        "ui: settings open as a page over the content area, with sections on the left and their own address (D-031)",
+        Some(
+            page.contains(r#""fits":true"#) && page.contains("nova://ustawienia") && page.contains(r#""sections":10"#),
+        ),
+        json!({"page": page, "shots": [page_shot, privacy_shot]}),
+    );
+    legacy_look(app).await;
+
+    // Fresh profile (after the step above): vertical layout, captions above the page, sidebar 260 px.
     sleep(400).await;
     let caps = caps_rect();
     // Real mouse input reaches the overlay above the buttons (the UI webview's windows sit below it and belong to the
@@ -1001,7 +1061,27 @@ async fn workspace_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
 
 async fn wait_ui(app: &AppHandle) -> bool {
     let core = app.state::<AppCore>();
-    until(20_000, || core.is_ui_ready()).await
+    let ok = until(20_000, || core.is_ui_ready()).await;
+    legacy_look(app).await;
+    ok
+}
+
+/// D-031 made the top bar with a hidden sidebar and a bookmarks bar the default look. The older checks measure
+/// the previous default (vertical sidebar), so the phases start from it; the new default has its own checks.
+async fn legacy_look(app: &AppHandle) {
+    use nova_data::settings::Layout;
+    let core = app.state::<AppCore>();
+    let legacy = || {
+        let s = core.settings();
+        s.appearance.layout == Layout::Vertical && !s.sidebar.auto_hide && !s.toolbar.bookmarks_bar
+    };
+    for _ in 0..10 {
+        ui_eval(app, "window.__novaShell?.settings && window.__novaShell.updateSettings({appearance: {layout: 'vertical'}, sidebar: {autoHide: false}, toolbar: {bookmarksBar: false}})");
+        if until(1000, legacy).await {
+            break;
+        }
+    }
+    sleep(400).await;
 }
 
 /// Crash phase 1: two workspaces with pages and a group, session saved, then wait for the kill.
@@ -2898,6 +2978,7 @@ async fn customize_center_checks(app: &AppHandle, r: &mut Report, main_hwnd: isi
         return;
     };
     let _ = crate::look::look_reset(app.clone(), app.state()).await;
+    legacy_look(app).await;
     ui_eval(app, "window.__novaShell.startFresh()");
     sleep(1000).await;
     ui_eval(app, "window.__novaShell.go('https://example.com/')");
@@ -3134,6 +3215,7 @@ async fn customize_center_checks(app: &AppHandle, r: &mut Report, main_hwnd: isi
     );
 
     let _ = crate::look::look_reset(app.clone(), app.state()).await;
+    legacy_look(app).await;
     ui_eval(app, "window.__novaShell.updateSettings({})");
     sleep(600).await;
     ui_eval(app, "window.__novaShell.startFresh()");
@@ -3285,11 +3367,14 @@ async fn styles_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
             sharp.is_some_and(|g| g.is_none())
                 && on == "nova"
                 && pg.is_some_and(|p| {
-                    p.3.is_some() && near(p.0, px(core.settings().sidebar.width as f64)) && near(p.2, px(8.0))
+                    // D-031: NOVA's style hides the sidebar, so the page is framed by the gap on both sides.
+                    p.3.is_some() && near(p.0, px(8.0)) && near(p.2, px(8.0))
                 }),
         ),
         json!({"sharp_region": sharp, "marked": on, "page_left_right_region": pg.map(|p| (p.0, p.2, p.3))}),
     );
+    // The tab row below is in the sidebar: back to the classic look for it.
+    legacy_look(app).await;
     // 6. Muting (D-029): the engine mutes the page, the tab reports it, the tab row shows the muted speaker.
     let tab = core.browser().strip.active_tab().map(|t| t.id);
     let muted_now = |want: bool| {
@@ -3311,6 +3396,30 @@ async fn styles_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
         "tabs: a tab can be muted and unmuted; the tab row shows the muted speaker",
         Some(ok),
         json!({"icon": icon}),
+    );
+    // D-032: the address field copies the address; "Wyczyść" closes the unpinned tabs and the notice brings them back.
+    let copy = ui_read(app, "String(!!document.querySelector('[data-nova=copy-url]'))").await;
+    ui_eval(app, "window.__novaShell.openInNewTab('https://example.com/?a', false)");
+    sleep(600).await;
+    ui_eval(app, "window.__novaShell.openInNewTab('https://example.com/?b', false)");
+    until(15_000, || core.browser().snapshot().tabs.iter().filter(|t| t.url.contains("example.com/?")).count() >= 2)
+        .await;
+    sleep(800).await;
+    let before = ui_read(app, "String(window.__novaShell.unpinned.length)").await;
+    ui_eval(app, "window.__novaShell.clearUnpinned()");
+    sleep(1500).await;
+    let after = ui_read(app, "JSON.stringify({ n: window.__novaShell.unpinned.filter((t) => t.url).length, undo: window.__novaShell.notice?.action?.label ?? null })").await;
+    ui_eval(app, "window.__novaShell.notice?.action?.run()");
+    until(15_000, || core.browser().snapshot().tabs.iter().filter(|t| t.url.contains("example.com/?")).count() >= 2)
+        .await;
+    sleep(500).await;
+    let back = ui_read(app, "String(window.__novaShell.unpinned.filter((t) => t.url).length)").await;
+    let before_n: usize = before.parse().unwrap_or(0);
+    let back_n: usize = back.parse().unwrap_or(0);
+    r.step(
+        "tabs: \"Wyczyść\" closes the unpinned tabs and \"Cofnij\" brings them back; the address field has a copy button (D-032)",
+        Some(copy == "true" && before_n >= 3 && after.contains(r#""n":0"#) && after.contains("Cofnij") && back_n >= before_n),
+        json!({"copy_button": copy, "before": before, "after": after, "restored": back}),
     );
     r.step("ui: Stage 15 style captures", None, json!(shots));
 }
@@ -3336,6 +3445,7 @@ async fn keys_widgets_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) 
     let mut shots = vec![];
     let update = |patch: serde_json::Value| crate::commands::settings_update(app.clone(), app.state(), patch);
     let _ = crate::look::look_reset(app.clone(), app.state()).await;
+    legacy_look(app).await;
     ui_eval(app, "window.__novaShell.startFresh()");
     sleep(1000).await;
     ui_eval(app, "window.__novaShell.notice = null");
@@ -3464,6 +3574,7 @@ async fn keys_widgets_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) 
 
     let _ = update(json!({"keys": nova_data::keys::KeyBindings::default()})).await;
     let _ = crate::look::look_reset(app.clone(), app.state()).await;
+    legacy_look(app).await;
     ui_eval(app, "window.__novaShell.updateSettings({})");
     sleep(600).await;
     ui_eval(app, "window.__novaShell.startFresh()");

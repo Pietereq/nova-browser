@@ -70,7 +70,11 @@ const style = (
 
 // Every style sets the same fields, so switching between them always lands on the same look.
 export const BROWSER_STYLES: BrowserStyle[] = [
-  style("nova", "NOVA", "Pionowe karty, przyciski okna nad stroną",
+  // The default (D-031): one top bar with the address across the width, bookmarks bar, sidebar shown from the edge.
+  style("nova", "NOVA", "Górny pasek z adresem na całą szerokość, karty wysuwane z krawędzi",
+    { layout: "topBar", captionPlacement: "abovePage", captionStyle: "windows", sidebarSide: "left", corners: "normal", tabStyle: "filled", tabDensity: "comfortable", backdrop: "mica", motion: "smooth", pageGap: 8, shadows: true },
+    { autoHide: true, collapsed: false }),
+  style("classic", "Klasyczny", "Pionowe karty, przyciski okna nad stroną (dawny domyślny)",
     { layout: "vertical", captionPlacement: "abovePage", captionStyle: "windows", sidebarSide: "left", corners: "normal", tabStyle: "filled", tabDensity: "comfortable", backdrop: "mica", motion: "smooth", pageGap: 8, shadows: true },
     { autoHide: false, collapsed: false }),
   style("zen", "Zen", "Pasek chowa się i wysuwa po najechaniu na krawędź",

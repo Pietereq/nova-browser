@@ -2,7 +2,6 @@
   import { shell } from "../shell.svelte";
   import { displayUrl, isSecure } from "../messages";
   import { STORE_PAGE_BUTTON, storeExtensionId } from "../extensions";
-  import ExtensionStrip from "./ExtensionStrip.svelte";
   import Icon from "./Icon.svelte";
   import { keywordOf } from "../search";
 
@@ -14,7 +13,9 @@
   let input: HTMLInputElement | undefined = $state();
   let form: HTMLFormElement | undefined = $state();
 
-  const url = $derived(shell.page?.url ?? "");
+  /** The settings page (D-031) has its own address while it is open. */
+  const settingsPage = $derived(shell.overlay === "settings");
+  const url = $derived(settingsPage ? "" : (shell.page?.url ?? ""));
   const blocked = $derived(shell.blocked.tab === shell.activeId ? shell.blocked.n : 0);
   const blockedLabel = $derived(
     shell.settings?.adblock.enabled === false
@@ -26,7 +27,7 @@
 
   // Follow the active tab while the user is not editing.
   $effect(() => {
-    if (!focused) value = url ? displayUrl(url) : "";
+    if (!focused) value = settingsPage ? "nova://ustawienia" : url ? displayUrl(url) : "";
   });
 
   // Ctrl+L, F6, new tab: focus and select.
@@ -45,6 +46,15 @@
   async function installFromPage() {
     const err = await shell.prepareStoreLink(url);
     if (err) shell.notice = { kind: "error", text: err };
+  }
+
+  async function copyUrl() {
+    try {
+      await navigator.clipboard.writeText(url);
+      shell.notice = { kind: "info", text: "Skopiowano adres." };
+    } catch (e) {
+      shell.showError(e);
+    }
   }
 
   function anchor() {
@@ -103,7 +113,7 @@
     <span class="kw" data-nova="keyword-chip" title={`Enter: szukaj „${shortcut.query}” w ${shortcut.keyword.name}`}>{shortcut.keyword.name}</span>
   {:else}
   <span class="lead" title={isSecure(url) ? "Połączenie szyfrowane (HTTPS)" : undefined}>
-    <Icon name={isSecure(url) ? "lock" : "globe"} />
+    <Icon name={settingsPage ? "settings" : isSecure(url) ? "lock" : "globe"} />
   </span>
   {/if}
   <input
@@ -167,6 +177,10 @@
     </button>
     {/if}
   {/if}
+  {#if /^https?:/i.test(url)}
+    <!-- Copy the address in one click (D-032): Ctrl+Shift+C belongs to the page's inspector, so it is a button. -->
+    <button type="button" class="star" data-nova="copy-url" aria-label="Kopiuj adres" title="Kopiuj adres" onclick={copyUrl}><Icon name="copy" /></button>
+  {/if}
   {#if url && shell.show?.bookmarkStar !== false}
     <button
       type="button"
@@ -183,7 +197,6 @@
   {#if storeId && !installed}
     <button type="button" class="store" onclick={installFromPage}>Zainstaluj w NOVA</button>
   {/if}
-  {#if compact && shell.show?.extensions !== false}<span class="sep" aria-hidden="true"></span><ExtensionStrip />{/if}
 </form>
 
 <style>
@@ -206,7 +219,6 @@
   .star:hover { background: var(--hover); color: var(--text); }
   .star.on { color: var(--accent); }
   .shield { position: relative; }
-  .sep { width: 1px; height: 16px; background: var(--line); flex: none; margin: 0 2px; }
   .store {
     flex: none; height: 24px; padding: 0 10px; border-radius: 6px; font-size: 12px; font-weight: 600;
     background: var(--accent); color: var(--accent-ink);

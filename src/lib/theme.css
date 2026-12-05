@@ -9,6 +9,9 @@
   --tab-h: 34px;
   --caption-h: 32px;
   --topbar-h: 40px;
+  /* Bookmarks bar height (set by App.svelte, 0 when hidden) and the whole header above the page (D-031). */
+  --bm-h: 0px;
+  --header-h: calc(var(--topbar-h) + var(--bm-h));
   --ease: cubic-bezier(0.2, 0, 0, 1);
   /* Overshooting curve for things that move or grow (D-029); colour fades keep --ease. */
   --ease-move: cubic-bezier(0.2, 0, 0, 1);

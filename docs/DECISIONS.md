@@ -556,3 +556,53 @@ animations and macOS-like styling. Then a critical pass as a user who has tried 
   Prywatność (blocking, passwords, import), Wydajność i skróty (performance, keys, extensions) and Inne (updates,
   data folder, about). A search shows matches from every tab. The startup and privacy switches that exist in the
   settings file are not shown because nothing reads them yet.
+
+## D-031 — Zen-like default look and the settings page (2026-12-05)
+
+- **Owner's request:** the default look laid out like Zen Browser (owner's screenshots): one top bar with the sidebar
+  button, back/forward/reload, an address field across the whole width, extensions, a "⋯" menu and the caption
+  buttons; a bookmarks bar under it; the page below with a small frame; the tab sidebar hidden and shown above the
+  page from the left window edge. Settings as a separate page instead of a dialog.
+- **Default:** layout `topBar`, `sidebar.autoHide = true`, new `toolbar.bookmarksBar = true`. The style "NOVA" in
+  Dostosuj is this look; the previous default stays as the style "Klasyczny". The address field no longer stops at
+  760 px and the extension buttons moved from inside it to the bar.
+- **Migration (settings schema 2):** a stored version-1 document that still had the old default look (vertical,
+  captions above the page, sidebar neither collapsed nor hidden) moves to the new default; any look the user chose
+  is kept, with the old defaults written out so new defaults never fill the gaps.
+- **Bookmarks bar:** top-level folders and bookmarks of the active profile, oldest first; folders open as a menu
+  above the page (subfolders in place), overflow under "»". Icons come only from tabs already open, so the bar
+  makes no requests of its own.
+- **"⋯" menu:** with the sidebar hidden its footer buttons are out of reach, so the menu holds new tab, the
+  sidebar switch, the panels, tab search, the palette, focus mode, Dostosuj and Settings.
+- **Settings page:** drawn over the content area (the page is hidden behind its snapshot as with every overlay,
+  D-014), sections on the left (Ogólne, Wygląd, Wyszukiwanie, Prywatność i bezpieczeństwo, Hasła, Wydajność,
+  Skróty klawiszowe, Rozszerzenia, Import danych, O programie NOVA), each section a card in a centred column,
+  search on top, the address field shows `nova://ustawienia`. Switching tabs or loading a page closes it. It is not
+  a real tab: a real internal page would need a custom scheme served into WebView2, which is more risk than gain.
+
+## D-032 — A demanding user's review, and what came of it (2026-12-05)
+
+The owner asked for a critical pass as someone who has tried hundreds of browsers. What such a user praises and
+curses elsewhere, and what NOVA does about it:
+
+| Elsewhere | Praise / complaint | NOVA |
+| --- | --- | --- |
+| Zen, Arc | Hidden sidebar gives the page the whole width, but you lose track of how many tabs are open | Tab count on the top bar's sidebar button while the sidebar is hidden |
+| Zen, Arc | "Clear" sweeps away the day's tabs; one wrong click loses them | "Wyczyść" closes the unpinned tabs of the workspace, the notice offers "Cofnij" |
+| Zen | Recent downloads at the bottom of the sidebar, the library one click away | The newest downloads (today, at most two) above the sidebar footer: file, size, site, progress; click opens the file |
+| Chrome, Edge | A downloads button appears in the toolbar and stays for the session | Same in the top bar, with a progress ring; the sidebar keeps its own button |
+| Chrome, Firefox | An empty bookmarks bar is a wasted row | The bar takes no room until it has something to show |
+| Zen, Arc | Copying the address takes several clicks | A copy button in the address field (Ctrl+Shift+C stays the page's inspector, D-029) |
+| Every browser | Reopening a closed tab is a shortcut people forget | "Przywróć zamkniętą kartę" in the "⋯" menu when there is one |
+| Zen | Settings scattered over dialogs | One settings page with a search (D-031) |
+
+Already covered before this pass and therefore not repeated: essentials (pinned tabs as an icon grid), workspaces
+with profiles, split view, tab search, command palette, sleeping tabs, reader mode, built-in blocking, vault,
+themes and full customization.
+
+**Considered and left for later, with reasons:** a link preview window (Zen's Glance, Arc's Peek) needs a second
+floating native page view with its own focus and close rules; auto-archiving old tabs (Arc) closes things behind
+the user's back and needs a per-tab last-used time in the session store; per-site permissions and zoom need a new
+settings store; mouse gestures conflict with text selection inside native pages. `startup.restoreSession` is still
+not read (noted in 2.1.0).
+
