@@ -173,7 +173,7 @@
 </div>
 
 <style>
-  .tabs { display: flex; gap: 2px; margin: 6px 0 2px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 2px; margin: 6px 0 2px; border-bottom: 1px solid var(--line); }
   .tabs button { padding: 7px 12px; border-radius: 8px 8px 0 0; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
   .tabs button:hover { color: var(--text); background: var(--hover); }
   .tabs button.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
