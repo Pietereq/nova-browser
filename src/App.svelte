@@ -28,6 +28,9 @@
     root.dataset.speed = a?.animationSpeed ?? "normal";
     root.dataset.motion = a?.motion ?? "smooth";
     root.style.setProperty("--gap", `${a?.pageGap ?? 8}px`);
+    // Bookmarks bar under the top bar (D-031): the header grows by its height.
+    const bm = shell.layout === "topBar" && !shell.focusMode && shell.show?.bookmarksBar !== false;
+    root.style.setProperty("--bm-h", bm ? "30px" : "0px");
     root.dataset.tabDensity = a?.tabDensity ?? "comfortable";
     root.dataset.tabStyle = a?.tabStyle ?? "filled";
     // Customization (D-026): corners, interface font and text size, tab close buttons.
@@ -165,7 +168,7 @@
     display: grid; height: 100vh;
     grid-template-columns: var(--sidebar-w) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
   }
-  .app.topBar { grid-template-rows: var(--topbar-h) minmax(0, 1fr); }
+  .app.topBar { grid-template-rows: var(--header-h) minmax(0, 1fr); }
   .top { grid-column: 1 / -1; min-width: 0; }
   /* Sidebar on the right (D-026): the page column comes first. */
   .app.right { grid-template-columns: minmax(0, 1fr) var(--sidebar-w); }
@@ -178,7 +181,7 @@
   .main.strip, .topBar .main, .app.right .main.strip, .app.right.topBar .main { padding-top: 0; }
   .main > :global(.slot) { flex: 1; }
   /* Top bar at the bottom of the window (D-027). */
-  .app.topBar.bottom { grid-template-rows: minmax(0, 1fr) var(--topbar-h); }
+  .app.topBar.bottom { grid-template-rows: minmax(0, 1fr) var(--header-h); }
   .app.topBar.bottom .top { grid-row: 2; }
   .app.topBar.bottom .side, .app.topBar.bottom .main { grid-row: 1; }
   .app.topBar.bottom .main { padding-bottom: 0; }
@@ -193,8 +196,8 @@
   .edge { position: fixed; z-index: 3; top: 0; bottom: 0; left: 0; width: max(var(--gap), 6px); border-radius: 0; cursor: default; }
   .edge:active { transform: none; }
   .app.right .edge { left: auto; right: 0; }
-  .app.topBar:not(.bottom) .edge { top: var(--topbar-h); }
-  .app.topBar.bottom .edge { bottom: var(--topbar-h); }
+  .app.topBar:not(.bottom) .edge { top: var(--header-h); }
+  .app.topBar.bottom .edge { bottom: var(--header-h); }
   .edge:hover { background: linear-gradient(to right, color-mix(in srgb, var(--accent) 30%, transparent), transparent); }
   .app.right .edge:hover { background: linear-gradient(to left, color-mix(in srgb, var(--accent) 30%, transparent), transparent); }
   .resize { position: absolute; top: 0; bottom: 0; right: -3px; width: 6px; cursor: col-resize; z-index: 2; }

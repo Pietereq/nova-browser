@@ -50,7 +50,9 @@ export type OverlayKind =
   | "palette"
   | "downloads"
   | "reader"
-  | "customize";
+  | "customize"
+  | "appmenu"
+  | "bmfolder";
 
 export type Notice = {
   kind: "error" | "info";
@@ -121,6 +123,12 @@ class Shell {
   adblockTick = $state(0);
   /** Settings section to scroll to when the panel opens (cleared by the panel). */
   settingsFocus = $state<"adblock" | "updates" | null>(null);
+  /** Where the "⋯" menu opens (D-031). */
+  appMenuAnchor = $state<CssRect>(ZERO);
+  /** Bookmarks bar folder menu: which folder and where (D-031). */
+  bmFolder = $state<{ id: string; anchor: CssRect } | null>(null);
+  /** Bumped when bookmarks may have changed, so the bookmarks bar reloads. */
+  bookmarksTick = $state(0);
   /** Last update check (D-030). */
   update = $state<import("./bindings/UpdateInfo").UpdateInfo | null>(null);
 
@@ -422,6 +430,7 @@ class Shell {
     if (!this.page?.url) return;
     try {
       const now = await api.bookmarkToggleActive();
+      this.bookmarksTick++;
       this.notice = { kind: "info", text: now ? "Dodano do zakładek." : "Usunięto z zakładek." };
     } catch (e) {
       this.#fail(e);
@@ -661,6 +670,24 @@ class Shell {
     await this.updateSettings({ sidebar: { collapsed: !this.collapsed } });
   }
 
+  /** The top bar's sidebar button (D-031): hides the pinned sidebar, or pins the hidden one. */
+  async toggleSidebarPinned() {
+    if (this.autoHide) return this.pinSidebar();
+    await this.updateLook({ sidebar: { autoHide: true } });
+  }
+
+  async openAppMenu(anchor: CssRect) {
+    this.appMenuAnchor = anchor;
+    await this.switchOverlay("appmenu");
+  }
+
+  async openBookmarkFolder(id: string, anchor: CssRect) {
+    if (this.overlay === "bmfolder" && this.bmFolder?.id === id) return this.closeOverlay();
+    this.bmFolder = { id, anchor };
+    if (this.overlay) await this.closeOverlay();
+    await this.openOverlay("bmfolder");
+  }
+
   /** Hidden sidebar → always shown (the pin in the floating sidebar). */
   async pinSidebar() {
     if (this.overlay === "flyout") await this.closeOverlay();
@@ -776,8 +803,10 @@ class Shell {
       void api.extConfirm(token, false).catch(() => undefined);
     }
     ++this.#overlaySeq;
+    if (this.overlay === "bookmarks" || this.overlay === "import") this.bookmarksTick++;
     this.overlay = null;
     this.menu = null;
+    this.bmFolder = null;
     this.workspaceEdit = null;
     this.suggestions = [];
     this.suggestIndex = -1;

@@ -18,15 +18,36 @@
     e.preventDefault();
     if (editing && (await shell.editProfile(editing.id, editing.name, editing.color))) editing = null;
   }
-  // Tabs (D-030). A search looks through all of them.
+  let query = $state("");
+  // The settings page (D-031, laid out like Zen's): sections on the left, one at a time in the middle.
+  // A search looks through all of them.
   const TABS = [
-    { id: "general", label: "Ogólne" },
-    { id: "privacy", label: "Prywatność" },
-    { id: "tools", label: "Wydajność i skróty" },
-    { id: "other", label: "Inne" },
+    { id: "general", label: "Ogólne", icon: "user" },
+    { id: "appearance", label: "Wygląd", icon: "brush" },
+    { id: "search", label: "Wyszukiwanie", icon: "search" },
+    { id: "privacy", label: "Prywatność i bezpieczeństwo", icon: "shield" },
+    { id: "passwords", label: "Hasła", icon: "key" },
+    { id: "tools", label: "Wydajność", icon: "gauge" },
+    { id: "keys", label: "Skróty klawiszowe", icon: "keyboard" },
+    { id: "extensions", label: "Rozszerzenia", icon: "puzzle" },
+    { id: "import", label: "Import danych", icon: "import" },
+    { id: "other", label: "O programie NOVA", icon: "info" },
   ] as const;
   type Tab = (typeof TABS)[number]["id"];
+  // Groups in the menu, split by lines.
+  const GROUPS: Tab[][] = [["general", "appearance", "search", "privacy", "passwords"], ["tools", "keys", "extensions", "import"], ["other"]];
+  const byId = Object.fromEntries(TABS.map((t) => [t.id, t])) as Record<Tab, (typeof TABS)[number]>;
   let tab = $state<Tab>("general");
+  const showAll = $derived(!!query.trim());
+  const shown = (id: Tab) => showAll || tab === id;
+
+  // The page covers the content area; leaving it (another tab, a page loading) closes it.
+  const r = $derived(shell.contentRect);
+  const startTab = shell.activeId;
+  const startUrl = shell.page?.url;
+  $effect(() => {
+    if (shell.activeId !== startTab || shell.page?.url !== startUrl) void shell.closeOverlay();
+  });
 
   let first: HTMLButtonElement | undefined = $state();
   $effect(() => {
@@ -34,14 +55,15 @@
     if (f) {
       shell.settingsFocus = null;
       tab = f === "adblock" ? "privacy" : "other";
+      query = "";
       requestAnimationFrame(() => document.getElementById(`settings-${f}`)?.scrollIntoView({ block: "start" }));
     } else first?.focus();
   });
 
 
   // Search (D-026): sections without the phrase are hidden.
-  let query = $state("");
   let body: HTMLDivElement | undefined = $state();
+  let main: HTMLDivElement | undefined = $state();
   let nothing = $state(false);
   $effect(() => {
     const q = query.trim().toLocaleLowerCase("pl");
@@ -62,30 +84,52 @@
   }
 </script>
 
-<div class="panel" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-  <header>
-    <h2 id="settings-title">Ustawienia</h2>
-    <button bind:this={first} class="icon-btn" aria-label="Zamknij ustawienia" onclick={() => shell.closeOverlay()}><Icon name="close" /></button>
-  </header>
-
-  <div class="tools">
-    <input class="search" type="search" bind:value={query} placeholder="Szukaj w ustawieniach" aria-label="Szukaj w ustawieniach" />
-    <button class="imp" onclick={() => shell.switchOverlay("customize")}>Dostosuj wygląd…</button>
-  </div>
-  {#if !query.trim()}
-    <div class="tabs" role="tablist" aria-label="Działy ustawień">
-      {#each TABS as t (t.id)}
-        <button role="tab" id={`settings-tab-${t.id}`} aria-selected={tab === t.id} class:on={tab === t.id} onclick={() => (tab = t.id)}>{t.label}</button>
+<div
+  class="page"
+  role="dialog"
+  aria-labelledby="settings-title"
+  data-nova="settings-page"
+  style:left="{r.x}px"
+  style:top="{r.y}px"
+  style:width="{r.width}px"
+  style:height="{r.height}px"
+>
+  <nav class="nav" aria-label="Działy ustawień">
+    <h2 id="settings-title"><span class="logo" aria-hidden="true"></span>Ustawienia</h2>
+    <div role="tablist" aria-orientation="vertical">
+      {#each GROUPS as g, gi (gi)}
+        {#if gi}<hr />{/if}
+        {#each g as id (id)}
+          {@const t = byId[id]}
+          <button role="tab" id={`settings-tab-${t.id}`} aria-selected={!showAll && tab === t.id} class:on={!showAll && tab === t.id} onclick={() => { query = ""; tab = t.id; main?.scrollTo({ top: 0 }); }}>
+            <Icon name={t.icon} /><span>{t.label}</span>
+          </button>
+        {/each}
       {/each}
     </div>
-  {/if}
-  {#if nothing}<p class="hint">Nic nie pasuje do „{query}”.</p>{/if}
+  </nav>
+
+  <div class="main" bind:this={main}>
+    <div class="column">
+      <div class="tools">
+        <label class="search"><Icon name="search" /><input type="search" bind:value={query} placeholder="Szukaj w ustawieniach" aria-label="Szukaj w ustawieniach" /></label>
+        <button bind:this={first} class="icon-btn" aria-label="Zamknij ustawienia" title="Zamknij ustawienia (Esc)" onclick={() => shell.closeOverlay()}><Icon name="close" /></button>
+      </div>
+      <h1>{showAll ? `Wyniki dla „${query.trim()}”` : byId[tab].label}</h1>
+      {#if nothing}<p class="hint">Nic nie pasuje do „{query}”.</p>{/if}
 
   {#if shell.settings}
   <div class="body" bind:this={body}>
-    <div role="tabpanel" aria-labelledby="settings-tab-general" hidden={!!query.trim() ? false : tab !== "general"}>
+    <div role="tabpanel" aria-labelledby="settings-tab-appearance" hidden={!shown("appearance")}>
     <AppearanceSettings />
+    <section>
+      <h3>Dostosuj wygląd</h3>
+      <p class="hint">Styl przeglądarki jednym kliknięciem, układ, kolory, przyciski, strona nowej karty, zapisane zestawy i własny CSS.</p>
+      <button class="imp" onclick={() => shell.switchOverlay("customize")}>Otwórz centrum wyglądu</button>
+    </section>
+    </div>
 
+    <div role="tabpanel" aria-labelledby="settings-tab-general" hidden={!shown("general")}>
     <section>
       <h3>Profile</h3>
       <p class="hint">Każdy obszar roboczy używa jednego profilu (logowania, ciasteczka, historia, zakładki). Profil wybierasz przy tworzeniu obszaru.</p>
@@ -135,19 +179,25 @@
       </form>
       <p class="hint">Profil z otwartymi kartami nie może zostać usunięty; usunięcie profilu usuwa jego puste obszary i wszystkie jego dane z dysku.</p>
     </section>
+    </div>
 
+    <div role="tabpanel" aria-labelledby="settings-tab-search" hidden={!shown("search")}>
     <SearchSettings />
     </div>
 
-    <div role="tabpanel" aria-labelledby="settings-tab-privacy" hidden={!!query.trim() ? false : tab !== "privacy"}>
+    <div role="tabpanel" aria-labelledby="settings-tab-privacy" hidden={!shown("privacy")}>
     <AdblockSettings />
+    </div>
 
+    <div role="tabpanel" aria-labelledby="settings-tab-passwords" hidden={!shown("passwords")}>
     <section>
       <h3>Hasła</h3>
       <p class="hint">Loginy są w zaszyfrowanym sejfie chronionym hasłem głównym. Tam też import z CSV, kopia zapasowa i automatyczna blokada.</p>
       <button class="imp" onclick={() => shell.switchOverlay("passwords")}>Otwórz menedżer haseł</button>
     </section>
+    </div>
 
+    <div role="tabpanel" aria-labelledby="settings-tab-import" hidden={!shown("import")}>
     <section>
       <h3>Import danych</h3>
       <p class="hint">Zakładki i historia z Chrome, Edge, Brave, Opery lub Firefoksa. Pliki tamtej przeglądarki są tylko czytane.</p>
@@ -155,9 +205,15 @@
     </section>
     </div>
 
-    <div role="tabpanel" aria-labelledby="settings-tab-tools" hidden={!!query.trim() ? false : tab !== "tools"}>
+    <div role="tabpanel" aria-labelledby="settings-tab-tools" hidden={!shown("tools")}>
     <PerformanceSettings />
+    </div>
+
+    <div role="tabpanel" aria-labelledby="settings-tab-keys" hidden={!shown("keys")}>
     <KeySettings />
+    </div>
+
+    <div role="tabpanel" aria-labelledby="settings-tab-extensions" hidden={!shown("extensions")}>
     <section>
       <h3>Rozszerzenia</h3>
       <p class="hint">Z Chrome Web Store, Edge Add-ons, pliku .crx lub folderu. Osobno dla każdego profilu.</p>
@@ -165,26 +221,52 @@
     </section>
     </div>
 
-    <div role="tabpanel" aria-labelledby="settings-tab-other" hidden={!!query.trim() ? false : tab !== "other"}>
+    <div role="tabpanel" aria-labelledby="settings-tab-other" hidden={!shown("other")}>
     <OtherSettings />
     </div>
   </div>
   {/if}
+    </div>
+  </div>
 </div>
 
 <style>
-  .tabs { display: flex; flex-wrap: wrap; gap: 2px; margin: 6px 0 2px; border-bottom: 1px solid var(--line); }
-  .tabs button { padding: 7px 12px; border-radius: 8px 8px 0 0; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
-  .tabs button:hover { color: var(--text); background: var(--hover); }
-  .tabs button.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
-  .panel {
-    position: fixed; z-index: 42; left: 50%; top: 50%; translate: -50% -50%; width: min(560px, calc(100vw - 32px));
-    max-height: calc(100vh - 48px); overflow: auto; background: var(--chrome); border: 1px solid var(--line);
-    border-radius: var(--radius-panel); box-shadow: var(--shadow); padding: 8px 20px 18px; user-select: text;
+  .page {
+    position: fixed; z-index: 42; display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+    background: var(--chrome-2); border-radius: var(--page-radius); overflow: hidden; user-select: text;
+    animation: page-in calc(var(--dur) * 1.2) var(--ease);
   }
-  header { display: flex; align-items: center; justify-content: space-between; }
-  h2 { font-size: 18px; font-weight: 600; margin: 8px 0; }
-  h3 { font-size: 14px; font-weight: 600; margin: 18px 0 8px; }
+  @keyframes page-in { from { opacity: 0; } }
+  .nav { padding: 44px 16px 16px 32px; overflow: auto; }
+  .nav h2 { display: flex; align-items: center; gap: 10px; font-size: 21px; font-weight: 600; margin: 0 0 14px 10px; }
+  .logo { width: 14px; height: 14px; border-radius: 50%; border: 3px solid var(--accent); box-sizing: border-box; flex: none; }
+  .nav [role="tablist"] { display: flex; flex-direction: column; gap: 2px; }
+  .nav button {
+    display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 6px; text-align: left; position: relative;
+    color: var(--text); font-size: 14px;
+  }
+  .nav button :global(svg) { color: var(--muted); }
+  .nav button:hover { background: var(--hover); }
+  .nav button.on { background: color-mix(in srgb, var(--accent) 12%, var(--hover)); color: var(--accent); font-weight: 600; }
+  .nav button.on :global(svg) { color: var(--accent); }
+  .nav button.on::before { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; background: var(--accent); }
+  .nav hr { border: 0; border-top: 1px solid var(--line); margin: 10px 0; }
+  .main { overflow: auto; padding: 44px 32px 40px; }
+  .column { max-width: 680px; margin: 0 auto; }
+  .tools { display: flex; gap: 8px; align-items: center; }
+  .search {
+    flex: 1; display: flex; align-items: center; gap: 8px; padding: 0 10px; height: 34px;
+    background: var(--field); border: 1px solid var(--line); border-radius: var(--radius-field); color: var(--muted);
+  }
+  .search:focus-within { border-color: var(--accent); }
+  .search input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text); }
+  h1 { font-size: 22px; font-weight: 600; margin: 22px 0 14px; }
+  /* Each section is a card, as on Zen's settings page. */
+  .body :global(section) {
+    background: var(--chrome); border: 1px solid var(--line); border-radius: 12px; padding: 2px 20px 18px; margin: 0 0 16px;
+  }
+  .body :global(section[hidden]) { display: none; }
+  h3 { font-size: 15px; font-weight: 600; margin: 16px 0 8px; }
   .hint { color: var(--muted); font-size: 12px; margin: 4px 0; }
   .profiles { list-style: none; margin: 4px 0; padding: 0; }
   .profiles li { display: flex; align-items: center; justify-content: space-between; min-height: 34px; }
@@ -211,6 +293,11 @@
   .add button:disabled { opacity: 0.4; cursor: default; }
   .imp { padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); }
   .imp:hover { background: var(--hover); }
-  .tools { display: flex; gap: 6px; margin: 2px 0 4px; }
-  .search { flex: 1; background: var(--field); border: 1px solid var(--line); border-radius: var(--radius-field); padding: 6px 10px; }
+  @media (max-width: 760px) {
+    .page { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+    .nav { padding: 12px 12px 0; }
+    .nav [role="tablist"] { flex-direction: row; flex-wrap: wrap; }
+    .nav hr, .nav h2 { display: none; }
+    .main { padding: 16px; }
+  }
 </style>

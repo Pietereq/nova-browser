@@ -4,12 +4,18 @@
     | "back" | "forward" | "reload" | "stop" | "lock" | "globe" | "settings" | "sidebar" | "plus" | "close" | "warning" | "info"
     | "star" | "starFill" | "clock" | "pin" | "reopen" | "folder" | "chevron" | "import"
     | "key" | "copy" | "eye" | "eyeOff" | "dice" | "trash" | "unlock" | "shield" | "shieldOff" | "puzzle" | "download" | "book" | "edit" | "brush"
-    | "undo" | "redo" | "up" | "down" | "save" | "volume" | "muted";
+    | "undo" | "redo" | "up" | "down" | "save" | "volume" | "muted" | "more" | "search" | "gauge" | "keyboard" | "user" | "library";
   let { name }: { name: Name } = $props();
 </script>
 
 <svg class="i" viewBox="0 0 16 16" aria-hidden="true">
-  {#if name === "undo"}<path d="M5.5 4 3 6.5 5.5 9" /><path d="M3 6.5h6.5a3.5 3.5 0 0 1 0 7H7" />
+  {#if name === "more"}<path class="dots" d="M3.5 8h.01M8 8h.01M12.5 8h.01" />
+  {:else if name === "search"}<circle cx="7" cy="7" r="4.5" /><path d="m10.4 10.4 3.1 3.1" />
+  {:else if name === "gauge"}<path d="M2.5 11.5a5.5 5.5 0 1 1 11 0" /><path d="m8 11.5 2.8-3.6" />
+  {:else if name === "keyboard"}<rect x="1.8" y="4" width="12.4" height="8" rx="1.5" /><path d="M4.5 6.5h.01M7 6.5h.01M9.5 6.5h.01M12 6.5h-.5M5 9.5h6" />
+  {:else if name === "user"}<circle cx="8" cy="5.8" r="2.8" /><path d="M2.8 13.5c.6-2.4 2.7-3.8 5.2-3.8s4.6 1.4 5.2 3.8" />
+  {:else if name === "library"}<path d="M3 2.5v11M6 2.5v11M9 3.2l3.6 10" />
+  {:else if name === "undo"}<path d="M5.5 4 3 6.5 5.5 9" /><path d="M3 6.5h6.5a3.5 3.5 0 0 1 0 7H7" />
   {:else if name === "redo"}<path d="M10.5 4 13 6.5 10.5 9" /><path d="M13 6.5H6.5a3.5 3.5 0 0 0 0 7H9" />
   {:else if name === "up"}<path d="m4 10 4-4 4 4" />
   {:else if name === "down"}<path d="m4 6 4 4 4-4" />
@@ -54,4 +60,5 @@
 
 <style>
   .fill { fill: currentColor; }
+  .dots { stroke-width: 2.4; stroke-linecap: round; }
 </style>

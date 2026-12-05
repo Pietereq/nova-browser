@@ -41,7 +41,7 @@
     {:else if block === "tabs"}
       <div class="tabs">
         {#if !compact && (shell.show?.tabsLabel !== false || (vertical && shell.show?.extensions !== false))}
-          <div class="label">{#if shell.show?.tabsLabel !== false}Karty{/if}{#if vertical && shell.show?.extensions !== false}<ExtensionStrip />{/if}</div>
+          <div class="label">{#if shell.show?.tabsLabel !== false}{vertical ? "Karty" : (shell.workspace?.name ?? "Karty")}{/if}{#if vertical && shell.show?.extensions !== false}<ExtensionStrip />{/if}</div>
         {/if}
         <TabList compact={compact} />
         <div class="spacer" data-tauri-drag-region></div>
