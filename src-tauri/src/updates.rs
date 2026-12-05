@@ -1,7 +1,9 @@
 //! Update check (D-030). Once a day, and when asked in Settings → Inne, NOVA reads the newest release of its own
 //! GitHub repository (one HTTPS GET through WinHTTP, generic user agent, no cookies, nothing about the user) and
-//! tells the interface when a newer version exists. Installing stays the user's step: the setup program is
-//! downloaded in a tab like any other file, and Windows runs it only when the user opens it.
+//! tells the interface when a newer version exists. "Zaktualizuj teraz" (D-034) installs it from inside NOVA:
+//! the setup program and its `.sha256` file are downloaded from the same release, the checksum must match, then
+//! NOVA starts the installer in update mode (progress only, no questions, NOVA restarts after it) and closes itself
+//! so the installer can replace its files.
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -101,6 +103,8 @@ pub fn start(app: &AppHandle) {
     let a = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(60));
+        // A setup program left from an update that has finished by now (D-034).
+        let _ = std::fs::remove_dir_all(a.state::<AppCore>().paths.root.join("updates"));
         loop {
             if a.state::<AppCore>().settings().updates.check {
                 check(&a);
@@ -120,6 +124,77 @@ pub async fn update_status(app: AppHandle, st: State<'_, UpdateState>) -> AppRes
 #[tauri::command]
 pub async fn update_check(app: AppHandle) -> AppResult<UpdateInfo> {
     tauri::async_runtime::spawn_blocking(move || check(&app)).await.map_err(|e| AppError::internal("join", e))
+}
+
+/// The checksum in a `.sha256` file: the first word, 64 hex digits (`Get-FileHash` and `sha256sum` both fit).
+pub fn parse_sha256(text: &str) -> Option<[u8; 32]> {
+    let word = text.split_whitespace().next()?;
+    if word.len() != 64 {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for (i, b) in out.iter_mut().enumerate() {
+        *b = u8::from_str_radix(word.get(i * 2..i * 2 + 2)?, 16).ok()?;
+    }
+    Some(out)
+}
+
+/// Checks a downloaded setup program: a Windows program whose SHA-256 is the published one.
+pub fn verify_installer(bytes: &[u8], sha_file: &[u8]) -> Result<(), String> {
+    let want =
+        std::str::from_utf8(sha_file).ok().and_then(parse_sha256).ok_or("plik sumy kontrolnej jest niepoprawny")?;
+    if !bytes.starts_with(b"MZ") {
+        return Err("pobrany plik nie jest programem Windows".into());
+    }
+    if nova_extensions::sha256(bytes) != want {
+        return Err("suma kontrolna nie zgadza się z opublikowaną".into());
+    }
+    Ok(())
+}
+
+/// Installer arguments: passive (a progress window, no questions), restart NOVA afterwards, update mode
+/// (keeps the existing shortcuts and does not add a desktop one).
+pub const INSTALLER_ARGS: [&str; 3] = ["/P", "/R", "/UPDATE"];
+
+/// Downloads, checks and starts the newest setup program, then closes NOVA. Errors leave NOVA running.
+#[tauri::command]
+pub async fn update_install(app: AppHandle, core: State<'_, AppCore>) -> AppResult<()> {
+    let info = app.state::<UpdateState>().0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let (Some(url), Some(latest), true) = (info.installer_url.clone(), info.latest.clone(), info.newer) else {
+        return Err(AppError::new(
+            ErrorCode::Validation,
+            "Nie ma nowszej wersji do zainstalowania. Najpierw sprawdź aktualizacje.",
+        ));
+    };
+    if !url.starts_with(RELEASES) {
+        return Err(AppError::new(ErrorCode::Validation, "Adres instalatora nie prowadzi do wydań NOVA."));
+    }
+    let dir = core.paths.root.join("updates");
+    let path = tauri::async_runtime::spawn_blocking(move || -> Result<std::path::PathBuf, String> {
+        let bytes = crate::os::https_get(&url, 256 * 1024 * 1024)?;
+        let sha = crate::os::https_get(&format!("{url}.sha256"), 4096)?;
+        verify_installer(&bytes, &sha)?;
+        // Older downloads are no longer needed.
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let path = dir.join(format!("NOVA-Browser-{latest}-setup.exe"));
+        std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
+        Ok(path)
+    })
+    .await
+    .map_err(|e| AppError::internal("join", e))?
+    .map_err(|e| {
+        tracing::warn!(error = %e, "update download failed");
+        AppError::new(ErrorCode::Internal, format!("Nie udało się pobrać aktualizacji: {e}"))
+    })?;
+    std::process::Command::new(&path)
+        .args(INSTALLER_ARGS)
+        .spawn()
+        .map_err(|e| AppError::internal("start installer", e))?;
+    tracing::info!(path = %path.display(), "installer started, closing NOVA for the update");
+    // A clean exit (session saved, vault locked) before the installer replaces the files.
+    app.exit(0);
+    Ok(())
 }
 
 /// Opens NOVA's data folder in Explorer (Settings → Inne).
@@ -161,5 +236,38 @@ mod tests {
         let i = parse_release(evil, "2.1.0").unwrap();
         assert!(i.page_url.is_none() && i.installer_url.is_none());
         assert!(parse_release(b"{}", "2.1.0").is_err());
+    }
+
+    #[test]
+    fn installer_must_match_the_published_checksum() {
+        let exe = b"MZ fake setup program";
+        let hex: String = nova_extensions::sha256(exe).iter().map(|b| format!("{b:02x}")).collect();
+        assert!(verify_installer(
+            exe,
+            format!(
+                "{hex}  NOVA-Browser-2.2.2-setup.exe
+"
+            )
+            .as_bytes()
+        )
+        .is_ok());
+        assert!(verify_installer(exe, hex.to_uppercase().as_bytes()).is_ok());
+        assert!(verify_installer(b"MZ other bytes", hex.as_bytes()).is_err());
+        assert!(verify_installer(b"<html>", hex.as_bytes()).is_err());
+        assert!(verify_installer(exe, b"not a checksum").is_err());
+        assert_eq!(parse_sha256(&"ab".repeat(31)), None);
+    }
+
+    /// Network: the newest real release downloads (through GitHub's redirect) and matches its checksum file.
+    /// Run by hand: `cargo test -p nova-browser real_release -- --ignored`.
+    #[test]
+    #[ignore]
+    fn real_release_downloads_and_verifies() {
+        let json = crate::os::https_get(LATEST, 512 * 1024).unwrap();
+        let i = parse_release(&json, "0.0.0").unwrap();
+        let url = i.installer_url.unwrap();
+        let bytes = crate::os::https_get(&url, 256 * 1024 * 1024).unwrap();
+        let sha = crate::os::https_get(&format!("{url}.sha256"), 4096).unwrap();
+        verify_installer(&bytes, &sha).unwrap();
     }
 }

@@ -5,6 +5,7 @@ fn main() {
         "app_info",
         "update_status",
         "update_check",
+        "update_install",
         "app_open_data_folder",
         "ui_ready",
         "log_from_ui",

@@ -5,6 +5,7 @@
 
   const REPO = "https://github.com/Pietereq/nova-browser";
   let checking = $state(false);
+  let installing = $state(false);
   const u = $derived(shell.update);
 
   $effect(() => {
@@ -19,6 +20,17 @@
       shell.showError(e);
     } finally {
       checking = false;
+    }
+  }
+
+  /** Downloads, checks and runs the new version's installer; NOVA closes and starts again after it (D-034). */
+  async function installNow() {
+    installing = true;
+    try {
+      await api.updateInstall();
+    } catch (e) {
+      shell.showError(e);
+      installing = false;
     }
   }
 
@@ -45,7 +57,7 @@
       onchange={(e) => shell.updateSettings({ updates: { check: e.currentTarget.checked } })}
     />
   </label>
-  <p class="hint">NOVA pyta GitHub o najnowsze wydanie, raz na dobę. Nic o Tobie nie wysyła. Instalator pobierasz i uruchamiasz sam; Twoje dane zostają.</p>
+  <p class="hint">NOVA pyta GitHub o najnowsze wydanie, raz na dobę. Nic o Tobie nie wysyła. „Zaktualizuj teraz” pobiera nową wersję, sprawdza jej sumę kontrolną i instaluje ją; NOVA zamknie się na chwilę i uruchomi ponownie z Twoimi kartami. Dane zostają.</p>
   <div class="status" role="status">
     {#if u?.newer}
       <strong>Dostępna jest NOVA {u.latest}</strong> (masz {u.current}).
@@ -61,7 +73,13 @@
   <div class="row">
     <button class="imp" onclick={checkNow} disabled={checking}>{checking ? "Sprawdzam…" : "Sprawdź teraz"}</button>
     {#if u?.newer}
-      <button class="imp primary" onclick={() => open(u.installerUrl ?? u.pageUrl)}>Pobierz instalator {u.latest}</button>
+      {#if u.installerUrl}
+        <button class="imp primary" data-nova="update-install" onclick={installNow} disabled={installing}>
+          {installing ? "Pobieram i sprawdzam…" : `Zaktualizuj teraz do ${u.latest}`}
+        </button>
+      {:else if u.pageUrl}
+        <button class="imp primary" onclick={() => open(u.pageUrl)}>Pobierz ze strony wydania</button>
+      {/if}
       {#if u.pageUrl}<button class="imp" onclick={() => open(u.pageUrl)}>Co nowego</button>{/if}
     {/if}
   </div>

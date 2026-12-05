@@ -246,7 +246,7 @@ class Shell {
       this.notice = {
         kind: "info",
         text: `Dostępna jest NOVA ${u.latest} (masz ${u.current}).`,
-        action: { label: "Zobacz", run: () => this.openSettings("updates") },
+        action: { label: "Zaktualizuj", run: () => this.openSettings("updates") },
       };
     });
     await api.onExtensionPopup((open) => {

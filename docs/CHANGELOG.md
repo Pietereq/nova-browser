@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. Format based on Keep a Changelog; versions follow SemVer.
 
+## [Unreleased]
+
+### Added (D-034)
+- "Zaktualizuj teraz" in Settings → Inne: NOVA downloads the new version, checks it against the published checksum,
+  installs it with a progress window only and starts again with your tabs. Replaces downloading the installer in a tab.
+
 ## [2.2.1] - 2026-12-05
 
 ### Fixed (D-033)

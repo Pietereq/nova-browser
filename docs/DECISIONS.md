@@ -626,3 +626,24 @@ slid back by itself while the pointer rested on the window edge.
 - **Address field in the vertical hidden style:** it sat in the hidden sidebar; it now sits in the strip above the
   page, next to back/forward/reload.
 
+## D-034 — Update from inside NOVA (2026-12-05)
+
+Owner's report on 2.2.0: Settings offered 2.2.1, the installer was downloaded in a tab twice, yet NOVA still showed
+2.2.0 and kept offering the update. On the machine: both `NOVA-Browser-2.2.1-setup.exe` files in Downloads were the
+right 2.2.1 build (file version 2.2.1, the published size), but the installed `nova-browser.exe` and the uninstall
+entry stayed 2.2.0; the second download was still marked running when NOVA was closed. So the installer never
+finished: it has to close a running NOVA first (it asks, and can be cancelled), and next to it the Downloads folder
+held setup programs for 2.0.0, 2.1.0 and 2.2.0 that are easy to start by mistake.
+
+- **"Zaktualizuj teraz"** in Settings → Inne (reached from the update notice too) replaces "Pobierz instalator".
+  NOVA downloads the setup program named in the newest release (only from `github.com/Pietereq/nova-browser/releases/`,
+  WinHTTP, no cookies) and the `.sha256` file published next to it, into the `updates` folder of its data folder,
+  never into Downloads.
+- **Checks before running:** the file must be a Windows program and its SHA-256 (Windows CNG, as for extensions)
+  must equal the published one; otherwise nothing runs and the error is shown.
+- **Install:** NOVA starts the installer with `/P /R /UPDATE` (Tauri's NSIS options: a progress window and no
+  questions; restart NOVA when done; keep the shortcuts and add no desktop one), then exits cleanly (session saved,
+  vault locked), so the installer finds nothing to close. The session comes back on restart. The folder is removed
+  a minute after the next start.
+- The checksum guards against a broken or swapped download, not against a compromised repository; the installer is
+  still unsigned. Nothing installs in the background: the update runs only when the user presses the button.
