@@ -493,3 +493,51 @@ The rest of the owner's customization list, and the owner's request to ship 2.0 
   Browser" and "NOVA (tryb awaryjny)" (`--safe-mode`, promised by the Dostosuj drawer since 12c), an uninstaller in
   Windows settings. Data stays in `%LOCALAPPDATA%\dev.novabrowser.app`, so 1.0 users keep everything. Still not
   code-signed.
+
+## D-029 — Stage 15 polish: caption buttons, icon, search, YouTube ads, browser styles, motion (2026-12-05)
+The owner's feedback after trying 2.0: the window buttons did nothing, YouTube still showed ads, the sidebar looked
+plain next to Zen, there was no app icon, no choice of search engine, too few look options, and a wish for smooth
+animations and macOS-like styling. Then a critical pass as a user who has tried hundreds of browsers.
+
+- **Caption buttons fixed:** the layered overlay `NovaCaptionHit` sat above the HTML buttons and returned
+  `HTTRANSPARENT`, so real clicks fell into WebView2's own windows and never reached our top window. The overlay now
+  answers `HTCLOSE` / `HTMAXBUTTON` / `HTMINBUTTON` itself and handles the non-client mouse messages (shared
+  `caption_message`). Earlier tests only compared rectangles; a selftest step now sends `WM_NCHITTEST` to the
+  overlay and expects the button codes.
+- **App icon:** drawn by `scripts/make-icon.py` (a four-pointed star in the Hα accent on a dark rounded square), in
+  every size Windows asks for (16–256 px) plus `public/logo.png` for Settings → O aplikacji.
+- **Search engine choice:** Google, Bing, DuckDuckGo, Brave Search, Startpage, Ecosia, Qwant, Yahoo or a custom
+  https template with `{query}`; DuckDuckGo stays the default. **Search shortcuts** (`search.keywords`): `yt koty`,
+  `!w Kraków` search a site directly (Firefox keywords / DuckDuckGo bangs, the most missed habit); eight built in,
+  editable, ≤ 40, validated in Rust; the address bar shows a chip with the site Enter will search.
+- **YouTube ads:** YouTube serves ads from the video servers, so request blocking cannot remove them. An own
+  document-start script (`nova-adblock/src/youtube.js`, no filter-list scriptlets copied) takes the ad schedule out of
+  the player data (`ytInitialPlayerResponse`, JSON.parse and Response.json of player responses), jumps over an ad
+  that still starts and presses its skip button, and hides feed and sidebar ad slots. The engine gained per-profile
+  document scripts (`EngineHost::set_document_script`), so the script follows the shield switch and the profile's
+  allowed sites (a site allowed in the shield gets no script). Checked on a real YouTube page in the adblock selftest.
+- **Browser styles:** one click in Dostosuj sets layout, caption placement and look, sidebar mode, corners, active-tab
+  style, backdrop, motion and page gap together: **NOVA**, **Zen** (sidebar hidden, shown above the page when the
+  pointer reaches the window edge, spring motion, round corners), **Brave** (top bar, tabs at the side, page to the
+  edge), **macOS** (three coloured dots on the left, acrylic, round corners), **Windows 11** (top bar, Mica Alt). Every
+  style sets the same fields, so switching never leaves part of the previous one; the drawer marks the style the
+  settings match, with a tiny window drawn from each style's own values. All parts stay editable on their own:
+  `sidebar.autoHide`, `appearance.captionStyle` (windows / mac; the native overlay maps clicks by the rectangles the
+  UI reports, so the reordered dots work with the real mouse — tested), `appearance.pageGap` (0–24 px),
+  `appearance.motion` (smooth / spring).
+- **Hidden sidebar:** pages are native windows above the interface, so a sidebar cannot slide over a live page. The
+  hidden sidebar keeps a strip of window edge beside the page (at least 6 px) and opens the whole sidebar in the
+  snapshot overlay (D-014), the same mechanism the collapsed rail already used; the caption strip above the page stays
+  as the window's handle. The flyout now shows the full sidebar (navigation, address, tabs, workspaces, footer) with a
+  pin button.
+- **Rounded pages:** CSS cannot round a native page, so the page's host window gets a rounded window region
+  (`SetWindowRgn`), radius from the corner setting (0 / 8 / 14 px × display scale); snapshots use the same radius.
+- **Motion:** controls fade their colours and answer a press with a small squeeze; tabs slide in, fold away when the
+  user closes them (not on a workspace switch) and the active marker grows into place; the flyout springs in. All of
+  it follows the animation switch, the speed setting and Windows' reduced-motion preference.
+- **Power-user pass — added:** a speaker on tabs that play sound with one-click mute (WebView2 `IsMuted` and
+  playing-audio events), copy address and duplicate tab in the tab menu and Ctrl+K, search shortcuts, style commands
+  in Ctrl+K. **Not added, with reasons:** Ctrl+Shift+C for copy address (Chromium uses it for inspect element inside
+  pages); live tab previews on hover (a page capture on every hover is costly with native views and shows nothing
+  for tabs that are asleep).
+
