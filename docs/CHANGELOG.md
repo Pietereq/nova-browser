@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here. Format based on Keep a Changelog; versions follow SemVer.
 
-## [Unreleased]
+## [2.2.1] - 2026-12-05
 
 ### Fixed (D-033)
 - Picking a style in "Dostosuj" left the page in its old place, covering the address field.
