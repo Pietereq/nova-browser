@@ -114,6 +114,7 @@
     "allow-ext-update-now",
     "allow-ext-accept-update",
     "allow-tab-devtools",
+    "allow-tab-set-muted",
     "allow-tab-reader",
     "allow-downloads-list",
     "allow-download-control",

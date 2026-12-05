@@ -26,6 +26,8 @@
     root.dataset.backdrop = shell.backdrop;
     root.dataset.animations = String(a?.animations ?? true);
     root.dataset.speed = a?.animationSpeed ?? "normal";
+    root.dataset.motion = a?.motion ?? "smooth";
+    root.style.setProperty("--gap", `${a?.pageGap ?? 8}px`);
     root.dataset.tabDensity = a?.tabDensity ?? "comfortable";
     root.dataset.tabStyle = a?.tabStyle ?? "filled";
     // Customization (D-026): corners, interface font and text size, tab close buttons.
@@ -69,15 +71,24 @@
 
   // With the sidebar on the right the caption buttons always sit in it, i.e. in the window's top-right corner.
   // Focus mode and a bottom bar keep the caption buttons in a strip above the page.
+  // A hidden sidebar (D-029) also puts them there: the strip is the window's only handle then.
   const strip = $derived(
     shell.focusMode ||
       (shell.layout === "topBar" && shell.barBottom) ||
-      (shell.layout === "vertical" && shell.captionPlacement === "abovePage" && !shell.sidebarRight),
+      (shell.layout === "vertical" && (shell.autoHide || (shell.captionPlacement === "abovePage" && !shell.sidebarRight))),
   );
+
+  // Hidden sidebar: the pointer resting on the window edge beside the page shows it above the page.
+  let edgeTimer = 0;
+  function edgeEnter() {
+    if (shell.overlay) return;
+    clearTimeout(edgeTimer);
+    edgeTimer = window.setTimeout(() => void shell.openOverlay("flyout"), 90);
+  }
 
   // Sidebar resize: live width while dragging, persisted once on release.
   let dragWidth = $state<number | null>(null);
-  const width = $derived(shell.collapsed ? "var(--rail)" : `${dragWidth ?? shell.sidebarWidth}px`);
+  const width = $derived(shell.autoHide ? "0px" : shell.collapsed ? "var(--rail)" : `${dragWidth ?? shell.sidebarWidth}px`);
   const clamp = (w: number) => Math.round(Math.min(MAX, Math.max(MIN, w)));
 
   function startResize(e: PointerEvent) {
@@ -111,9 +122,11 @@
 <svelte:window onkeydown={(e) => shell.onKeydown(e)} onpointerdown={() => shell.closeExtPopup()} />
 
 {#if shell.settings}
-  <div class="app {shell.layout}" class:right={shell.sidebarRight} class:focus={shell.focusMode} class:bottom={shell.barBottom} style:--sidebar-w={width}>
+  <div class="app {shell.layout}" class:right={shell.sidebarRight} class:focus={shell.focusMode} class:bottom={shell.barBottom} class:autohide={shell.autoHide} style:--sidebar-w={width}>
     {#if shell.layout === "topBar" && !shell.focusMode}<header class="top" data-nova="topbar"><TopBar captions={!shell.barBottom} /></header>{/if}
-    {#if !shell.focusMode}
+    {#if shell.autoHide}
+      <button class="edge" data-nova="edge" tabindex="-1" aria-label="Pokaż pasek boczny" onmouseenter={edgeEnter} onmouseleave={() => clearTimeout(edgeTimer)} onclick={() => shell.openOverlay("flyout")}></button>
+    {:else if !shell.focusMode}
     <div class="side">
       <Sidebar />
       {#if !shell.collapsed}
@@ -157,11 +170,11 @@
   /* Sidebar on the right (D-026): the page column comes first. */
   .app.right { grid-template-columns: minmax(0, 1fr) var(--sidebar-w); }
   .app.right .side { grid-column: 2; grid-row: -2; }
-  .app.right .main { grid-column: 1; grid-row: -2; padding: 8px 0 8px 8px; }
+  .app.right .main { grid-column: 1; grid-row: -2; padding: var(--gap) 0 var(--gap) var(--gap); }
   .app.right .resize { right: auto; left: -3px; }
   .side { position: relative; min-width: 0; min-height: 0; }
   .side > :global(.sidebar), .top > :global(*) { zoom: var(--ui-zoom, 1); }
-  .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 8px 8px 8px 0; }
+  .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: var(--gap) var(--gap) var(--gap) 0; }
   .main.strip, .topBar .main, .app.right .main.strip, .app.right.topBar .main { padding-top: 0; }
   .main > :global(.slot) { flex: 1; }
   /* Top bar at the bottom of the window (D-027). */
@@ -171,7 +184,19 @@
   .app.topBar.bottom .main { padding-bottom: 0; }
   /* Focus mode (D-027): only the page and the caption strip. */
   .app.focus { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
-  .app.focus .main, .app.right.focus .main { grid-column: 1; grid-row: 1; padding: 0 8px 8px 8px; }
+  .app.focus .main, .app.right.focus .main { grid-column: 1; grid-row: 1; padding: 0 var(--gap) var(--gap) var(--gap); }
+  /* Hidden sidebar (D-029): no sidebar column; a strip of window edge stays free beside the page to reach for it. */
+  .app.autohide { grid-template-columns: minmax(0, 1fr); }
+  .app.autohide .main, .app.right.autohide .main { grid-column: 1; padding-left: max(var(--gap), 6px); padding-right: max(var(--gap), 6px); }
+  .app.autohide.topBar .main { grid-row: 2; }
+  .app.autohide.topBar.bottom .main { grid-row: 1; }
+  .edge { position: fixed; z-index: 3; top: 0; bottom: 0; left: 0; width: max(var(--gap), 6px); border-radius: 0; cursor: default; }
+  .edge:active { transform: none; }
+  .app.right .edge { left: auto; right: 0; }
+  .app.topBar:not(.bottom) .edge { top: var(--topbar-h); }
+  .app.topBar.bottom .edge { bottom: var(--topbar-h); }
+  .edge:hover { background: linear-gradient(to right, color-mix(in srgb, var(--accent) 30%, transparent), transparent); }
+  .app.right .edge:hover { background: linear-gradient(to left, color-mix(in srgb, var(--accent) 30%, transparent), transparent); }
   .resize { position: absolute; top: 0; bottom: 0; right: -3px; width: 6px; cursor: col-resize; z-index: 2; }
   .resize:hover, .resize:focus-visible { background: color-mix(in srgb, var(--accent) 40%, transparent); outline: none; }
   .boot { height: 100vh; display: flex; align-items: flex-start; }

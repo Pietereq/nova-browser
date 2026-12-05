@@ -138,6 +138,9 @@ struct Runtime {
     crashed: bool,
     /// Completed top-level navigations of the current view (benchmarks wait on this).
     loads: u32,
+    /// The page plays sound / is muted (D-029).
+    audible: bool,
+    muted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -159,6 +162,9 @@ pub struct TabInfo {
     pub can_go_back: bool,
     pub can_go_forward: bool,
     pub crashed: bool,
+    /// Playing sound right now, and muted (D-029).
+    pub audible: bool,
+    pub muted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -392,6 +398,8 @@ impl BrowserState {
                     can_go_back: rt.can_go_back,
                     can_go_forward: rt.can_go_forward,
                     crashed: rt.crashed,
+                    audible: rt.audible,
+                    muted: rt.muted,
                 }
             })
             .collect();
@@ -748,6 +756,7 @@ impl BrowserState {
             | EngineEvent::HistoryChanged { view, .. }
             | EngineEvent::SourceChanged { view, .. }
             | EngineEvent::TitleChanged { view, .. }
+            | EngineEvent::AudioChanged { view, .. }
             | EngineEvent::NavigationBlocked { view, .. }
             | EngineEvent::NewWindowRequested { view, .. }
             | EngineEvent::FaviconChanged { view, .. }
@@ -804,6 +813,14 @@ impl BrowserState {
                 let t = self.strip.get_mut(id).expect("tab exists");
                 t.title = title.clone();
                 vec![Effect::UpdateTitle { profile, url: t.url.clone(), title: title.clone() }, Effect::Publish]
+            }
+            EngineEvent::AudioChanged { playing, muted, .. } => {
+                if (rt.audible, rt.muted) == (*playing, *muted) {
+                    return vec![];
+                }
+                rt.audible = *playing;
+                rt.muted = *muted;
+                vec![Effect::Publish]
             }
             EngineEvent::FaviconChanged { png, .. } => {
                 if let Some(t) = self.strip.get_mut(id) {

@@ -4,10 +4,10 @@ A fast, private, fully customizable desktop browser for Windows 11, written in R
 already ships with Windows (WebView2), with its own window, tabs, workspaces, password vault, ad blocker and
 extension support around it.
 
-> **Status:** version 2.0 (stages 1–12d done, see the [roadmap](docs/ROADMAP.md)). Interface language: Polish.
+> **Status:** version 2.1 (stages 1–12d done plus the 2.1 polish, see the [roadmap](docs/ROADMAP.md)). Interface language: Polish.
 
-**Download:** [NOVA 2.0 for Windows 11 x64](https://github.com/Pietereq/nova-browser/releases/latest). Run
-`NOVA-Browser-2.0.0-setup.exe`. It installs NOVA for your Windows user without administrator rights and adds it to the
+**Download:** [NOVA 2.1 for Windows 11 x64](https://github.com/Pietereq/nova-browser/releases/latest). Run
+`NOVA-Browser-2.1.0-setup.exe`. It installs NOVA for your Windows user without administrator rights and adds it to the
 Start menu (also "NOVA (tryb awaryjny)", which starts with the default look). Your data is kept in
 `%LOCALAPPDATA%\dev.novabrowser.app`, so data from 1.0 is kept. The installer is not code-signed, so Windows
 SmartScreen may warn on first start.
@@ -21,9 +21,10 @@ SmartScreen may warn on first start.
 | **Vertical tabs and workspaces** | Tabs in a resizable sidebar (left or right), groups, pinned tabs, split view, one profile per workspace, session restore and crash recovery. |
 | **Everything adjustable** | Six themes in dark and light, any accent colour, your own theme from five colours, Mica / Mica Alt / Acrylic backdrops, layouts, corners, fonts, interface size, which buttons are shown, the new-tab page. Save the whole look to a `.novalook` file. |
 | **Light on memory** | At most 4 pages stay loaded (adjustable from 2 to 16), the rest unload and reload when opened; background tabs go to sleep. With 30 tabs NOVA used 1.2–1.6 GB where Chrome used 2.5 GB on the same pages. |
-| **Private by default** | No telemetry, no accounts, no cloud. Built-in ad and tracker blocking (EasyList, EasyPrivacy, Polish lists). Chromium's security features (sandbox, SmartScreen) stay at their defaults. |
+| **Private by default** | No telemetry, no accounts, no cloud. Built-in ad and tracker blocking (EasyList, EasyPrivacy, Polish lists), including video ads on YouTube. Chromium's security features (sandbox, SmartScreen) stay at their defaults. |
 | **Password vault** | Encrypted local vault with a master password, auto-lock, generator, autofill and save prompts, CSV import and backups. |
 | **Extensions** | Install Chrome Web Store / Edge Add-ons extensions per profile, with signature checks and a permission screen. |
+| **Search** | Google, Bing, DuckDuckGo, Brave Search, Startpage, Ecosia, Qwant, Yahoo or your own engine; shortcuts such as `yt koty` or `w Kraków` search a site straight from the address bar. |
 | **Extras** | Command palette (Ctrl+K), downloads manager (Ctrl+J), reading mode (F9), DevTools (F12), built-in PDF viewer and Picture-in-Picture, import of bookmarks, history and open tabs from Chrome, Edge, Brave, Opera and Firefox. |
 
 ## Make it yours
@@ -37,8 +38,13 @@ around it.
 | **Sidebar on the right** | **Light "Papier" theme, round corners, serif font** |
 | ![Sidebar on the right](docs/images/sidebar-right.png) | ![Light paper theme with round corners and a serif font](docs/images/paper-round-serif.png) |
 
-- **Ready-made styles:** Domyślny, Minimalny, Wygodny, Klasyczny. One click sets several options, and each one stays
-  editable afterwards.
+- **Browser styles (2.1):** NOVA, Zen, Brave, macOS and Windows 11. One click sets the layout, the sidebar, the window
+  buttons, corners and motion together; each part stays editable afterwards. Quick changes such as Minimalny, Wygodny
+  and Klasyczny are still there.
+- **Hidden sidebar (2.1):** the sidebar slides out above the page when the pointer touches the window edge, as in Zen.
+- **Window buttons (2.1):** Windows buttons, or three macOS-style coloured dots on the left.
+- **Page frame and motion (2.1):** the space around the page (0–24 px), rounded page corners, smooth or springy
+  animations.
 - **Colours:** themes Hα, Grafit, Las, Ocean, Papier and Wysoki kontrast, light/dark/system mode, any accent colour
   (text colour picked for contrast), a custom theme with contrast warnings, `.novatheme` files and the colours of
   Chrome Web Store themes.
@@ -57,6 +63,10 @@ around it.
   several complete looks as named setups. "NOVA (tryb awaryjny)" in the Start menu starts with the default look.
 - **Keyboard shortcuts (2.0):** Settings → Skróty klawiszowe moves or turns off 14 shortcuts, with conflict checks.
   The changed keys also work while a web page has focus.
+
+| Zen: the hidden sidebar slid out | macOS style | Brave style |
+|---|---|---|
+| ![Zen style with the hidden sidebar shown above the page](docs/images/style-zen.png) | ![macOS style with coloured window buttons on the left](docs/images/style-macos.png) | ![Brave style with the address bar on top and the page to the edge](docs/images/style-brave.png) |
 
 | New tab with cards | Shortcut editor |
 |---|---|

@@ -147,6 +147,7 @@ pub fn run() {
             extensions::ext_close_popup,
             extensions::ext_update_now,
             commands::tab_devtools,
+            commands::tab_set_muted,
             reader::tab_reader,
             downloads::downloads_list,
             downloads::download_control,
@@ -176,8 +177,12 @@ pub fn run() {
         .setup(move |app| {
             // The self-test uses a throwaway data folder so it never touches real user data. The crash-recovery
             // phases share one folder given by the outer script (scripts/crash-test.ps1).
+            // Debug builds also take `--data-dir=<folder>` for manual testing without the user's data.
             #[cfg(debug_assertions)]
-            let test_dir = selftest_mode.as_ref().map(|m| m.data_dir());
+            let test_dir = selftest_mode
+                .as_ref()
+                .map(|m| m.data_dir())
+                .or_else(|| std::env::args().find_map(|a| a.strip_prefix("--data-dir=").map(std::path::PathBuf::from)));
             #[cfg(not(debug_assertions))]
             let test_dir: Option<std::path::PathBuf> = None;
             #[cfg(any(debug_assertions, feature = "bench"))]
@@ -226,6 +231,8 @@ pub fn run() {
                 .with_environment(env.clone())
                 // Transparent so the Mica backdrop can show through; the UI paints the background itself.
                 .transparent(true)
+                // Self-tests and benchmarks must not take keyboard focus from whatever the owner is doing.
+                .focused(!selftest)
                 .build()?;
             window_chrome::apply_backdrop(&window, &appearance);
             bridge::install(app.handle().clone(), env, window.hwnd()?);

@@ -4,7 +4,7 @@
     | "back" | "forward" | "reload" | "stop" | "lock" | "globe" | "settings" | "sidebar" | "plus" | "close" | "warning" | "info"
     | "star" | "starFill" | "clock" | "pin" | "reopen" | "folder" | "chevron" | "import"
     | "key" | "copy" | "eye" | "eyeOff" | "dice" | "trash" | "unlock" | "shield" | "shieldOff" | "puzzle" | "download" | "book" | "edit" | "brush"
-    | "undo" | "redo" | "up" | "down" | "save";
+    | "undo" | "redo" | "up" | "down" | "save" | "volume" | "muted";
   let { name }: { name: Name } = $props();
 </script>
 
@@ -47,6 +47,8 @@
   {:else if name === "book"}<path d="M2.5 3.5h3.5A2 2 0 0 1 8 5.5v8a1.5 1.5 0 0 0-1.5-1.5h-4zM13.5 3.5H10a2 2 0 0 0-2 2v8a1.5 1.5 0 0 1 1.5-1.5h4z" />
   {:else if name === "edit"}<path d="M10.5 3 13 5.5 6 12.5H3.5V10z" />
   {:else if name === "brush"}<path d="M13.5 2.5 7.2 8.8" /><path d="M6.2 8.6c-1.6 0-2.7 1.1-2.7 2.6 0 1.2-.6 1.9-1.5 2.3 1 .5 2.1.6 3.2.6 2 0 3.3-1.3 3.3-3.1 0-.6-.1-1-.3-1.3z" />
+  {:else if name === "volume"}<path d="M2.5 6h2.5L8.5 3v10L5 10H2.5z" /><path d="M10.5 5.5a3.5 3.5 0 0 1 0 5M12.3 3.8a6 6 0 0 1 0 8.4" />
+  {:else if name === "muted"}<path d="M2.5 6h2.5L8.5 3v10L5 10H2.5z" /><path d="m10.5 6 3.5 4M14 6l-3.5 4" />
   {:else if name === "puzzle"}<path d="M2.5 5.5h2.6a1.6 1.6 0 1 1 3.2 0h2.6v2.6a1.6 1.6 0 1 1 0 3.2v2.6h-8.4z" />{/if}
 </svg>
 

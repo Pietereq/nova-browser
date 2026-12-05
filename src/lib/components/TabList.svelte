@@ -9,6 +9,12 @@
   import { shell } from "../shell.svelte";
   import Favicon from "./Favicon.svelte";
   import Icon from "./Icon.svelte";
+  import { slide } from "svelte/transition";
+
+  // A tab the user closes folds away; tabs that leave for other reasons (workspace switch) go at once.
+  function tabOut(node: Element, id: number) {
+    return shell.closing.has(id) ? slide(node, { duration: shell.motionMs(170) }) : { duration: 0 };
+  }
 
   let { compact = false }: { compact?: boolean } = $props();
 
@@ -167,10 +173,18 @@
     onauxclick={(e) => aux(e, t)}
     oncontextmenu={(e) => menu(e, t)}
     onkeydown={(e) => key(e, t)}
+    out:tabOut={t.id}
   >
     <Favicon tab={t} />
     {#if !tile && !compact}
       <span class="t">{label(t)}</span>
+      {#if t.audible || t.muted}
+        <!-- Sound (D-029): playing or muted; a click toggles it without switching tabs. -->
+        <button class="snd" class:off={t.muted} tabindex="-1" aria-label={t.muted ? `Włącz dźwięk: ${label(t)}` : `Wycisz: ${label(t)}`}
+          title={t.muted ? "Włącz dźwięk" : "Wycisz kartę"} onpointerdown={(e) => e.stopPropagation()} onclick={() => shell.toggleMute(t)}>
+          <Icon name={t.muted ? "muted" : "volume"} />
+        </button>
+      {/if}
       <button class="x" tabindex="-1" aria-label={`Zamknij kartę ${label(t)}`} onclick={() => shell.close(t.id)}><Icon name="close" /></button>
     {/if}
   </div>
@@ -275,6 +289,15 @@ ${h.url}` : ""}`}
   .tile { justify-content: center; padding: 0; background: var(--hover); }
   .row.compact { justify-content: center; padding: 0; }
   .row:hover, .tile:hover { background: var(--hover); }
+  /* Motion (D-029): rows fade their fill, new rows slide in, the active marker grows into place. */
+  .row, .tile { transition: background-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease), opacity var(--dur) var(--ease); animation: tab-in calc(var(--dur) * 1.6) var(--ease-move); }
+  .row.active::before { animation: mark-in calc(var(--dur) * 1.6) var(--ease-move); }
+  .snd { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: var(--accent); flex: none; }
+  .snd.off { color: var(--muted); }
+  .snd:hover { background: var(--hover); }
+  .snd :global(svg.i) { width: 14px; height: 14px; }
+  @keyframes tab-in { from { opacity: 0; transform: translateX(-10px); } }
+  @keyframes mark-in { from { opacity: 0; transform: scaleY(0.2); } }
   .active, .active:hover { background: var(--surface); }
   .row.active::before {
     content: ""; position: absolute; left: -6px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0;

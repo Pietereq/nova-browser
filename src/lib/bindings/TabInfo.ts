@@ -4,4 +4,8 @@ export type TabInfo = { id: number, workspaceId: string, profileId: string, grou
 /**
  * Has a live engine view (false: restored or discarded, loads when activated).
  */
-live: boolean, loading: boolean, canGoBack: boolean, canGoForward: boolean, crashed: boolean, };
+live: boolean, loading: boolean, canGoBack: boolean, canGoForward: boolean, crashed: boolean, 
+/**
+ * Playing sound right now, and muted (D-029).
+ */
+audible: boolean, muted: boolean, };

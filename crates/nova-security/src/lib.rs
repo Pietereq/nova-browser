@@ -4,4 +4,6 @@ pub mod secret;
 pub mod url_policy;
 
 pub use secret::Secret;
-pub use url_policy::{check_navigation, resolve_address_input, url_for_log, BlockReason, NavigationDecision};
+pub use url_policy::{
+    check_navigation, resolve_address_input, search_url, url_for_log, BlockReason, NavigationDecision,
+};

@@ -46,6 +46,7 @@ pub enum Phase {
     CustomizeCenter,
     /// Only the Stage 12d checks (shortcut editor, workspace accent, new tab cards).
     KeysWidgets,
+    Styles,
 }
 
 #[derive(Debug, Clone)]
@@ -75,6 +76,7 @@ impl Mode {
                     "customize" => Some(Phase::Customize),
                     "customize-center" => Some(Phase::CustomizeCenter),
                     "keys-widgets" => Some(Phase::KeysWidgets),
+                    "styles" => Some(Phase::Styles),
                     _ => None,
                 };
             } else if let Some(d) = a.strip_prefix("--selftest-dir=") {
@@ -188,6 +190,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
         Phase::Customize => return customize_only(&app).await,
         Phase::CustomizeCenter => return customize_center_only(&app).await,
         Phase::KeysWidgets => return keys_widgets_only(&app).await,
+        Phase::Styles => return styles_only(&app).await,
     }
     let mut r = Report(vec![]);
     let started = Instant::now();
@@ -374,6 +377,7 @@ pub async fn run(app: AppHandle, mode: Mode) {
     customize_checks(&app, &mut r, main_hwnd).await;
     customize_center_checks(&app, &mut r, main_hwnd).await;
     keys_widgets_checks(&app, &mut r, main_hwnd).await;
+    styles_checks(&app, &mut r, main_hwnd).await;
 
     finish(&app, r, started, "stage2-selftest.json").await;
 }
@@ -444,6 +448,21 @@ async fn ui_checks(app: &AppHandle, events: &Events, r: &mut Report, main_hwnd: 
     // Fresh profile: vertical layout, captions above the page, sidebar 260 px.
     sleep(400).await;
     let caps = caps_rect();
+    // Real mouse input reaches the overlay above the buttons (the UI webview's windows sit below it and belong to the
+    // WebView2 process), so the overlay itself must answer the button codes: close, maximize, minimize from the right.
+    let overlay = find("NovaCaptionHit").filter(|c| c.visible);
+    let codes: Vec<isize> = overlay
+        .as_ref()
+        .map(|o| {
+            let (x, y, w, h) = o.rect;
+            [w * 5 / 6, w / 2, w / 6].iter().map(|dx| diag::nc_hit(o.hwnd, x + dx, y + h / 2)).collect()
+        })
+        .unwrap_or_default();
+    r.step(
+        "ui: caption overlay answers close / maximize / minimize for real mouse input",
+        Some(codes == [20, 9, 8]),
+        json!({"codes": codes}),
+    );
     r.step(
         "ui: caption buttons registered top-right (vertical, above page)",
         Some(caps.is_some_and(|c| near(c.1, client.1) && near(c.0 + c.2, client.0 + client.2))),
@@ -1960,6 +1979,37 @@ async fn adblock_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
         json!(rows),
     );
 
+    // 7b. YouTube (D-029): the document-start script ran before YouTube's own scripts and the player data
+    // carries no ad schedule. An EU consent page is still youtube.com, so the script must be there too.
+    ui_eval(app, "window.__novaShell.go('https://www.youtube.com/watch?v=jNQXAC9IVRw')");
+    until(20_000, || {
+        let b = core.browser();
+        b.strip.active_tab().is_some_and(|t| t.url.contains("youtube.com") && t.view.is_some()) && !b.active_loading()
+    })
+    .await;
+    sleep(2500).await;
+    let yt_view = core.browser().strip.active_tab().and_then(|t| t.view);
+    let yt = match yt_view {
+        Some(v) => run_js(app, v, r#"JSON.stringify({
+  script: window.__novaYt === true,
+  host: location.hostname,
+  player: typeof ytInitialPlayerResponse === 'object' && ytInitialPlayerResponse !== null,
+  adsInPlayer: ['adPlacements','playerAds','adSlots'].filter(k => window.ytInitialPlayerResponse && k in window.ytInitialPlayerResponse),
+  parsePruned: JSON.parse('{"adPlacements":[1],"videoDetails":{}}').adPlacements === undefined,
+  style: !!document.querySelector('style[data-nova=yt]'),
+})"#).await,
+        None => "no view".into(),
+    };
+    r.step(
+        "adblock: YouTube page has NOVA's ad remover from document start; player data and parsed JSON carry no ads",
+        Some(
+            yt.contains(r#"\"script\":true"#)
+                && yt.contains(r#"\"adsInPlayer\":[]"#)
+                && yt.contains(r#"\"parsePruned\":true"#),
+        ),
+        json!({"probe": yt}),
+    );
+
     // 8. Daily total reaches app.db. The table holds only (day, count); no URL or site name is written.
     st.flush(&core);
     let daily = nova_data::adblock::daily(core.db(), 7).unwrap_or_default();
@@ -3084,6 +3134,169 @@ async fn keys_widgets_only(app: &AppHandle) {
     sleep(1500).await;
     keys_widgets_checks(app, &mut r, main_hwnd).await;
     finish(app, r, started, "stage12d-keys-widgets.json").await;
+}
+
+async fn styles_only(app: &AppHandle) {
+    let started = Instant::now();
+    let mut r = Report(vec![]);
+    let ok = wait_ui(app).await;
+    r.step("ipc: UI ready", Some(ok), json!({}));
+    let main_hwnd = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize).unwrap_or(0);
+    sleep(1500).await;
+    styles_checks(app, &mut r, main_hwnd).await;
+    finish(app, r, started, "stage15-styles.json").await;
+}
+
+fn shot15(main_hwnd: isize, name: &str) -> String {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("test-results").join("stage15-ui");
+    let _ = std::fs::create_dir_all(&dir);
+    diag::capture_window(main_hwnd, &dir.join(format!("{name}.png"))).unwrap_or_else(|e| e)
+}
+
+/// Stage 15 (D-029): browser styles picked in the customize drawer — Zen (hidden sidebar shown from the window
+/// edge), macOS (dot captions on the left, still answering real mouse input), Brave (page to the edge) — and the
+/// page's rounded corners (a window region on the native page host).
+async fn styles_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
+    let core = app.state::<AppCore>();
+    let scale = app.get_webview_window("main").and_then(|w| w.scale_factor().ok()).unwrap_or(1.0);
+    let px = |css: f64| (css * scale).round() as i32;
+    let near = |a: i32, b: i32| (a - b).abs() <= 2;
+    let find = |cls: &str| diag::child_windows(main_hwnd).into_iter().find(|c| c.class == cls && c.visible);
+    let mut shots = vec![];
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    sleep(400).await;
+    // A web page, so there is a native page host to measure.
+    ui_eval(app, "window.__novaShell.go('https://example.com/')");
+    until(15_000, || {
+        let b = core.browser();
+        b.strip.active_tab().is_some_and(|t| t.url.starts_with("https://example.com") && t.view.is_some())
+            && !b.active_loading()
+    })
+    .await;
+    sleep(800).await;
+    let pick = |id: &'static str| async move {
+        ui_eval(app, "window.__novaShell.openOverlay('customize')");
+        until(5000, || app.state::<AppCore>().browser().overlay).await;
+        sleep(500).await;
+        ui_eval(app, &format!("document.querySelector('[data-style={id}]')?.click()"));
+        sleep(700).await;
+        let on = ui_read(app, "document.querySelector('.look.on')?.dataset.style ?? 'none'").await;
+        ui_eval(app, "window.__novaShell.closeOverlay()");
+        sleep(900).await;
+        on
+    };
+    // Page host rect relative to the UI webview, and whether it is clipped to a rounded region.
+    let page = || {
+        let client = find("WRY_WEBVIEW").map(|c| c.rect).unwrap_or_default();
+        find("NovaContentHost").map(|h| {
+            let rgn = diag::window_region(h.hwnd);
+            (h.rect.0 - client.0, h.rect.1 - client.1, client.0 + client.2 - (h.rect.0 + h.rect.2), rgn, h.rect)
+        })
+    };
+
+    // 1. Zen: hidden sidebar, captions in the strip, page framed by the gap, rounded corners, spring motion.
+    let on = pick("zen").await;
+    let st = core.settings();
+    let dom = ui_read(app, "JSON.stringify({ edge: !!document.querySelector('[data-nova=edge]'), sidebar: !!document.querySelector('.app [data-nova=sidebar]'), strip: !!document.querySelector('.strip [data-nova=captions]'), ease: getComputedStyle(document.documentElement).getPropertyValue('--ease-move').trim() })").await;
+    let pg = page();
+    let framed = pg.is_some_and(|(l, _, rt, rgn, _)| near(l, px(10.0)) && near(rt, px(10.0)) && rgn.is_some());
+    r.step(
+        "styles: Zen picked in the drawer — sidebar hidden, edge strip, captions above the page, page framed and rounded, spring motion",
+        Some(on == "zen" && st.sidebar.auto_hide && dom.contains(r#""edge":true"#) && dom.contains(r#""sidebar":false"#) && dom.contains(r#""strip":true"#) && dom.contains("1.45") && framed),
+        json!({"marked": on, "dom": dom, "page_left_right_region": pg.map(|p| (p.0, p.2, p.3)), "scale": scale}),
+    );
+    shots.push(shot15(main_hwnd, "zen"));
+
+    // 2. The pointer on the window edge shows the whole sidebar above the page; its pin brings the sidebar back.
+    ui_eval(app, "document.querySelector('[data-nova=edge]')?.dispatchEvent(new MouseEvent('mouseenter'))");
+    until(5000, || core.browser().overlay).await;
+    sleep(700).await;
+    let fly = ui_read(app, "JSON.stringify({ overlay: window.__novaShell.overlay, sidebar: !!document.querySelector('[data-nova=flyout] [data-nova=sidebar] [data-nova=tabs]'), pin: !!document.querySelector('[data-nova=flyout] [aria-label=\"Przypnij pasek boczny\"]') })").await;
+    shots.push(shot15(main_hwnd, "zen-flyout"));
+    r.step(
+        "styles: Zen — the window edge opens the full sidebar (tabs, pin button) above the page",
+        Some(
+            fly.contains(r#""overlay":"flyout""#) && fly.contains(r#""sidebar":true"#) && fly.contains(r#""pin":true"#),
+        ),
+        json!({"flyout": fly}),
+    );
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    sleep(600).await;
+
+    // 3. macOS: dots on the left, close first; the native overlay maps real clicks to the reordered buttons.
+    let on = pick("mac").await;
+    let dom = ui_read(app, "JSON.stringify({ mac: !!document.querySelector('[data-nova=captions].mac'), first: document.querySelector('[data-nova=captions] .cap')?.classList.contains('close') })").await;
+    sleep(300).await;
+    let codes: Vec<isize> = find("NovaCaptionHit")
+        .map(|o| {
+            let (x, y, w, h) = o.rect;
+            [w / 6, w / 2, w * 5 / 6].iter().map(|dx| diag::nc_hit(o.hwnd, x + dx, y + h / 2)).collect()
+        })
+        .unwrap_or_default();
+    shots.push(shot15(main_hwnd, "macos"));
+    r.step(
+        "styles: macOS picked — dot captions on the left (close, minimize, maximize) and real mouse input hits them in that order",
+        Some(on == "mac" && dom.contains(r#""mac":true"#) && dom.contains(r#""first":true"#) && codes == [20, 8, 9]),
+        json!({"marked": on, "dom": dom, "hit_codes_left_to_right": codes}),
+    );
+
+    // 4. Brave: top bar, the page reaches the window's right edge (no gap).
+    let on = pick("brave").await;
+    let pg = page();
+    shots.push(shot15(main_hwnd, "brave"));
+    r.step(
+        "styles: Brave picked — top bar, page flush with the window edge",
+        Some(
+            on == "brave"
+                && core.settings().appearance.layout == nova_data::settings::Layout::TopBar
+                && pg.is_some_and(|p| near(p.2, 0)),
+        ),
+        json!({"marked": on, "page_left_right_region": pg.map(|p| (p.0, p.2, p.3))}),
+    );
+    let _ = pick("win11").await;
+    shots.push(shot15(main_hwnd, "windows11"));
+
+    // 5. Corners: sharp removes the region, NOVA's style brings back the default look with rounded pages.
+    let update = |patch: serde_json::Value| crate::commands::settings_update(app.clone(), app.state(), patch);
+    let _ = update(json!({"appearance": {"corners": "sharp"}})).await;
+    sleep(400).await;
+    let sharp = page().map(|p| p.3);
+    let on = pick("nova").await;
+    let pg = page();
+    r.step(
+        "styles: sharp corners leave the page square; NOVA style restores the default look with rounded page corners",
+        Some(
+            sharp.is_some_and(|g| g.is_none())
+                && on == "nova"
+                && pg.is_some_and(|p| {
+                    p.3.is_some() && near(p.0, px(core.settings().sidebar.width as f64)) && near(p.2, px(8.0))
+                }),
+        ),
+        json!({"sharp_region": sharp, "marked": on, "page_left_right_region": pg.map(|p| (p.0, p.2, p.3))}),
+    );
+    // 6. Muting (D-029): the engine mutes the page, the tab reports it, the tab row shows the muted speaker.
+    let tab = core.browser().strip.active_tab().map(|t| t.id);
+    let muted_now = |want: bool| {
+        let b = core.browser();
+        b.snapshot().tabs.iter().any(|t| Some(t.id) == tab && t.muted == want)
+    };
+    let mut ok = false;
+    let mut icon = String::new();
+    if let Some(t) = tab {
+        let _ = crate::commands::tab_set_muted(app.clone(), app.state(), t, true).await;
+        let on = until(5000, || muted_now(true)).await;
+        sleep(400).await;
+        icon = ui_read(app, "String(!!document.querySelector('[data-nova=tab][data-active] .snd.off'))").await;
+        let _ = crate::commands::tab_set_muted(app.clone(), app.state(), t, false).await;
+        let off = until(5000, || muted_now(false)).await;
+        ok = on && off && icon.contains("true");
+    }
+    r.step(
+        "tabs: a tab can be muted and unmuted; the tab row shows the muted speaker",
+        Some(ok),
+        json!({"icon": icon}),
+    );
+    r.step("ui: Stage 15 style captures", None, json!(shots));
 }
 
 fn shot12d(main_hwnd: isize, name: &str) -> String {

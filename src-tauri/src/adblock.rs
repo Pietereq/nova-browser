@@ -195,6 +195,7 @@ pub fn start(app: &AppHandle) {
         let st = a.clone();
         h.set_request_filter(Some(std::rc::Rc::new(move |r: &RequestInfo| st.state::<AdblockState>().check(r))));
     });
+    refresh_page_scripts(app);
 
     // Load the cached engine, then keep lists fresh (first check shortly after start, then hourly).
     let a = app.clone();
@@ -293,6 +294,9 @@ pub fn on_settings(app: &AppHandle, before: &nova_data::settings::AdblockSetting
     let s = app.state::<AppCore>().settings().adblock;
     let st = app.state::<AdblockState>();
     st.enabled.store(s.enabled, Ordering::Relaxed);
+    if s.enabled != before.enabled {
+        refresh_page_scripts(app);
+    }
     if s.lists != before.lists || (s.enabled && !before.enabled) {
         let a = app.clone();
         std::thread::spawn(move || {
@@ -301,6 +305,24 @@ pub fn on_settings(app: &AppHandle, before: &nova_data::settings::AdblockSetting
             update_lists(&a, false);
         });
     }
+}
+
+/// The YouTube ad remover (D-029) for a profile: when blocking is on and YouTube is not one of the profile's
+/// allowed sites. It needs no filter list.
+pub(crate) fn page_script(st: &AdblockState, profile: &str) -> Option<String> {
+    let on = st.enabled.load(Ordering::Relaxed) && !st.allowed(profile, "https://www.youtube.com/");
+    on.then(|| nova_adblock::YOUTUBE_SCRIPT.to_string())
+}
+
+/// Hands the engine the current page-script choice; pages get it from their next document on.
+pub fn refresh_page_scripts(app: &AppHandle) {
+    let a = app.clone();
+    crate::bridge::with_host_on_main(move |h| {
+        let st = a.clone();
+        h.set_document_script(Some(std::rc::Rc::new(move |profile: &str| {
+            page_script(&st.state::<AdblockState>(), profile)
+        })));
+    });
 }
 
 /// The cosmetic step, after the top document's DOM is ready (main thread): hide rules for the site, then
@@ -418,6 +440,7 @@ pub async fn adblock_page(core: State<'_, AppCore>, st: State<'_, AdblockState>)
 /// Turns blocking off (`allowed`) or on for the active tab's site in its profile. The UI reloads the page.
 #[tauri::command]
 pub async fn adblock_set_site(
+    app: AppHandle,
     core: State<'_, AppCore>,
     st: State<'_, AdblockState>,
     allowed: bool,
@@ -425,7 +448,9 @@ pub async fn adblock_set_site(
     let t = core.browser().strip.active_tab().map(|t| (t.url.clone(), t.profile));
     let Some((url, profile)) = t else { return Err(AppError::new(ErrorCode::NotFound, "no tab")) };
     let host = host_of(&url).ok_or_else(|| AppError::new(ErrorCode::Validation, "not a web page"))?;
-    set_site(&core, &st, profile, &host, allowed)
+    let r = set_site(&core, &st, profile, &host, allowed);
+    refresh_page_scripts(&app);
+    r
 }
 
 pub(crate) fn set_site(
@@ -455,12 +480,15 @@ pub async fn adblock_exceptions(core: State<'_, AppCore>, profile_id: Uuid) -> A
 
 #[tauri::command]
 pub async fn adblock_remove_exception(
+    app: AppHandle,
     core: State<'_, AppCore>,
     st: State<'_, AdblockState>,
     profile_id: Uuid,
     host: String,
 ) -> AppResult<()> {
-    set_site(&core, &st, profile_id, &host, false).map(|_| ())
+    let r = set_site(&core, &st, profile_id, &host, false).map(|_| ());
+    refresh_page_scripts(&app);
+    r
 }
 
 #[tauri::command]
@@ -483,6 +511,17 @@ mod tests {
 
     fn req<'a>(profile: &'a str, page: &'a str) -> RequestInfo<'a> {
         RequestInfo { view: 1, profile, url: "https://ads.example/x.js", page_url: page, kind: ResourceKind::Script }
+    }
+
+    #[test]
+    fn youtube_script_follows_switch_and_allowed_sites() {
+        let st = state();
+        assert!(page_script(&st, "p").is_some_and(|s| s.contains("adPlacements")));
+        st.exceptions().entry("p".into()).or_default().insert("youtube.com".into());
+        assert!(page_script(&st, "p").is_none(), "YouTube allowed in this profile");
+        assert!(page_script(&st, "other").is_some());
+        st.enabled.store(false, Ordering::Relaxed);
+        assert!(page_script(&st, "other").is_none(), "blocking off");
     }
 
     #[test]

@@ -2,6 +2,25 @@
 
 All notable changes to this project are documented here. Format based on Keep a Changelog; versions follow SemVer.
 
+## [2.1.0] - 2026-12-05
+
+### Added
+- Stage 15 (D-029). Browser styles in "Dostosuj": NOVA, Zen, Brave, macOS, Windows 11, each with a small preview;
+  every part stays adjustable on its own. Hidden sidebar that slides out above the page when the pointer reaches the
+  window edge. macOS-style caption buttons (three coloured dots on the left). Space around the page (0–24 px) and
+  rounded page corners. Smooth or springy motion: controls react to presses, tabs slide in and fold away.
+- Search engine choice: Google, Bing, DuckDuckGo, Brave Search, Startpage, Ecosia, Qwant, Yahoo or your own.
+  Search shortcuts in the address bar (`yt koty`, `w Kraków`, `gh nova`), eight built in and editable.
+- YouTube ad removal: video ads are taken out of the player data before the player reads them, ads that still start
+  are skipped, ad slots in the feed are hidden.
+- A speaker on tabs that play sound, click to mute. Tab menu and Ctrl+K: mute, copy address, duplicate tab, styles.
+- App icon (window, taskbar, installer) and the logo in Settings → O aplikacji.
+- Selftest phase `styles`; the adblock phase checks a real YouTube page.
+
+### Fixed
+- The minimize, maximize and close buttons did not respond to the mouse (the native layer above them let clicks
+  through to WebView2). Keyboard activation worked, which hid the problem from the earlier tests.
+
 ## [2.0.0] - 2026-12-04
 
 Released as a setup program (`NOVA-Browser-2.0.0-setup.exe`) instead of a zip.

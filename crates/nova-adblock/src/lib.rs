@@ -28,6 +28,10 @@ pub enum AdblockError {
 
 pub type Result<T> = std::result::Result<T, AdblockError>;
 
+/// Document-start script that takes YouTube's ads out of the player data and hides ad slots (D-029). It checks
+/// the host itself and does nothing outside youtube.com. Tested in `src/lib/youtube-script.test.ts`.
+pub const YOUTUBE_SCRIPT: &str = include_str!("youtube.js");
+
 /// A list NOVA knows. Only these can be enabled; their addresses are fixed here (HTTPS only).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ListDef {

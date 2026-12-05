@@ -48,11 +48,57 @@ export class LookHistory {
   }
 }
 
+/** A browser style (D-029): one click sets the layout, captions, sidebar, corners and motion together. */
+export interface BrowserStyle {
+  id: string;
+  label: string;
+  hint: string;
+  patch: {
+    appearance: Partial<import("./bindings/Appearance").Appearance>;
+    sidebar: Partial<import("./bindings/SidebarSettings").SidebarSettings>;
+    arrangement: Partial<import("./bindings/Arrangement").Arrangement>;
+  };
+}
+
+const style = (
+  id: string,
+  label: string,
+  hint: string,
+  appearance: BrowserStyle["patch"]["appearance"],
+  sidebar: BrowserStyle["patch"]["sidebar"],
+): BrowserStyle => ({ id, label, hint, patch: { appearance, sidebar, arrangement: { barPosition: "top", focusMode: false } } });
+
+// Every style sets the same fields, so switching between them always lands on the same look.
+export const BROWSER_STYLES: BrowserStyle[] = [
+  style("nova", "NOVA", "Pionowe karty, przyciski okna nad stroną",
+    { layout: "vertical", captionPlacement: "abovePage", captionStyle: "windows", sidebarSide: "left", corners: "normal", tabStyle: "filled", tabDensity: "comfortable", backdrop: "mica", motion: "smooth", pageGap: 8, shadows: true },
+    { autoHide: false, collapsed: false }),
+  style("zen", "Zen", "Pasek chowa się i wysuwa po najechaniu na krawędź",
+    { layout: "vertical", captionPlacement: "sidebar", captionStyle: "windows", sidebarSide: "left", corners: "round", tabStyle: "minimal", tabDensity: "comfortable", backdrop: "mica", motion: "spring", pageGap: 10, shadows: true },
+    { autoHide: true, collapsed: false }),
+  style("brave", "Brave", "Pasek adresu u góry, karty z boku, strona do krawędzi",
+    { layout: "topBar", captionPlacement: "abovePage", captionStyle: "windows", sidebarSide: "left", corners: "normal", tabStyle: "filled", tabDensity: "compact", backdrop: "solid", motion: "smooth", pageGap: 0, shadows: false },
+    { autoHide: false, collapsed: false }),
+  style("mac", "macOS", "Kolorowe kropki po lewej, akryl, zaokrąglenia",
+    { layout: "vertical", captionPlacement: "sidebar", captionStyle: "mac", sidebarSide: "left", corners: "round", tabStyle: "filled", tabDensity: "comfortable", backdrop: "acrylic", motion: "spring", pageGap: 10, shadows: true },
+    { autoHide: false, collapsed: false }),
+  style("win11", "Windows 11", "Górny pasek, Mica Alt, obrys aktywnej karty",
+    { layout: "topBar", captionPlacement: "abovePage", captionStyle: "windows", sidebarSide: "left", corners: "normal", tabStyle: "outline", tabDensity: "comfortable", backdrop: "micaAlt", motion: "smooth", pageGap: 6, shadows: true },
+    { autoHide: false, collapsed: false }),
+];
+
+/** The style whose every field matches the settings, if any. */
+export function currentStyle(s: { appearance: object; sidebar: object; arrangement: object }): string | null {
+  const same = (part: object, want: object) => Object.entries(want).every(([k, v]) => (part as Record<string, unknown>)[k] === v);
+  const hit = BROWSER_STYLES.find((b) => same(s.appearance, b.patch.appearance) && same(s.sidebar, b.patch.sidebar) && same(s.arrangement, b.patch.arrangement));
+  return hit?.id ?? null;
+}
+
 /** Parts of the look that can be reset one at a time, and the fields each one covers. */
 export const RESET_GROUPS = {
   colors: { appearance: ["theme", "preset", "customAccent", "accentColor", "backdrop", "tint", "chromeFill", "imageDim", "schedule", "customTheme", "workspaceAccent"] },
-  layout: { appearance: ["layout", "sidebarSide", "captionPlacement"], sidebar: "all", arrangement: "all" },
-  elements: { appearance: ["corners", "font", "fontFamily", "bold", "textSize", "tabDensity", "tabStyle", "closeButton", "animations", "animationSpeed", "shadows"] },
+  layout: { appearance: ["layout", "sidebarSide", "captionPlacement", "captionStyle", "pageGap"], sidebar: "all", arrangement: "all" },
+  elements: { appearance: ["corners", "font", "fontFamily", "bold", "textSize", "tabDensity", "tabStyle", "closeButton", "animations", "animationSpeed", "motion", "shadows"] },
   buttons: { toolbar: "all" },
   newTab: { newTab: "all" },
   advanced: { advanced: "all" },

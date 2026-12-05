@@ -6,6 +6,7 @@
   import { hostOf } from "../messages";
   import { score } from "../palette";
   import { shell } from "../shell.svelte";
+  import { BROWSER_STYLES } from "../look";
   import Favicon from "./Favicon.svelte";
   import Icon from "./Icon.svelte";
 
@@ -48,8 +49,13 @@
     ["Nowy obszar roboczy", "workspace przestrzen", then(() => shell.openWorkspaceEditor({ mode: "create" }))],
     ["Podziel widok z nową kartą", "split view obok", then(() => page && shell.splitWith(page.id, null)), !page || !!shell.splitOf(page.id)],
     ["Zakończ podział widoku", "split end", then(() => page && shell.endSplit(page.id)), !page || !shell.splitOf(page.id)],
+    [page?.muted ? "Włącz dźwięk karty" : "Wycisz kartę", "mute wycisz dzwiek audio glosnik", then(() => page && shell.toggleMute(page)), !page?.live],
+    ["Kopiuj adres strony", "copy url link skopiuj adres", then(() => page && shell.copyUrl(page.url)), !page?.url],
+    ["Duplikuj kartę", "duplicate kopia karty", then(() => page && shell.openInNewTab(page.url, false)), !page?.url],
     ["Narzędzia deweloperskie", "devtools f12 inspect konsola", then(() => page && shell.openDevTools(page.id)), !page?.url],
-    [shell.collapsed ? "Rozwiń pasek boczny" : "Zwiń pasek boczny", "sidebar", then(() => shell.updateSettings({ sidebar: { collapsed: !shell.collapsed } }))],
+    [shell.collapsed ? "Rozwiń pasek boczny" : "Zwiń pasek boczny", "sidebar", then(() => shell.updateSettings({ sidebar: { collapsed: !shell.collapsed } })), shell.autoHide],
+    [shell.autoHide ? "Przypnij pasek boczny" : "Chowaj pasek boczny", "sidebar zen ukryj autoukrywanie wysuwany", then(() => (shell.autoHide ? shell.pinSidebar() : shell.updateLook({ sidebar: { autoHide: true } })))],
+    ...BROWSER_STYLES.map((b): [string, string, () => unknown] => [`Styl: ${b.label}`, `styl wyglad ${b.id} ${b.hint}`, then(() => shell.updateLook(b.patch))]),
     [shell.theme === "dark" ? "Motyw jasny" : "Motyw ciemny", "theme dark light tryb", then(() => shell.updateSettings({ appearance: { theme: shell.theme === "dark" ? "light" : "dark" } })), a?.preset === "custom"],
     ["Zablokuj sejf haseł", "lock vault", then(() => shell.lockVault()), !shell.vault.unlocked],
   ]);

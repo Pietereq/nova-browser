@@ -213,6 +213,10 @@ pub struct RequestInfo<'a> {
 /// Decides on the UI thread whether a request is blocked (true). Must be fast: it runs for every request.
 pub type RequestFilter = std::rc::Rc<dyn Fn(&RequestInfo) -> bool>;
 
+/// Script run at the start of every document of a view, chosen per engine profile name (`None`: no script).
+/// Used for page fixes that must run before the page's own scripts (D-029: YouTube ads).
+pub type DocumentScript = std::rc::Rc<dyn Fn(&str) -> Option<String>>;
+
 /// Time spent in the request handler (filter included), for measurements.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct FilterStats {
@@ -254,6 +258,12 @@ pub enum EngineEvent {
     TitleChanged {
         view: ViewId,
         title: String,
+    },
+    /// The page started or stopped playing sound, or was muted / unmuted (D-029).
+    AudioChanged {
+        view: ViewId,
+        playing: bool,
+        muted: bool,
     },
     /// A navigation or external-protocol launch was refused by policy.
     NavigationBlocked {

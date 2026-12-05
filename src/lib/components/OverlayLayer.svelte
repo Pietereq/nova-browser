@@ -2,14 +2,12 @@
   // Everything drawn above the page (D-014). While an overlay is open the native page is hidden and its
   // snapshot is painted in its place, so HTML can cover it.
   import { shell } from "../shell.svelte";
-  import AddressBar from "./AddressBar.svelte";
   import CommandPalette from "./CommandPalette.svelte";
   import DownloadsPanel from "./DownloadsPanel.svelte";
   import ReaderView from "./ReaderView.svelte";
   import ExtensionConsent from "./ExtensionConsent.svelte";
   import ExtensionMenu from "./ExtensionMenu.svelte";
   import ExtensionsPanel from "./ExtensionsPanel.svelte";
-  import ExtensionStrip from "./ExtensionStrip.svelte";
   import BookmarksPanel from "./BookmarksPanel.svelte";
   import HistoryPanel from "./HistoryPanel.svelte";
   import ImportWizard from "./ImportWizard.svelte";
@@ -18,12 +16,12 @@
   import ShieldPopover from "./ShieldPopover.svelte";
   import SettingsPanel from "./SettingsPanel.svelte";
   import Suggestions from "./Suggestions.svelte";
-  import TabList from "./TabList.svelte";
   import TabMenu from "./TabMenu.svelte";
   import TabSearch from "./TabSearch.svelte";
   import VaultDialog from "./VaultDialog.svelte";
   import WorkspaceEditor from "./WorkspaceEditor.svelte";
   import CustomizePanel from "./CustomizePanel.svelte";
+  import Sidebar from "./Sidebar.svelte";
 
   let leaveTimer = 0;
   function keydown(e: KeyboardEvent) {
@@ -70,29 +68,36 @@
 {:else if shell.overlay === "palette"}<CommandPalette />
 {:else if shell.overlay === "customize"}<CustomizePanel />
 {:else if shell.overlay === "flyout"}
+  <!-- The whole sidebar above the page: from the collapsed rail (D-014) or the hidden sidebar (D-029). -->
   <div
     class="flyout"
+    class:right={shell.sidebarRight}
+    class:edge={shell.autoHide}
+    style:width="{shell.sidebarWidth}px"
     role="dialog"
     aria-label="Pasek boczny"
     tabindex="-1"
+    data-nova="flyout"
     onmouseenter={() => clearTimeout(leaveTimer)}
-    onmouseleave={() => (leaveTimer = window.setTimeout(() => void shell.closeOverlay(), 220))}
+    onmouseleave={() => (leaveTimer = window.setTimeout(() => void shell.closeOverlay(), 260))}
   >
-    <AddressBar />
-    <div class="label">Karty<ExtensionStrip /></div>
-    <TabList />
+    <Sidebar floating />
   </div>
 {/if}
 
 <style>
-  .snap { position: fixed; z-index: 40; pointer-events: none; }
+  .snap { position: fixed; z-index: 40; pointer-events: none; border-radius: var(--page-radius); }
   .scrim { position: fixed; inset: 0; z-index: 41; background: var(--scrim); backdrop-filter: blur(2px); }
   .flyout {
-    position: fixed; z-index: 42; top: 8px; bottom: 8px; left: calc(var(--rail) + 4px); width: 280px;
-    display: flex; flex-direction: column; gap: 6px; padding: 8px 6px;
-    background: var(--chrome); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow);
-    animation: fly var(--dur) var(--ease);
+    position: fixed; z-index: 42; top: 8px; bottom: 8px; left: calc(var(--rail) + 4px); max-width: calc(100vw - 80px);
+    display: flex; flex-direction: column;
+    background: var(--chrome); border: 1px solid var(--line); border-radius: var(--radius-panel); box-shadow: var(--shadow);
+    animation: fly calc(var(--dur) * 1.4) var(--ease);
   }
-  .label { color: var(--muted); font-size: 12px; padding: 6px 2px 0 8px; display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
-  @keyframes fly { from { opacity: 0; transform: translateX(-6px); } }
+  .flyout.edge { left: 6px; }
+  .flyout.right { left: auto; right: calc(var(--rail) + 4px); animation-name: fly-left; }
+  .flyout.right.edge { right: 6px; }
+  .flyout > :global(.sidebar) { flex: 1; min-height: 0; }
+  @keyframes fly { from { opacity: 0; transform: translateX(-14px) scale(0.985); } }
+  @keyframes fly-left { from { opacity: 0; transform: translateX(14px) scale(0.985); } }
 </style>

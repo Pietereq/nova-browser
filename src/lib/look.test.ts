@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LookDoc } from "./api";
 import type { Settings } from "./bindings/Settings";
-import { cssProblem, lookOf, LookHistory, moveBlock, resetPatch, scheduledMode } from "./look";
+import { BROWSER_STYLES, cssProblem, currentStyle, lookOf, LookHistory, moveBlock, resetPatch, scheduledMode } from "./look";
 
 const doc = (corners: string) => ({ appearance: { corners } }) as unknown as LookDoc;
 
@@ -63,5 +63,27 @@ describe("helpers", () => {
     expect(cssProblem(".a { color: red")).toMatch(/Brakuje/);
     expect(cssProblem(".a { }\n}")).toMatch(/wierszu 2/);
     expect(cssProblem("/* x")).toMatch(/komentarz/);
+  });
+});
+
+describe("browser styles (D-029)", () => {
+  it("every style sets the same fields, so switching never leaves a part of the previous one", () => {
+    const keys = (b: (typeof BROWSER_STYLES)[number]) =>
+      JSON.stringify([Object.keys(b.patch.appearance).sort(), Object.keys(b.patch.sidebar).sort(), Object.keys(b.patch.arrangement).sort()]);
+    for (const b of BROWSER_STYLES) expect(keys(b)).toBe(keys(BROWSER_STYLES[0]!));
+    expect(new Set(BROWSER_STYLES.map((b) => b.id)).size).toBe(BROWSER_STYLES.length);
+  });
+
+  it("recognises the style the settings match, and none after a change", () => {
+    const base = { appearance: { theme: "dark" }, sidebar: { width: 300 }, arrangement: { sidebarOrder: [] } };
+    for (const b of BROWSER_STYLES) {
+      const s = {
+        appearance: { ...base.appearance, ...b.patch.appearance },
+        sidebar: { ...base.sidebar, ...b.patch.sidebar },
+        arrangement: { ...base.arrangement, ...b.patch.arrangement },
+      };
+      expect(currentStyle(s)).toBe(b.id);
+      expect(currentStyle({ ...s, appearance: { ...s.appearance, pageGap: 23 } })).toBeNull();
+    }
   });
 });
