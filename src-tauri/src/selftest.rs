@@ -452,7 +452,7 @@ async fn ui_checks(app: &AppHandle, events: &Events, r: &mut Report, main_hwnd: 
     let st = app.state::<AppCore>().settings();
     let dom = ui_read(
         app,
-        "JSON.stringify({ addr: Math.round(document.querySelector('[data-nova=topbar-address]')?.getBoundingClientRect().width ?? 0),          win: innerWidth, bar: !!document.querySelector('[data-nova=bookmarks-bar]'), edge: !!document.querySelector('[data-nova=edge]'),          sidebar: !!document.querySelector('.app [data-nova=sidebar]'), toggle: !!document.querySelector('[data-nova=sidebar-toggle]') })",
+        "JSON.stringify({ addr: Math.round(document.querySelector('[data-nova=topbar-address]')?.getBoundingClientRect().width ?? 0),          win: innerWidth, bar: !!document.querySelector('[data-nova=bookmarks-bar]'), edge: !!document.querySelector('[data-nova=edge]'),          sidebar: (document.querySelector('.app .side')?.getBoundingClientRect().width ?? 0) > 2, toggle: !!document.querySelector('[data-nova=sidebar-toggle]') })",
     )
     .await;
     let v: Value = serde_json::from_str(&dom).unwrap_or(Value::Null);
@@ -3295,7 +3295,7 @@ async fn styles_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
     // 1. Zen: hidden sidebar, captions in the strip, page framed by the gap, rounded corners, spring motion.
     let on = pick("zen").await;
     let st = core.settings();
-    let dom = ui_read(app, "JSON.stringify({ edge: !!document.querySelector('[data-nova=edge]'), sidebar: !!document.querySelector('.app [data-nova=sidebar]'), strip: !!document.querySelector('.strip [data-nova=captions]'), ease: getComputedStyle(document.documentElement).getPropertyValue('--ease-move').trim() })").await;
+    let dom = ui_read(app, "JSON.stringify({ edge: !!document.querySelector('[data-nova=edge]'), sidebar: (document.querySelector('.app .side')?.getBoundingClientRect().width ?? 0) > 2, strip: !!document.querySelector('.strip [data-nova=captions]'), ease: getComputedStyle(document.documentElement).getPropertyValue('--ease-move').trim() })").await;
     let pg = page();
     let framed = pg.is_some_and(|(l, _, rt, rgn, _)| near(l, px(10.0)) && near(rt, px(10.0)) && rgn.is_some());
     r.step(
@@ -3305,21 +3305,31 @@ async fn styles_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
     );
     shots.push(shot15(main_hwnd, "zen"));
 
-    // 2. The pointer on the window edge shows the whole sidebar above the page; its pin brings the sidebar back.
+    // 2. The pointer on the window edge slides the sidebar out beside the page (D-033): the page moves over and stays
+    //    live (no overlay), the sidebar stays out while the pointer is on it, and slides back after it leaves.
     ui_eval(app, "document.querySelector('[data-nova=edge]')?.dispatchEvent(new MouseEvent('mouseenter'))");
-    until(5000, || core.browser().overlay).await;
-    sleep(700).await;
-    let fly = ui_read(app, "JSON.stringify({ overlay: window.__novaShell.overlay, sidebar: !!document.querySelector('[data-nova=flyout] [data-nova=sidebar] [data-nova=tabs]'), pin: !!document.querySelector('[data-nova=flyout] [aria-label=\"Przypnij pasek boczny\"]') })").await;
-    shots.push(shot15(main_hwnd, "zen-flyout"));
+    sleep(800).await;
+    let fly = ui_read(app, "JSON.stringify({ peek: window.__novaShell.peek, overlay: window.__novaShell.overlay, width: Math.round(document.querySelector('.app .side')?.getBoundingClientRect().width ?? 0), tabs: !!document.querySelector('.app .side [data-nova=sidebar] [data-nova=tabs]'), pin: !!document.querySelector('.app .side [aria-label=\"Przypnij pasek boczny\"]') })").await;
+    let pg_out = page();
+    shots.push(shot15(main_hwnd, "zen-peek"));
+    ui_eval(app, "document.querySelector('.app .side')?.dispatchEvent(new MouseEvent('mouseenter')); document.querySelector('.app .side')?.dispatchEvent(new MouseEvent('mouseleave', { clientX: 600, clientY: 300 }))");
+    sleep(1000).await;
+    let back = ui_read(app, "String(window.__novaShell.peek)").await;
+    let pg_back = page();
+    let width = core.settings().sidebar.width as f64;
     r.step(
-        "styles: Zen — the window edge opens the full sidebar (tabs, pin button) above the page",
+        "styles: Zen — the window edge slides the sidebar out beside the live page, which moves over; it slides back when the pointer leaves (D-033)",
         Some(
-            fly.contains(r#""overlay":"flyout""#) && fly.contains(r#""sidebar":true"#) && fly.contains(r#""pin":true"#),
+            fly.contains(r#""peek":true"#)
+                && fly.contains(r#""overlay":null"#)
+                && fly.contains(r#""tabs":true"#)
+                && fly.contains(r#""pin":true"#)
+                && pg_out.is_some_and(|p| near(p.0, px(width)))
+                && back == "false"
+                && pg_back.is_some_and(|p| near(p.0, px(10.0))),
         ),
-        json!({"flyout": fly}),
+        json!({"peek": fly, "page_left_out": pg_out.map(|p| p.0), "after_leave": back, "page_left_back": pg_back.map(|p| p.0)}),
     );
-    ui_eval(app, "window.__novaShell.closeOverlay()");
-    sleep(600).await;
 
     // 3. macOS: dots on the left, close first; the native overlay maps real clicks to the reordered buttons.
     let on = pick("mac").await;
@@ -3353,6 +3363,32 @@ async fn styles_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
     );
     let _ = pick("win11").await;
     shots.push(shot15(main_hwnd, "windows11"));
+
+    // D-033: a style picked while the drawer is open moves the page; its snapshot follows to the new place, so it
+    // never covers the top bar or the sidebar.
+    ui_eval(app, "window.__novaShell.openOverlay('customize')");
+    until(5000, || app.state::<AppCore>().browser().overlay).await;
+    sleep(600).await;
+    ui_eval(app, "document.querySelector('[data-style=nova]')?.click()");
+    sleep(1200).await;
+    let snap = ui_read(
+        app,
+        "(() => { const s = document.querySelector('img.snap')?.getBoundingClientRect(); const c = window.__novaShell.contentRect;          return JSON.stringify({ snap: s ? [Math.round(s.left), Math.round(s.top), Math.round(s.width), Math.round(s.height)] : null, content: [Math.round(c.x), Math.round(c.y), Math.round(c.width), Math.round(c.height)] }); })()",
+    )
+    .await;
+    shots.push(shot15(main_hwnd, "style-switch-in-drawer"));
+    ui_eval(app, "window.__novaShell.closeOverlay()");
+    sleep(800).await;
+    let v: Value = serde_json::from_str(&snap).unwrap_or(Value::Null);
+    let fits = v["snap"].as_array().zip(v["content"].as_array()).is_some_and(|(a, b)| {
+        a.len() == 4
+            && a.iter().zip(b).all(|(x, y)| (x.as_f64().unwrap_or(-99.0) - y.as_f64().unwrap_or(99.0)).abs() <= 2.0)
+    });
+    r.step(
+        "styles: a style picked in the open drawer moves the page snapshot to the new page place (D-033)",
+        Some(fits),
+        json!({"rects": v}),
+    );
 
     // 5. Corners: sharp removes the region, NOVA's style brings back the default look with rounded pages.
     let update = |patch: serde_json::Value| crate::commands::settings_update(app.clone(), app.state(), patch);

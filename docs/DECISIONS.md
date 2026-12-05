@@ -606,3 +606,23 @@ the user's back and needs a per-tab last-used time in the session store; per-sit
 settings store; mouse gestures conflict with text selection inside native pages. `startup.restoreSession` is still
 not read (noted in 2.1.0).
 
+## D-033 — Sidebar slides out beside the page; snapshots follow the layout (2026-12-05)
+
+Owner's report on 2.2.0: switching styles in Dostosuj left the page in its old place, covering the address field; in
+the Zen style there was no address field at all; the hidden sidebar covered the page instead of moving it, and it
+slid back by itself while the pointer rested on the window edge.
+
+- **Snapshots follow the layout:** while an overlay is open the page is a snapshot (D-014). The snapshot now maps
+  from the content area it was taken in to the current one, so a style picked in the drawer moves it too.
+- **Sidebar beside the page, not above it:** Zen's compact mode floats the sidebar over the page because Firefox
+  paints pages in its own window. NOVA's pages are native windows; covering one means swapping it for a frozen
+  snapshot (the cause of the "broken" look). The hidden sidebar now opens its own grid column: the page moves over
+  and keeps running. Taken from Zen (`ZenCompactMode.mjs`, `zen-compact-mode.css`): no delay on the way out, a short
+  spring when it slides out (0.25 s) and a quicker plain ease back (0.15 s), and it stays out while the pointer is
+  on it, while a menu or panel is open, and for 1.5 s when the pointer left through the window edge. Otherwise it
+  slides back 300 ms after the pointer leaves.
+- **The hide bug:** the hide timer also started when the sidebar came out, so a pointer resting on the edge saw it
+  come and go. The timer now starts only when the pointer leaves or when a menu closes.
+- **Address field in the vertical hidden style:** it sat in the hidden sidebar; it now sits in the strip above the
+  page, next to back/forward/reload.
+

@@ -96,6 +96,10 @@ class Shell {
   recordingKeys = $state(false);
   /** Page snapshots painted under an overlay (two in a split view). */
   snapshots = $state<PageCapture[]>([]);
+  /** The content area when the snapshots were taken: they follow it if the layout changes underneath (D-033). */
+  snapshotBase = $state<CssRect>(ZERO);
+  /** The hidden sidebar is slid out beside the page (D-033): the page moves over and keeps running. */
+  peek = $state(false);
   /** Splits of every workspace, and where the pages of the shown split are (empty: one page shown). */
   splits = $state<SplitInfo[]>([]);
   panes = $state<PaneInfo[]>([]);
@@ -686,7 +690,10 @@ class Shell {
   /** Sidebar button: in the auto-collapsed state it expands for now instead of changing the setting. */
   async toggleSidebar() {
     // A hidden sidebar is shown above the page for now (the shortcut works like the window edge).
-    if (this.autoHide) return this.overlay === "flyout" ? this.closeOverlay() : this.openOverlay("flyout");
+    if (this.autoHide) {
+      this.peek = !this.peek;
+      return;
+    }
     if (this.autoCollapsed || this.autoExpand) {
       this.autoExpand = !this.autoExpand;
       return;
@@ -697,6 +704,7 @@ class Shell {
   /** The top bar's sidebar button (D-031): hides the pinned sidebar, or pins the hidden one. */
   async toggleSidebarPinned() {
     if (this.autoHide) return this.pinSidebar();
+    this.peek = false;
     await this.updateLook({ sidebar: { autoHide: true } });
   }
 
@@ -715,6 +723,7 @@ class Shell {
   /** Hidden sidebar → always shown (the pin in the floating sidebar). */
   async pinSidebar() {
     if (this.overlay === "flyout") await this.closeOverlay();
+    this.peek = false;
     await this.updateLook({ sidebar: { autoHide: false, collapsed: false } });
   }
 
@@ -799,6 +808,7 @@ class Shell {
         if (seq !== this.#overlaySeq) return;
         if (caps.length) {
           this.snapshots = caps;
+          this.snapshotBase = { ...this.contentRect };
           await painted();
         }
       } catch {

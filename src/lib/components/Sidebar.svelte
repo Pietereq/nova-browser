@@ -34,12 +34,12 @@
     {#if block === "navigation"}
       <div class="head" class:stack={compact}>
         {#if capsHere && shell.macCaptions}<CaptionButtons vertical={compact} />{/if}
-        {#if vertical}<NavButtons showForward={!compact} />{/if}
+        {#if vertical && !shell.autoHide}<NavButtons showForward={!compact} />{/if}
         {#if !compact}<span class="drag" data-tauri-drag-region></span>{/if}
         {#if capsHere && !shell.macCaptions}<CaptionButtons vertical={compact} />{/if}
       </div>
     {:else if block === "address"}
-      {#if vertical && !compact}<div data-nova="address"><AddressBar /></div>{/if}
+      {#if vertical && !compact && !shell.autoHide}<div data-nova="address"><AddressBar /></div>{/if}
     {:else if block === "tabs"}
       <div class="tabs">
         {#if !compact && (shell.show?.tabsLabel !== false || (vertical && shell.show?.extensions !== false))}

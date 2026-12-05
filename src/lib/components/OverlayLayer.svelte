@@ -26,6 +26,15 @@
   import BookmarkFolderMenu from "./BookmarkFolderMenu.svelte";
 
   let leaveTimer = 0;
+  // A layout change under an open overlay (a style picked in Dostosuj) moves the page: its snapshot follows (D-033).
+  function placed(r: { x: number; y: number; width: number; height: number }) {
+    const b = shell.snapshotBase;
+    const c = shell.contentRect;
+    if (!b.width || !b.height) return r;
+    const sx = c.width / b.width;
+    const sy = c.height / b.height;
+    return { x: c.x + (r.x - b.x) * sx, y: c.y + (r.y - b.y) * sy, width: r.width * sx, height: r.height * sy };
+  }
   function keydown(e: KeyboardEvent) {
     if (e.key === "Escape" && shell.overlay && !e.defaultPrevented && !shell.recordingKeys) void shell.closeOverlay();
   }
@@ -35,14 +44,15 @@
 <svelte:window onkeydown={keydown} />
 
 {#each shell.snapshots as s, i (i)}
+  {@const p = placed(s.rect)}
   <img
     class="snap"
     src={s.dataUrl}
     alt=""
-    style:left="{s.rect.x}px"
-    style:top="{s.rect.y}px"
-    style:width="{s.rect.width}px"
-    style:height="{s.rect.height}px"
+    style:left="{p.x}px"
+    style:top="{p.y}px"
+    style:width="{p.width}px"
+    style:height="{p.height}px"
   />
 {/each}
 
@@ -91,7 +101,10 @@
 {/if}
 
 <style>
-  .snap { position: fixed; z-index: 40; pointer-events: none; border-radius: var(--page-radius); }
+  .snap {
+    position: fixed; z-index: 40; pointer-events: none; border-radius: var(--page-radius); object-fit: cover; object-position: left top;
+    transition: left calc(var(--dur) * 1.4) var(--ease), top calc(var(--dur) * 1.4) var(--ease), width calc(var(--dur) * 1.4) var(--ease), height calc(var(--dur) * 1.4) var(--ease);
+  }
   .scrim { position: fixed; inset: 0; z-index: 41; background: var(--scrim); backdrop-filter: blur(2px); }
   .flyout {
     position: fixed; z-index: 42; top: 8px; bottom: 8px; left: calc(var(--rail) + 4px); max-width: calc(100vw - 80px);
