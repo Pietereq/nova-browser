@@ -458,6 +458,23 @@ impl EngineHost {
         })
     }
 
+    /// Mutes or unmutes a page (D-029). `EngineEvent::AudioChanged` follows.
+    pub fn set_muted(&self, id: ViewId, muted: bool) -> Result<()> {
+        self.with_controller(id, |c| {
+            // SAFETY: valid controller, UI thread.
+            unsafe {
+                let core8: ICoreWebView2_8 = c
+                    .CoreWebView2()?
+                    .cast()
+                    .map_err(|_| EngineError::Unsupported("muting (WebView2 runtime too old)"))?;
+                core8.SetIsMuted(muted)?;
+            }
+            Ok::<(), EngineError>(())
+        })?
+        .transpose()?;
+        Ok(())
+    }
+
     pub fn set_bounds(&self, id: ViewId, bounds: Bounds) -> Result<()> {
         let (host, radius) = {
             let mut inner = self.inner.borrow_mut();
@@ -1074,6 +1091,38 @@ fn configure(
             })),
             &mut token,
         )?;
+
+        // Sound (D-029): playing and muted state, both reported on either change.
+        if let Ok(core8) = core.cast::<ICoreWebView2_8>() {
+            let report = {
+                let s = sink.clone();
+                move |wv: &ICoreWebView2_8| {
+                    let (mut playing, mut muted) = (BOOL(0), BOOL(0));
+                    let _ = wv.IsDocumentPlayingAudio(&mut playing);
+                    let _ = wv.IsMuted(&mut muted);
+                    s(EngineEvent::AudioChanged { view: id, playing: playing.as_bool(), muted: muted.as_bool() });
+                }
+            };
+            let r1 = report.clone();
+            core8.add_IsDocumentPlayingAudioChanged(
+                &IsDocumentPlayingAudioChangedEventHandler::create(Box::new(move |wv, _| {
+                    if let Some(wv) = wv.and_then(|w| w.cast::<ICoreWebView2_8>().ok()) {
+                        r1(&wv);
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+            core8.add_IsMutedChanged(
+                &IsMutedChangedEventHandler::create(Box::new(move |wv, _| {
+                    if let Some(wv) = wv.and_then(|w| w.cast::<ICoreWebView2_8>().ok()) {
+                        report(&wv);
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+        }
 
         let s = sink.clone();
         core.add_DocumentTitleChanged(

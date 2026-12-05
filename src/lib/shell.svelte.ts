@@ -353,6 +353,21 @@ class Shell {
     return this.#call(api.tabClose(id));
   }
 
+  /** Sound on or off for a tab's page (D-029). */
+  toggleMute(t: { id: number; muted: boolean }) {
+    return this.#call(api.tabSetMuted(t.id, !t.muted));
+  }
+
+  /** The page address to the clipboard, with a short confirmation. */
+  async copyUrl(url: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      this.notice = { kind: "info", text: "Skopiowano adres strony." };
+    } catch {
+      this.notice = { kind: "error", text: "Nie udało się skopiować adresu." };
+    }
+  }
+
   /** Length of an interface animation in ms (D-029): follows the animation settings and reduced motion. */
   motionMs(base = 180): number {
     const a = this.settings?.appearance;

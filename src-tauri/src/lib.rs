@@ -147,6 +147,7 @@ pub fn run() {
             extensions::ext_close_popup,
             extensions::ext_update_now,
             commands::tab_devtools,
+            commands::tab_set_muted,
             reader::tab_reader,
             downloads::downloads_list,
             downloads::download_control,

@@ -64,6 +64,11 @@
     {#if tab}
       <button role="menuitem" onclick={() => run(() => shell.setPinned(tab.id, !tab.pinned))}>{tab.pinned ? "Odepnij kartę" : "Przypnij kartę"}</button>
       <button role="menuitem" onclick={() => run(() => shell.history("reload"))} disabled={tab.id !== shell.activeId || !tab.url}>Odśwież</button>
+      {#if tab.live}<button role="menuitem" onclick={() => run(() => shell.toggleMute(tab))}>{tab.muted ? "Włącz dźwięk karty" : "Wycisz kartę"}</button>{/if}
+      {#if tab.url}
+        <button role="menuitem" onclick={() => run(() => shell.copyUrl(tab.url))}>Kopiuj adres</button>
+        <button role="menuitem" onclick={() => run(() => shell.openInNewTab(tab.url, false))}>Duplikuj kartę</button>
+      {/if}
       {#if split}
         <hr />
         <button role="menuitem" onclick={() => run(() => shell.endSplit(tab.id))}>Zakończ podział</button>

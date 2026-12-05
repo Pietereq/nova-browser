@@ -3274,6 +3274,28 @@ async fn styles_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
         ),
         json!({"sharp_region": sharp, "marked": on, "page_left_right_region": pg.map(|p| (p.0, p.2, p.3))}),
     );
+    // 6. Muting (D-029): the engine mutes the page, the tab reports it, the tab row shows the muted speaker.
+    let tab = core.browser().strip.active_tab().map(|t| t.id);
+    let muted_now = |want: bool| {
+        let b = core.browser();
+        b.snapshot().tabs.iter().any(|t| Some(t.id) == tab && t.muted == want)
+    };
+    let mut ok = false;
+    let mut icon = String::new();
+    if let Some(t) = tab {
+        let _ = crate::commands::tab_set_muted(app.clone(), app.state(), t, true).await;
+        let on = until(5000, || muted_now(true)).await;
+        sleep(400).await;
+        icon = ui_read(app, "String(!!document.querySelector('[data-nova=tab][data-active] .snd.off'))").await;
+        let _ = crate::commands::tab_set_muted(app.clone(), app.state(), t, false).await;
+        let off = until(5000, || muted_now(false)).await;
+        ok = on && off && icon.contains("true");
+    }
+    r.step(
+        "tabs: a tab can be muted and unmuted; the tab row shows the muted speaker",
+        Some(ok),
+        json!({"icon": icon}),
+    );
     r.step("ui: Stage 15 style captures", None, json!(shots));
 }
 

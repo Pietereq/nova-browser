@@ -259,6 +259,12 @@ pub enum EngineEvent {
         view: ViewId,
         title: String,
     },
+    /// The page started or stopped playing sound, or was muted / unmuted (D-029).
+    AudioChanged {
+        view: ViewId,
+        playing: bool,
+        muted: bool,
+    },
     /// A navigation or external-protocol launch was refused by policy.
     NavigationBlocked {
         view: ViewId,

@@ -256,6 +256,7 @@ export const lookBackgroundClear = () => call<Settings>("look_background_clear")
 export const themeImportChrome = (link: string) => call<ImportedTheme>("theme_import_chrome", { link });
 export const themeImportCrx = () => call<ImportedTheme | null>("theme_import_crx");
 export const tabDevtools = (tab: number) => call<void>("tab_devtools", { tab });
+export const tabSetMuted = (tab: number, muted: boolean) => call<void>("tab_set_muted", { tab, muted });
 
 // ---- downloads (D-024) ----
 export const downloadsList = (profileId: string) => call<Download[]>("downloads_list", { profileId });

@@ -378,6 +378,15 @@ pub async fn tab_set_pinned(app: AppHandle, core: State<'_, AppCore>, tab: TabId
     exec(&app, vec![Effect::Publish]).await
 }
 
+/// Mutes or unmutes a tab's page (D-029); the tab list updates when the engine reports it.
+#[tauri::command]
+pub async fn tab_set_muted(app: AppHandle, core: State<'_, AppCore>, tab: TabId, muted: bool) -> AppResult<()> {
+    let view = core.browser().strip.get(tab).and_then(|t| t.view);
+    let view = view.ok_or_else(|| AppError::new(ErrorCode::NotFound, "this tab has no loaded page"))?;
+    bridge::call(&app, move |h| h.set_muted(view, muted)).await??;
+    Ok(())
+}
+
 /// DevTools of a tab (F12 or the palette while the UI has focus; inside pages F12 is native).
 #[tauri::command]
 pub async fn tab_devtools(app: AppHandle, core: State<'_, AppCore>, tab: TabId) -> AppResult<()> {
