@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here. Format based on Keep a Changelog; versions follow SemVer.
 
-## [Unreleased]
+## [2.2.0] - 2026-12-05
 
 ### Changed
 - New default look (D-031), laid out like Zen: one top bar with the address field across the whole width, a
