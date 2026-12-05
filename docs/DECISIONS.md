@@ -541,3 +541,18 @@ animations and macOS-like styling. Then a critical pass as a user who has tried 
   pages); live tab previews on hover (a page capture on every hover is costly with native views and shows nothing
   for tabs that are asleep).
 
+## D-030 — Update check and the "Inne" settings tab (2026-12-05)
+
+- **Check, not auto-update:** NOVA asks `api.github.com/repos/Pietereq/nova-browser/releases/latest` 60 s after
+  start and then once a day (setting `updates.check`, on by default). The request carries no identifier beyond the
+  normal HTTPS client headers. A newer version shows a notice and fills Settings → Inne; the user downloads the
+  setup program in a tab and runs it. The installer updates in place and keeps the data folder.
+- **Why not the Tauri updater:** it needs a signing key pair, signed artifacts in CI and a key the owner must keep
+  safe; a lost key strands every installed copy. The installer is not code-signed either, so silent installs would
+  also trip SmartScreen. The check gives most of the value without that risk; the updater stays possible later.
+- **Trust:** only URLs under `https://github.com/Pietereq/nova-browser/releases/` are accepted from the API answer,
+  so a tampered response cannot point the button elsewhere. Versions compare numerically (`2.10.0` > `2.9.0`).
+- **Settings tabs:** the panel had grown to ten sections. It is now split into Ogólne (look, profiles, search),
+  Prywatność (blocking, passwords, import), Wydajność i skróty (performance, keys, extensions) and Inne (updates,
+  data folder, about). A search shows matches from every tab. The startup and privacy switches that exist in the
+  settings file are not shown because nothing reads them yet.

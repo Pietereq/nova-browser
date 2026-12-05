@@ -24,6 +24,7 @@ pub struct Settings {
     pub sidebar: SidebarSettings,
     pub search: SearchSettings,
     pub startup: StartupSettings,
+    pub updates: UpdateSettings,
     pub privacy: PrivacySettings,
     pub vault: VaultSettings,
     pub adblock: AdblockSettings,
@@ -688,6 +689,7 @@ impl Default for Settings {
             sidebar: SidebarSettings::default(),
             search: SearchSettings::default(),
             startup: StartupSettings::default(),
+            updates: UpdateSettings::default(),
             privacy: PrivacySettings::default(),
             vault: VaultSettings::default(),
             adblock: AdblockSettings::default(),
@@ -757,6 +759,20 @@ impl Default for SearchSettings {
         }
     }
 }
+/// Update check (D-030): once a day NOVA asks GitHub for the number of the newest release. Nothing else is sent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(default, rename_all = "camelCase")]
+#[ts(export)]
+pub struct UpdateSettings {
+    pub check: bool,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        Self { check: true }
+    }
+}
+
 impl Default for StartupSettings {
     fn default() -> Self {
         Self { restore_session: true }

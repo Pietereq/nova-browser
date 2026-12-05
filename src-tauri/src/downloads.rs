@@ -244,7 +244,7 @@ pub async fn downloads_clear(core: State<'_, AppCore>, profile_id: Uuid) -> AppR
     Ok(downloads::clear_finished(&db)?)
 }
 
-fn shell_execute(program: Option<&str>, arg: &str) -> AppResult<()> {
+pub(crate) fn shell_execute(program: Option<&str>, arg: &str) -> AppResult<()> {
     use windows::core::{w, HSTRING, PCWSTR};
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;

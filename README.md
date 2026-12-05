@@ -43,6 +43,7 @@ around it.
   and Klasyczny are still there.
 - **Hidden sidebar (2.1):** the sidebar slides out above the page when the pointer touches the window edge, as in Zen.
 - **Window buttons (2.1):** Windows buttons, or three macOS-style coloured dots on the left.
+- **Updates (2.1):** once a day NOVA checks GitHub for a newer release and offers its installer. Settings → Inne.
 - **Page frame and motion (2.1):** the space around the page (0–24 px), rounded page corners, smooth or springy
   animations.
 - **Colours:** themes Hα, Grafit, Las, Ocean, Papier and Wysoki kontrast, light/dark/system mode, any accent colour

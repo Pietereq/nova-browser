@@ -15,6 +15,10 @@ All notable changes to this project are documented here. Format based on Keep a 
   are skipped, ad slots in the feed are hidden.
 - A speaker on tabs that play sound, click to mute. Tab menu and Ctrl+K: mute, copy address, duplicate tab, styles.
 - App icon (window, taskbar, installer) and the logo in Settings → O aplikacji.
+- Update check (D-030): once a day NOVA asks GitHub for the newest release and shows a notice when there is a newer
+  version, with a button that downloads its setup program. It can be turned off; nothing installs on its own.
+- Settings are split into tabs: Ogólne, Prywatność, Wydajność i skróty, Inne. Searching looks through all of them.
+  The new "Inne" tab holds updates, the data folder and information about the app.
 - Selftest phase `styles`; the adblock phase checks a real YouTube page.
 
 ### Fixed

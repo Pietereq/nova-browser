@@ -514,6 +514,22 @@ async fn ui_checks(app: &AppHandle, events: &Events, r: &mut Report, main_hwnd: 
         json!({"ms_until_hidden_incl_polling": open_ms, "shot": shot("6-settings-overlay")}),
     );
 
+    // D-030: the "Inne" tab shows the update section, and update_status answers with this build's version.
+    let tab = ui_read(
+        app,
+        "(async () => { document.getElementById('settings-tab-other')?.click(); await new Promise((r) => setTimeout(r, 300)); \
+         const s = document.getElementById('settings-updates'); \
+         return JSON.stringify({ visible: !!s && s.offsetParent !== null, adblockHidden: document.getElementById('settings-adblock')?.offsetParent === null }); })()",
+    )
+    .await;
+    let status = ui_read(app, "window.__TAURI_INTERNALS__.invoke('update_status').then((u) => u.current)").await;
+    let tab_ok = tab.contains("\"visible\":true") && tab.contains("\"adblockHidden\":true");
+    r.step(
+        "ui: settings tab \"Inne\" shows updates; update_status reports this version (D-030)",
+        Some(tab_ok && status == env!("CARGO_PKG_VERSION")),
+        json!({"tab": tab, "status_current": status, "shot": shot("6b-settings-other")}),
+    );
+
     ui_eval(app, "window.__novaShell.closeOverlay()");
     sleep(500).await;
     let (ok, d) = host_ok(expect(260.0, 8.0));

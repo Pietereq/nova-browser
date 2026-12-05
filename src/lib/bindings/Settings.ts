@@ -11,9 +11,10 @@ import type { SearchSettings } from "./SearchSettings";
 import type { SidebarSettings } from "./SidebarSettings";
 import type { StartupSettings } from "./StartupSettings";
 import type { ToolbarSettings } from "./ToolbarSettings";
+import type { UpdateSettings } from "./UpdateSettings";
 import type { VaultSettings } from "./VaultSettings";
 
-export type Settings = { schemaVersion: number, appearance: Appearance, sidebar: SidebarSettings, search: SearchSettings, startup: StartupSettings, privacy: PrivacySettings, vault: VaultSettings, adblock: AdblockSettings, performance: PerformanceSettings, toolbar: ToolbarSettings, newTab: NewTabSettings, 
+export type Settings = { schemaVersion: number, appearance: Appearance, sidebar: SidebarSettings, search: SearchSettings, startup: StartupSettings, updates: UpdateSettings, privacy: PrivacySettings, vault: VaultSettings, adblock: AdblockSettings, performance: PerformanceSettings, toolbar: ToolbarSettings, newTab: NewTabSettings, 
 /**
  * Placement of the interface parts (D-027).
  */

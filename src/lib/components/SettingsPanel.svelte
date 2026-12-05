@@ -6,6 +6,7 @@
   import KeySettings from "./KeySettings.svelte";
   import SearchSettings from "./SearchSettings.svelte";
   import PerformanceSettings from "./PerformanceSettings.svelte";
+  import OtherSettings from "./OtherSettings.svelte";
   import { ACCENTS } from "../themes";
 
   let newName = $state("");
@@ -17,11 +18,23 @@
     e.preventDefault();
     if (editing && (await shell.editProfile(editing.id, editing.name, editing.color))) editing = null;
   }
+  // Tabs (D-030). A search looks through all of them.
+  const TABS = [
+    { id: "general", label: "Ogólne" },
+    { id: "privacy", label: "Prywatność" },
+    { id: "tools", label: "Wydajność i skróty" },
+    { id: "other", label: "Inne" },
+  ] as const;
+  type Tab = (typeof TABS)[number]["id"];
+  let tab = $state<Tab>("general");
+
   let first: HTMLButtonElement | undefined = $state();
   $effect(() => {
-    if (shell.settingsFocus === "adblock") {
+    const f = shell.settingsFocus;
+    if (f) {
       shell.settingsFocus = null;
-      requestAnimationFrame(() => document.getElementById("settings-adblock")?.scrollIntoView({ block: "start" }));
+      tab = f === "adblock" ? "privacy" : "other";
+      requestAnimationFrame(() => document.getElementById(`settings-${f}`)?.scrollIntoView({ block: "start" }));
     } else first?.focus();
   });
 
@@ -35,7 +48,7 @@
     void shell.settings;
     if (!body) return;
     let shown = 0;
-    for (const sec of body.querySelectorAll<HTMLElement>(":scope > section, :scope > * > section")) {
+    for (const sec of body.querySelectorAll<HTMLElement>(":scope > div > section, :scope > div > * > section")) {
       const hit = !q || (sec.textContent ?? "").toLocaleLowerCase("pl").includes(q);
       sec.hidden = !hit;
       if (hit) shown++;
@@ -59,10 +72,18 @@
     <input class="search" type="search" bind:value={query} placeholder="Szukaj w ustawieniach" aria-label="Szukaj w ustawieniach" />
     <button class="imp" onclick={() => shell.switchOverlay("customize")}>Dostosuj wygląd…</button>
   </div>
+  {#if !query.trim()}
+    <div class="tabs" role="tablist" aria-label="Działy ustawień">
+      {#each TABS as t (t.id)}
+        <button role="tab" id={`settings-tab-${t.id}`} aria-selected={tab === t.id} class:on={tab === t.id} onclick={() => (tab = t.id)}>{t.label}</button>
+      {/each}
+    </div>
+  {/if}
   {#if nothing}<p class="hint">Nic nie pasuje do „{query}”.</p>{/if}
 
   {#if shell.settings}
   <div class="body" bind:this={body}>
+    <div role="tabpanel" aria-labelledby="settings-tab-general" hidden={!!query.trim() ? false : tab !== "general"}>
     <AppearanceSettings />
 
     <section>
@@ -116,15 +137,10 @@
     </section>
 
     <SearchSettings />
-    <AdblockSettings />
+    </div>
 
-    <PerformanceSettings />
-    <KeySettings />
-    <section>
-      <h3>Rozszerzenia</h3>
-      <p class="hint">Z Chrome Web Store, Edge Add-ons, pliku .crx lub folderu. Osobno dla każdego profilu.</p>
-      <button class="imp" onclick={() => shell.switchOverlay("extensions")}>Zarządzaj rozszerzeniami</button>
-    </section>
+    <div role="tabpanel" aria-labelledby="settings-tab-privacy" hidden={!!query.trim() ? false : tab !== "privacy"}>
+    <AdblockSettings />
 
     <section>
       <h3>Hasła</h3>
@@ -137,21 +153,30 @@
       <p class="hint">Zakładki i historia z Chrome, Edge, Brave, Opery lub Firefoksa. Pliki tamtej przeglądarki są tylko czytane.</p>
       <button class="imp" onclick={() => shell.switchOverlay("import")}>Importuj z innej przeglądarki</button>
     </section>
+    </div>
 
+    <div role="tabpanel" aria-labelledby="settings-tab-tools" hidden={!!query.trim() ? false : tab !== "tools"}>
+    <PerformanceSettings />
+    <KeySettings />
     <section>
-      <h3>O aplikacji</h3>
-      <div class="brand">
-        <img src="/logo.png" alt="" width="40" height="40" />
-        <p class="about">NOVA {shell.info?.version} · WebView2 {shell.info?.webview2Version}<br />Dane: {shell.info?.dataDir}</p>
-      </div>
+      <h3>Rozszerzenia</h3>
+      <p class="hint">Z Chrome Web Store, Edge Add-ons, pliku .crx lub folderu. Osobno dla każdego profilu.</p>
+      <button class="imp" onclick={() => shell.switchOverlay("extensions")}>Zarządzaj rozszerzeniami</button>
     </section>
+    </div>
+
+    <div role="tabpanel" aria-labelledby="settings-tab-other" hidden={!!query.trim() ? false : tab !== "other"}>
+    <OtherSettings />
+    </div>
   </div>
   {/if}
 </div>
 
 <style>
-  .brand { display: flex; align-items: center; gap: 12px; }
-  .brand img { border-radius: 10px; flex: none; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 2px; margin: 6px 0 2px; border-bottom: 1px solid var(--line); }
+  .tabs button { padding: 7px 12px; border-radius: 8px 8px 0 0; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+  .tabs button:hover { color: var(--text); background: var(--hover); }
+  .tabs button.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
   .panel {
     position: fixed; z-index: 42; left: 50%; top: 50%; translate: -50% -50%; width: min(560px, calc(100vw - 32px));
     max-height: calc(100vh - 48px); overflow: auto; background: var(--chrome); border: 1px solid var(--line);
@@ -188,5 +213,4 @@
   .imp:hover { background: var(--hover); }
   .tools { display: flex; gap: 6px; margin: 2px 0 4px; }
   .search { flex: 1; background: var(--field); border: 1px solid var(--line); border-radius: var(--radius-field); padding: 6px 10px; }
-  .about { color: var(--muted); font-size: 12px; line-height: 1.6; word-break: break-all; }
 </style>

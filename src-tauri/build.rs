@@ -3,6 +3,9 @@ fn main() {
     // capabilities/, so nothing is callable unless granted.
     let attributes = tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&[
         "app_info",
+        "update_status",
+        "update_check",
+        "app_open_data_folder",
         "ui_ready",
         "log_from_ui",
         "settings_get",

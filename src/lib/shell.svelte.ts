@@ -120,7 +120,9 @@ class Shell {
   /** Bumped on `adblock://status` so open views reload the list state. */
   adblockTick = $state(0);
   /** Settings section to scroll to when the panel opens (cleared by the panel). */
-  settingsFocus = $state<"adblock" | null>(null);
+  settingsFocus = $state<"adblock" | "updates" | null>(null);
+  /** Last update check (D-030). */
+  update = $state<import("./bindings/UpdateInfo").UpdateInfo | null>(null);
 
   /** Extensions of the active profile (D-022), reloaded on `extensions://changed` and on profile change. */
   extensions = $state<ExtensionView[]>([]);
@@ -222,6 +224,14 @@ class Shell {
     await api.onAdblockStatus(() => this.adblockTick++);
     await api.onExtensionsChanged(() => void this.loadExtensions());
     await api.onDownload((c) => this.#onDownload(c));
+    await api.onUpdate((u) => {
+      this.update = u;
+      this.notice = {
+        kind: "info",
+        text: `Dostępna jest NOVA ${u.latest} (masz ${u.current}).`,
+        action: { label: "Zobacz", run: () => this.openSettings("updates") },
+      };
+    });
     await api.onExtensionPopup((open) => {
       if (!open && this.extPopup) this.#popupClosedAt = performance.now();
       this.extPopup = open;
@@ -294,6 +304,11 @@ class Shell {
     return this.splits.find((s) => s.left === id || s.right === id);
   }
 
+  /** Shows a failed call's message. */
+  showError(e: unknown) {
+    this.#fail(e);
+  }
+
   #fail(e: unknown) {
     this.notice = { kind: "error", text: api.toApiError(e).message };
   }
@@ -351,6 +366,12 @@ class Shell {
     this.closing.add(id);
     setTimeout(() => this.closing.delete(id), 2000);
     return this.#call(api.tabClose(id));
+  }
+
+  /** Settings, scrolled to one part. */
+  async openSettings(focus: "adblock" | "updates") {
+    this.settingsFocus = focus;
+    await this.openOverlay("settings");
   }
 
   /** Sound on or off for a tab's page (D-029). */

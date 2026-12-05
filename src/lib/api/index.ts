@@ -1,6 +1,7 @@
 // Typed wrappers around the Rust IPC commands. Types come from ts-rs bindings (src/lib/bindings).
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { UpdateInfo } from "../bindings/UpdateInfo";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { CaptionRects } from "../bindings/CaptionRects";
 import type { CaptionState } from "../bindings/CaptionState";
@@ -64,6 +65,11 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 }
 
 export const appInfo = () => call<AppInfo>("app_info");
+export const updateStatus = () => call<UpdateInfo>("update_status");
+export const updateCheck = () => call<UpdateInfo>("update_check");
+export const openDataFolder = () => call<void>("app_open_data_folder");
+export const onUpdate = (handler: (i: UpdateInfo) => void): Promise<UnlistenFn> =>
+  listen<UpdateInfo>("updates://available", (e) => handler(e.payload));
 export const uiReady = () => call<void>("ui_ready");
 export const settingsGet = () => call<Settings>("settings_get");
 export const settingsUpdate = (patch: SettingsPatch) => call<Settings>("settings_update", { patch });
