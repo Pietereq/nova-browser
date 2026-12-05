@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here. Format based on Keep a Changelog; versions follow SemVer.
 
-## [Unreleased]
+## [2.2.2] - 2026-12-05
 
 ### Added (D-034)
 - "Zaktualizuj teraz" in Settings → Inne: NOVA downloads the new version, checks it against the published checksum,

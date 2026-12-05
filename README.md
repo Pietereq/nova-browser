@@ -7,10 +7,10 @@ extension support around it.
 > **Status:** version 2.2 (stages 1–12d and 15–16 done, see the [roadmap](docs/ROADMAP.md)). Interface language: Polish.
 
 **Download:** [NOVA 2.2 for Windows 11 x64](https://github.com/Pietereq/nova-browser/releases/latest). Run
-`NOVA-Browser-2.2.1-setup.exe`. It installs NOVA for your Windows user without administrator rights and adds it to the
+`NOVA-Browser-2.2.2-setup.exe`. It installs NOVA for your Windows user without administrator rights and adds it to the
 Start menu (also "NOVA (tryb awaryjny)", which starts with the default look). Your data is kept in
 `%LOCALAPPDATA%\dev.novabrowser.app`, so data from 1.0 is kept. The installer is not code-signed, so Windows
-SmartScreen may warn on first start.
+SmartScreen may warn on first start. From 2.2.2 on, new versions install from Settings → Inne → "Zaktualizuj teraz".
 
 **New in 2.2:** the default look puts everything in one top bar with the address field across the whole width, a
 bookmarks bar under it and the tabs in a sidebar that slides out from the left window edge. Settings open as a page.
