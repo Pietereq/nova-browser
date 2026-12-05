@@ -3367,11 +3367,14 @@ async fn styles_checks(app: &AppHandle, r: &mut Report, main_hwnd: isize) {
             sharp.is_some_and(|g| g.is_none())
                 && on == "nova"
                 && pg.is_some_and(|p| {
-                    p.3.is_some() && near(p.0, px(core.settings().sidebar.width as f64)) && near(p.2, px(8.0))
+                    // D-031: NOVA's style hides the sidebar, so the page is framed by the gap on both sides.
+                    p.3.is_some() && near(p.0, px(8.0)) && near(p.2, px(8.0))
                 }),
         ),
         json!({"sharp_region": sharp, "marked": on, "page_left_right_region": pg.map(|p| (p.0, p.2, p.3))}),
     );
+    // The tab row below is in the sidebar: back to the classic look for it.
+    legacy_look(app).await;
     // 6. Muting (D-029): the engine mutes the page, the tab reports it, the tab row shows the muted speaker.
     let tab = core.browser().strip.active_tab().map(|t| t.id);
     let muted_now = |want: bool| {

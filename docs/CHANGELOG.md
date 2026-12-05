@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented here. Format based on Keep a Changelog; versions follow SemVer.
 
+## [Unreleased]
+
+### Changed
+- New default look (D-031), laid out like Zen: one top bar with the address field across the whole width, a
+  bookmarks bar, the tab sidebar hidden behind the left window edge, a "⋯" menu with the panels and settings.
+  Existing settings that still had the old default look move to it; the old look is the style "Klasyczny".
+- Settings open as a page over the content area, with sections on the left and a search on top.
+
+### Added
+- Bookmarks bar (folders open as a menu, overflow under "»"), switchable in Dostosuj.
+- Sidebar button at the start of the top bar: hide or pin the tab sidebar.
+
 ## [2.1.0] - 2026-12-05
 
 ### Added
