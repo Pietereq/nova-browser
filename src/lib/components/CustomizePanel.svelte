@@ -159,6 +159,7 @@
 
   // ---- background image ----
   /** D-036: the result is always said in the notice; errors at the top of the drawer were out of view. */
+  /** The new tab page's image (D-037): the picker sets it and switches the page's background to it. */
   async function pickImage() {
     const ok = await whole(() => api.lookBackgroundPick());
     if (!ok) {
@@ -168,18 +169,8 @@
     shell.backgroundUrl = null;
     await shell.loadBackground();
     shell.notice = shell.backgroundUrl
-      ? { kind: "info", text: "Ustawiono obraz tła. Rozmycie i przyciemnienie zmienisz w Dostosuj → Kolory." }
-      : { kind: "error", text: "Nie udało się wczytać obrazu tła." };
-  }
-  /** The new tab page's image: pick one when there is none yet, keeping the window fill as it is. */
-  async function pickNtpImage() {
-    const fill = shell.settings!.appearance.chromeFill;
-    if (await whole(() => api.lookBackgroundPick())) {
-      await save({ newTab: { background: "image" }, appearance: { chromeFill: fill } });
-      shell.backgroundUrl = null;
-      await shell.loadBackground();
-      shell.notice = shell.backgroundUrl ? { kind: "info", text: "Ustawiono obraz na nowej karcie." } : { kind: "error", text: "Nie udało się wczytać obrazu." };
-    } else if (error) shell.notice = { kind: "error", text: error };
+      ? { kind: "info", text: "Ustawiono obraz na nowej karcie. Rozmycie i przyciemnienie są w Dostosuj → Nowa karta." }
+      : { kind: "error", text: "Nie udało się wczytać obrazu." };
   }
   async function clearImage() {
     error = "";
@@ -367,35 +358,7 @@
           onchange={(e) => save({ appearance: { tint: Number(e.currentTarget.value) } })} />
       </label>
     {/if}
-    {@render seg("Wypełnienie", a.chromeFill, [["theme", "Kolor"], ["gradient", "Gradient"], ["image", "Obraz"]], (v) => (v === "image" && !shell.backgroundUrl ? pickImage() : save({ appearance: { chromeFill: v } })))}
-    {#if a.chromeFill === "image" && m("Obraz tła")}
-      <div class="row">
-        <span>Obraz tła</span>
-        <div class="inline">
-          <button class="small" onclick={pickImage}>Zmień…</button>
-          <button class="small" onclick={clearImage}>Usuń</button>
-        </div>
-      </div>
-      <label class="row">
-        <span>Przyciemnienie</span>
-        <input type="range" min="0" max="90" step="5" value={a.imageDim} aria-label="Przyciemnienie obrazu"
-          oninput={(e) => shell.previewAppearance({ imageDim: Number(e.currentTarget.value) })}
-          onchange={(e) => save({ appearance: { imageDim: Number(e.currentTarget.value) } })} />
-      </label>
-      <label class="row">
-        <span>Rozmycie</span>
-        <input type="range" min="0" max="40" step="2" value={a.imageBlur} aria-label="Rozmycie obrazu w pikselach"
-          oninput={(e) => shell.previewAppearance({ imageBlur: Number(e.currentTarget.value) })}
-          onchange={(e) => save({ appearance: { imageBlur: Number(e.currentTarget.value) } })} />
-      </label>
-      <label class="row">
-        <span>Widoczność obrazu</span>
-        <input type="range" min="10" max="100" step="5" value={a.imageOpacity} aria-label="Widoczność obrazu w procentach"
-          oninput={(e) => shell.previewAppearance({ imageOpacity: Number(e.currentTarget.value) })}
-          onchange={(e) => save({ appearance: { imageOpacity: Number(e.currentTarget.value) } })} />
-      </label>
-      {#if !q}<p class="hint">Przy tle Mica lub Akryl mniejsza widoczność obrazu i mniejsze krycie koloru pokazują pulpit pod oknem.</p>{/if}
-    {/if}
+    {@render seg("Wypełnienie", a.chromeFill, a.chromeFill === "image" ? [["theme", "Kolor"], ["gradient", "Gradient"], ["image", "Obraz"]] : [["theme", "Kolor"], ["gradient", "Gradient"]], (v) => save({ appearance: { chromeFill: v } }))}
     {#if m("Harmonogram jasny ciemny godzina")}
       <div class="row">
         <span>Jasny i ciemny o godzinie</span>
@@ -517,8 +480,34 @@
       {@render seg("Data pod zegarem", s.newTab.clockDate ? "yes" : "no", [["no", "Nie"], ["yes", "Tak"]], (v) => save({ newTab: { clockDate: v === "yes" } }))}
     {/if}
     {@render seg("Skróty z zakładek", s.newTab.shortcuts ? "yes" : "no", [["no", "Nie"], ["yes", "Tak"]], (v) => save({ newTab: { shortcuts: v === "yes" } }))}
-    {@render seg("Tło nowej karty", s.newTab.background, [["theme", "Motyw"], ["accent", "Akcent"], ["color", "Kolor"], ["image", "Obraz"]], (v) => (v === "image" && !shell.backgroundUrl ? pickNtpImage() : save({ newTab: { background: v } })))}
-    {#if s.newTab.background === "image" && !q}<p class="hint">Ten sam obraz co w „Kolory → Wypełnienie”, z tym samym rozmyciem i przyciemnieniem.</p>{/if}
+    {@render seg("Tło nowej karty", s.newTab.background, [["theme", "Motyw"], ["accent", "Akcent"], ["color", "Kolor"], ["image", "Obraz"]], (v) => (v === "image" && !shell.backgroundUrl ? pickImage() : save({ newTab: { background: v } })))}
+    {#if (s.newTab.background === "image" || a.chromeFill === "image") && m("Obraz tła rozmycie przyciemnienie")}
+      <div class="row">
+        <span>Obraz</span>
+        <div class="inline">
+          <button class="small" onclick={pickImage}>Zmień…</button>
+          <button class="small" onclick={clearImage}>Usuń</button>
+        </div>
+      </div>
+      <label class="row">
+        <span>Przyciemnienie</span>
+        <input type="range" min="0" max="90" step="5" value={a.imageDim} aria-label="Przyciemnienie obrazu"
+          oninput={(e) => shell.previewAppearance({ imageDim: Number(e.currentTarget.value) })}
+          onchange={(e) => save({ appearance: { imageDim: Number(e.currentTarget.value) } })} />
+      </label>
+      <label class="row">
+        <span>Rozmycie</span>
+        <input type="range" min="0" max="40" step="2" value={a.imageBlur} aria-label="Rozmycie obrazu w pikselach"
+          oninput={(e) => shell.previewAppearance({ imageBlur: Number(e.currentTarget.value) })}
+          onchange={(e) => save({ appearance: { imageBlur: Number(e.currentTarget.value) } })} />
+      </label>
+      <label class="row">
+        <span>Widoczność obrazu</span>
+        <input type="range" min="10" max="100" step="5" value={a.imageOpacity} aria-label="Widoczność obrazu w procentach"
+          oninput={(e) => shell.previewAppearance({ imageOpacity: Number(e.currentTarget.value) })}
+          onchange={(e) => save({ appearance: { imageOpacity: Number(e.currentTarget.value) } })} />
+      </label>
+    {/if}
     {#if s.newTab.background === "color" && m("Kolor tła")}
       <label class="row"><span>Kolor tła</span><input type="color" value={s.newTab.color} onchange={(e) => save({ newTab: { color: e.currentTarget.value.toLowerCase() } })} /></label>
     {/if}

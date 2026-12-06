@@ -704,3 +704,15 @@ Owner's report on 2.3.0, tested on another PC. Decided here:
   defaults). Hidden tabs already lower their memory target and sleep. Task Manager lists WebView2 processes in their own
   group; an app cannot change that.
 
+## D-037 — The background image belongs to the new tab page (2026-12-06)
+
+Owner on 2.3.1: the picked image "does nothing" and does not show on an ordinary tab; move it to the new tab page.
+The image was a window fill ("Kolory → Wypełnienie → Obraz"): it showed only around the page, which is a thin frame or
+nothing at all with tabs on top. A web page always covers the content area, so no browser can put an image behind it.
+
+- Picking an image now sets the new tab page's background ("Dostosuj → Nowa karta → Tło nowej karty → Obraz"); the
+  change, remove, dimming, blur and visibility controls moved there.
+- "Wypełnienie" offers colour and gradient; "Obraz" is listed there only while an older setup still uses it.
+- Removing the image returns both the window fill and the new tab page to the theme.
+- Checked with a 4032×3024 JPEG in the `shots` phase (`NOVA_TEST_PHOTO=<file>`).
+
