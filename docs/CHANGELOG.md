@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here. Format based on Keep a Changelog; versions follow SemVer.
 
-## [Unreleased]
+## [2.3.0] - 2026-12-06
 
 ### Added (D-035)
 - Layout "Karty u góry": tabs in a strip across the top of the window, the address bar under them (style "Karty u góry").

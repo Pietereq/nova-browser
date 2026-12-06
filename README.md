@@ -4,13 +4,17 @@ A fast, private, fully customizable desktop browser for Windows 11, written in R
 already ships with Windows (WebView2), with its own window, tabs, workspaces, password vault, ad blocker and
 extension support around it.
 
-> **Status:** version 2.2 (stages 1–12d and 15–16 done, see the [roadmap](docs/ROADMAP.md)). Interface language: Polish.
+> **Status:** version 2.3 (stages 1–12d and 15–16 done, see the [roadmap](docs/ROADMAP.md)). Interface language: Polish.
 
-**Download:** [NOVA 2.2 for Windows 11 x64](https://github.com/Pietereq/nova-browser/releases/latest). Run
-`NOVA-Browser-2.2.2-setup.exe`. It installs NOVA for your Windows user without administrator rights and adds it to the
+**Download:** [NOVA 2.3 for Windows 11 x64](https://github.com/Pietereq/nova-browser/releases/latest). Run
+`NOVA-Browser-2.3.0-setup.exe`. It installs NOVA for your Windows user without administrator rights and adds it to the
 Start menu (also "NOVA (tryb awaryjny)", which starts with the default look). Your data is kept in
 `%LOCALAPPDATA%\dev.novabrowser.app`, so data from 1.0 is kept. The installer is not code-signed, so Windows
 SmartScreen may warn on first start. From 2.2.2 on, new versions install from Settings → Inne → "Zaktualizuj teraz".
+
+**New in 2.3:** the layout "Karty u góry" puts the tabs in a strip across the top as in most browsers; the
+background image can be blurred and faded and shown on the new tab page; the new tab page has its own "Dostosuj
+stronę" button and cards for search, an analog clock and a timer.
 
 **New in 2.2:** the default look puts everything in one top bar with the address field across the whole width, a
 bookmarks bar under it and the tabs in a sidebar that slides out from the left window edge. Settings open as a page.
