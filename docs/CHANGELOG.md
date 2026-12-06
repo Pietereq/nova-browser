@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. Format based on Keep a Changelog; versions follow SemVer.
 
+## [2.3.2] - 2026-12-06
+
+### Changed (D-037)
+- The background image is now the new tab page's background, set in Dostosuj → Nowa karta (with dimming, blur and
+  visibility). It used to fill only the window frame around the page, where it was hardly visible.
+
 ## [2.3.1] - 2026-12-06
 
 ### Added (D-036)

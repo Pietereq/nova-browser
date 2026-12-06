@@ -3373,11 +3373,27 @@ async fn shots_only(app: &AppHandle) {
     look("{newTab: {clockStyle: 'digital', clockPlace: 'topLeft', clockSize: 'small'}}");
     sleep(1200).await;
     out.push(shot("clock-digital-corner"));
+    // D-036: the background image, as the picker leaves it (the file dialog itself cannot be driven).
+    let img_probe = if let Ok(photo) = std::env::var("NOVA_TEST_PHOTO") {
+        let _ = std::fs::copy(&photo, core.paths.root.join("ui-background"));
+        ui_eval(app, "(async () => { const s = window.__novaShell; await s.updateLook({newTab: {clock: false, background: 'image'}}); s.backgroundUrl = null; await s.loadBackground(); })()");
+        sleep(2500).await;
+        out.push(shot("ntp-image"));
+        let probe = ui_read(app, "JSON.stringify({url: (window.__novaShell.backgroundUrl || '').length, img: !!document.querySelector('[data-nova=newtab] .img'), before: getComputedStyle(document.querySelector('[data-nova=newtab] .img') || document.body, '::before').backgroundImage.slice(0, 40), varLen: getComputedStyle(document.documentElement).getPropertyValue('--bg-image').length})").await;
+        look("{appearance: {layout: 'vertical', chromeFill: 'image', pageGap: 8}}");
+        sleep(1500).await;
+        ui_eval(app, "window.__novaShell.activate(window.__novaShell.tabs[0].id)");
+        sleep(1500).await;
+        out.push(shot("fill-image-page"));
+        probe
+    } else {
+        String::new()
+    };
     let side = ui_read(app, "JSON.stringify([document.querySelector('.app .side')?.getBoundingClientRect().right, document.querySelector('.app .side .sidebar')?.getBoundingClientRect().right])").await;
     r.step(
         "shots: written",
         Some(true),
-        json!({"files": out, "dot_offsets": dots, "side_right_vs_sidebar_right": side}),
+        json!({"files": out, "dot_offsets": dots, "side_right_vs_sidebar_right": side, "image": img_probe}),
     );
     finish(app, r, started, "shots.json").await;
 }

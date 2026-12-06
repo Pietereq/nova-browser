@@ -204,7 +204,7 @@ pub async fn look_background_pick(app: AppHandle, core: State<'_, AppCore>) -> A
         std::fs::write(&target, bytes).map_err(|e| AppError::internal("write background", e))
     })
     .await?;
-    crate::commands::settings_update(app.clone(), core, json!({"appearance": {"chromeFill": "image"}})).await.map(Some)
+    crate::commands::settings_update(app.clone(), core, json!({"newTab": {"background": "image"}})).await.map(Some)
 }
 
 /// The background image as a data URL (the UI may only load `self` and `data:` images), or None.
@@ -219,16 +219,23 @@ pub async fn look_background_get(core: State<'_, AppCore>) -> AppResult<Option<S
     .await
 }
 
-/// Removes the background image; an image fill falls back to the theme colour.
+/// Removes the background image; the window fill and the new tab page fall back to the theme colour.
 #[tauri::command]
 pub async fn look_background_clear(app: AppHandle, core: State<'_, AppCore>) -> AppResult<Settings> {
     let path = core.paths.root.join(BACKGROUND);
     let _ = std::fs::remove_file(path);
-    if core.settings().appearance.chrome_fill == nova_data::settings::ChromeFill::Image {
-        return crate::commands::settings_update(app.clone(), core, json!({"appearance": {"chromeFill": "theme"}}))
-            .await;
+    let s = core.settings();
+    let mut patch = json!({});
+    if s.appearance.chrome_fill == nova_data::settings::ChromeFill::Image {
+        patch["appearance"] = json!({"chromeFill": "theme"});
     }
-    Ok(core.settings())
+    if s.new_tab.background == nova_data::settings::NewTabBackground::Image {
+        patch["newTab"] = json!({"background": "theme"});
+    }
+    if patch.as_object().is_some_and(|o| o.is_empty()) {
+        return Ok(s);
+    }
+    crate::commands::settings_update(app.clone(), core, patch).await
 }
 
 #[cfg(test)]
