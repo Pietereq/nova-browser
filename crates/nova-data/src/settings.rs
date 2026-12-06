@@ -58,6 +58,8 @@ pub enum Layout {
     Vertical,
     /// Tabs in the sidebar, navigation and address bar in a top bar.
     TopBar,
+    /// Tabs in a strip across the top of the window, the top bar under them, no sidebar (D-035).
+    Tabs,
 }
 
 /// Where the window's caption buttons sit in the vertical layout.
@@ -311,6 +313,8 @@ pub enum CloseButton {
 
 pub const TINT_MAX: u32 = 90;
 pub const PAGE_GAP_MAX: u32 = 24;
+/// Blur of the background image, logical pixels (D-035).
+pub const IMAGE_BLUR_MAX: u32 = 40;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]
@@ -354,6 +358,10 @@ pub struct Appearance {
     pub motion: Motion,
     /// Space between the page and the window chrome, logical pixels `0..=PAGE_GAP_MAX` (D-029).
     pub page_gap: u32,
+    /// Blur of the background image, logical pixels `0..=IMAGE_BLUR_MAX` (D-035).
+    pub image_blur: u32,
+    /// How much of the background image shows through the bars, percent `10..=100` (D-035).
+    pub image_opacity: u32,
 }
 
 impl Appearance {
@@ -543,6 +551,8 @@ pub enum NewTabBackground {
     Accent,
     /// `NewTabSettings::color`.
     Color,
+    /// The background image picked in "Dostosuj" (D-035), with its blur and dimming.
+    Image,
 }
 
 /// The page shown in an empty tab (D-026).
@@ -577,10 +587,24 @@ pub enum WidgetKind {
     Todo,
     /// This month's calendar.
     Calendar,
+    /// A search field (D-035).
+    Search,
+    /// An analog clock with the date (D-035).
+    Clock,
+    /// A countdown timer (D-035).
+    Timer,
 }
 
-pub const WIDGET_KINDS: [WidgetKind; 5] =
-    [WidgetKind::Recent, WidgetKind::Top, WidgetKind::Notes, WidgetKind::Todo, WidgetKind::Calendar];
+pub const WIDGET_KINDS: [WidgetKind; 8] = [
+    WidgetKind::Recent,
+    WidgetKind::Top,
+    WidgetKind::Notes,
+    WidgetKind::Todo,
+    WidgetKind::Calendar,
+    WidgetKind::Search,
+    WidgetKind::Clock,
+    WidgetKind::Timer,
+];
 
 impl Default for NewTabSettings {
     fn default() -> Self {
@@ -737,6 +761,8 @@ impl Default for Appearance {
             caption_style: CaptionStyle::Windows,
             motion: Motion::Smooth,
             page_gap: 8,
+            image_blur: 0,
+            image_opacity: 100,
         }
     }
 }
@@ -828,6 +854,12 @@ impl Settings {
         }
         if a.page_gap > PAGE_GAP_MAX {
             return Err(DataError::invalid("appearance.pageGap", format!("must be 0–{PAGE_GAP_MAX}")));
+        }
+        if a.image_blur > IMAGE_BLUR_MAX {
+            return Err(DataError::invalid("appearance.imageBlur", format!("must be 0–{IMAGE_BLUR_MAX}")));
+        }
+        if !(10..=100).contains(&a.image_opacity) {
+            return Err(DataError::invalid("appearance.imageOpacity", "must be 10–100"));
         }
         if a.image_dim > TINT_MAX {
             return Err(DataError::invalid("appearance.imageDim", format!("must be 0–{TINT_MAX}")));

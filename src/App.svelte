@@ -8,6 +8,7 @@
   import Notice from "./lib/components/Notice.svelte";
   import OverlayLayer from "./lib/components/OverlayLayer.svelte";
   import Sidebar from "./lib/components/Sidebar.svelte";
+  import TabStrip from "./lib/components/TabStrip.svelte";
   import TopBar from "./lib/components/TopBar.svelte";
   import { shell } from "./lib/shell.svelte";
   import { cssVars } from "./lib/themes";
@@ -29,7 +30,8 @@
     root.dataset.motion = a?.motion ?? "smooth";
     root.style.setProperty("--gap", `${a?.pageGap ?? 8}px`);
     // Bookmarks bar under the top bar (D-031): the header grows by its height.
-    const bm = shell.layout === "topBar" && !shell.focusMode && shell.show?.bookmarksBar !== false && !shell.bookmarksBarEmpty;
+    root.style.setProperty("--tabstrip-h", shell.tabsTop && !shell.focusMode ? "36px" : "0px");
+    const bm = shell.hasTopBar && !shell.focusMode && shell.show?.bookmarksBar !== false && !shell.bookmarksBarEmpty;
     root.style.setProperty("--bm-h", bm ? "30px" : "0px");
     root.dataset.tabDensity = a?.tabDensity ?? "comfortable";
     root.dataset.tabStyle = a?.tabStyle ?? "filled";
@@ -51,6 +53,10 @@
     const fill = a?.chromeFill ?? "theme";
     root.dataset.fill = fill === "image" && !shell.backgroundUrl ? "theme" : fill;
     root.style.setProperty("--dim", `${a?.imageDim ?? 55}%`);
+    root.style.setProperty("--img-blur", `${a?.imageBlur ?? 0}px`);
+    root.style.setProperty("--img-opacity", String((a?.imageOpacity ?? 100) / 100));
+    if (shell.backgroundUrl) root.style.setProperty("--bg-image", `url("${shell.backgroundUrl}")`);
+    else root.style.removeProperty("--bg-image");
     if (fill === "image" && shell.backgroundUrl) root.style.setProperty("--fill-image", `url("${shell.backgroundUrl}")`);
     else root.style.removeProperty("--fill-image");
   });
@@ -159,9 +165,16 @@
 <svelte:window onkeydown={(e) => shell.onKeydown(e)} onpointerdown={() => shell.closeExtPopup()} />
 
 {#if shell.settings}
-  <div class="app {shell.layout}" class:right={shell.sidebarRight} class:focus={shell.focusMode} class:bottom={shell.barBottom} class:autohide={shell.autoHide} style:--sidebar-w={width}>
-    {#if shell.layout === "topBar" && !shell.focusMode}<header class="top" data-nova="topbar"><TopBar captions={!shell.barBottom} /></header>{/if}
-    {#if shell.autoHide}
+  <div class="app {shell.tabsTop ? 'topBar tabs' : shell.layout}" class:right={shell.sidebarRight} class:focus={shell.focusMode} class:bottom={shell.barBottom} class:autohide={shell.autoHide} style:--sidebar-w={shell.tabsTop ? "0px" : width}>
+    {#if shell.hasTopBar && !shell.focusMode}
+      <header class="top" data-nova="topbar">
+        {#if shell.tabsTop}<TabStrip />{/if}
+        <TopBar captions={!shell.barBottom && !shell.tabsTop} />
+      </header>
+    {/if}
+    {#if shell.tabsTop}
+      <!-- Tabs on top (D-035): no sidebar. -->
+    {:else if shell.autoHide}
       {#if !shell.peek}<button class="edge" data-nova="edge" tabindex="-1" aria-label="Pokaż pasek boczny" onmouseenter={edgeEnter} onclick={edgeEnter}></button>{/if}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="side peek" class:out={shell.peek} style:--peek-w="{shell.sidebarWidth}px" onmouseenter={sideEnter} onmouseleave={sideLeave} inert={!shell.peek}>
@@ -208,6 +221,10 @@
   }
   .app.topBar { grid-template-rows: var(--header-h) minmax(0, 1fr); }
   .top { grid-column: 1 / -1; min-width: 0; }
+  /* Tabs on top (D-035): the page column starts at the window edge, framed by the gap on both sides. */
+  .app.tabs .main { padding-left: var(--gap); }
+  /* The toolbar continues the active tab's colour, as in most browsers. */
+  .app.tabs .top > :global(.topbar) { background: color-mix(in srgb, var(--surface) 88%, transparent); }
   /* Sidebar on the right (D-026): the page column comes first. */
   .app.right { grid-template-columns: minmax(0, 1fr) var(--sidebar-w); }
   .app.right .side { grid-column: 2; grid-row: -2; }
@@ -234,7 +251,8 @@
   .app.autohide:has(.side.out):not(.right) .main { padding-left: 0; }
   .app.right.autohide:has(.side.out) .main { padding-right: 0; }
   .side.peek { overflow: hidden; }
-  .side.peek > :global(.sidebar) { width: var(--peek-w); }
+  /* A fixed width is zoomed with the interface size: divide it so the zoomed sidebar fills exactly its column. */
+  .side.peek > :global(.sidebar) { width: calc(var(--peek-w) / var(--ui-zoom, 1)); }
   :global(:root[data-animations="false"]) .app.autohide { transition: none; }
   .edge { position: fixed; z-index: 3; top: 0; bottom: 0; left: 0; width: max(var(--gap), 6px); border-radius: 0; cursor: default; }
   .edge:active { transform: none; }

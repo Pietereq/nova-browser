@@ -3,4 +3,4 @@
 /**
  * Main window layout (D-013).
  */
-export type Layout = "vertical" | "topBar";
+export type Layout = "vertical" | "topBar" | "tabs";

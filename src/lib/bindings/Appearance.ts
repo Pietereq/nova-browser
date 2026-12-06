@@ -58,4 +58,12 @@ workspaceAccent: boolean, captionStyle: CaptionStyle, motion: Motion,
 /**
  * Space between the page and the window chrome, logical pixels `0..=PAGE_GAP_MAX` (D-029).
  */
-pageGap: number, };
+pageGap: number, 
+/**
+ * Blur of the background image, logical pixels `0..=IMAGE_BLUR_MAX` (D-035).
+ */
+imageBlur: number, 
+/**
+ * How much of the background image shows through the bars, percent `10..=100` (D-035).
+ */
+imageOpacity: number, };

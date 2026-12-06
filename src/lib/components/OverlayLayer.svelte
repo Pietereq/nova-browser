@@ -87,7 +87,7 @@
     class="flyout"
     class:right={shell.sidebarRight}
     class:edge={shell.autoHide}
-    class:below={shell.layout === "topBar" && !shell.barBottom && !shell.focusMode}
+    class:below={shell.hasTopBar && !shell.barBottom && !shell.focusMode}
     style:width="{shell.sidebarWidth}px"
     role="dialog"
     aria-label="Pasek boczny"

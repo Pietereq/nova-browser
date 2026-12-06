@@ -1,6 +1,7 @@
 <script lang="ts">
   // Cards of the new tab page (D-028): recent and most visited pages from this profile's history, a note, a task
   // list and this month's calendar. Notes and tasks are stored locally (`widgets_get` / `widgets_set`).
+  // D-035: a search field, an analog clock and a countdown timer.
   import * as api from "../api";
   import type { HistoryEntry } from "../bindings/HistoryEntry";
   import type { WidgetData } from "../bindings/WidgetData";
@@ -58,6 +59,58 @@
     void store();
   }
 
+  // ---- search ----
+  let query = $state("");
+  function search() {
+    const text = query.trim();
+    if (text) void shell.go(text);
+  }
+
+  // ---- clock and timer: one ticking clock while either card is shown ----
+  let now = $state(new Date());
+  $effect(() => {
+    if (!kinds.includes("clock") && !kinds.includes("timer")) return;
+    const t = setInterval(() => (now = new Date()), 1000);
+    return () => clearInterval(t);
+  });
+  const hands = $derived({
+    h: ((now.getHours() % 12) + now.getMinutes() / 60) * 30,
+    m: (now.getMinutes() + now.getSeconds() / 60) * 6,
+    s: now.getSeconds() * 6,
+  });
+  const longDate = $derived(now.toLocaleDateString("pl-PL", { weekday: "long", day: "numeric", month: "long" }));
+
+  /** End of the running countdown (ms since epoch), or the seconds left while paused. */
+  let endsAt = $state<number | null>(null);
+  let pausedLeft = $state(5 * 60);
+  let rang = $state(false);
+  const left = $derived(endsAt === null ? pausedLeft : Math.max(0, Math.round((endsAt - now.getTime()) / 1000)));
+  $effect(() => {
+    if (endsAt !== null && left === 0) {
+      endsAt = null;
+      pausedLeft = 0;
+      rang = true;
+      shell.notice = { kind: "info", text: "Minutnik: czas minął." };
+    }
+  });
+  const mmss = (n: number) => `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
+  function setTimer(min: number) {
+    endsAt = null;
+    rang = false;
+    pausedLeft = min * 60;
+  }
+  function startStop() {
+    rang = false;
+    if (endsAt === null) {
+      if (pausedLeft <= 0) pausedLeft = 5 * 60;
+      endsAt = Date.now() + pausedLeft * 1000;
+      now = new Date();
+    } else {
+      pausedLeft = left;
+      endsAt = null;
+    }
+  }
+
   const today = new Date();
   const grid = monthGrid(today);
   const month = today.toLocaleDateString("pl-PL", { month: "long", year: "numeric" });
@@ -102,6 +155,29 @@
           <input class="add" bind:value={task} maxlength="200" placeholder="Nowe zadanie i Enter" aria-label="Nowe zadanie"
             onkeydown={(e) => { if (e.key === "Enter") addTask(); }} />
         {/if}
+      {:else if kind === "search"}
+        <form class="search" onsubmit={(e) => { e.preventDefault(); search(); }}>
+          <input bind:value={query} placeholder="Szukaj albo wpisz adres" aria-label="Szukaj albo wpisz adres" data-nova="card-search" />
+          <button type="submit" class="go" aria-label="Szukaj">→</button>
+        </form>
+      {:else if kind === "clock"}
+        <div class="analog">
+          <svg viewBox="0 0 100 100" role="img" aria-label={now.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" })}>
+            <circle cx="50" cy="50" r="46" class="face" />
+            {#each Array(12) as _, i (i)}<line x1="50" y1="8" x2="50" y2={i % 3 === 0 ? 15 : 12} class="tick" transform="rotate({i * 30} 50 50)" />{/each}
+            <line x1="50" y1="50" x2="50" y2="27" class="hand h" transform="rotate({hands.h} 50 50)" />
+            <line x1="50" y1="50" x2="50" y2="16" class="hand m" transform="rotate({hands.m} 50 50)" />
+            <line x1="50" y1="56" x2="50" y2="13" class="hand s" transform="rotate({hands.s} 50 50)" />
+            <circle cx="50" cy="50" r="2.5" class="pin" />
+          </svg>
+          <p class="cdate">{longDate}</p>
+        </div>
+      {:else if kind === "timer"}
+        <p class="timer" class:rang aria-live="polite">{mmss(left)}</p>
+        <div class="presets">
+          {#each [1, 5, 10, 25] as mins (mins)}<button onclick={() => setTimer(mins)}>{mins} min</button>{/each}
+        </div>
+        <button class="start" onclick={startStop}>{endsAt === null ? "Start" : "Pauza"}</button>
       {:else if kind === "calendar"}
         <p class="month">{month}</p>
         <div class="cal" role="grid" aria-label={month}>
@@ -150,5 +226,27 @@
   .cal .wd { color: var(--muted); font-size: 11px; }
   .cal .out { color: var(--muted); opacity: 0.5; }
   .cal .today { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .search { display: flex; gap: 6px; margin-top: auto; margin-bottom: auto; }
+  .search input { flex: 1; min-width: 0; background: var(--field); border: 1px solid var(--line); border-radius: var(--radius-field); padding: 8px 10px; color: var(--text); }
+  .search input:focus { border-color: var(--accent); outline: none; }
+  .go { width: 36px; border-radius: var(--radius-field); background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+  .analog { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .analog svg { width: 96px; height: 96px; }
+  .face { fill: color-mix(in srgb, var(--chrome-2) 60%, transparent); stroke: var(--line); stroke-width: 1.5; }
+  .tick { stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; }
+  .hand { stroke: var(--text); stroke-linecap: round; }
+  .hand.h { stroke-width: 3.5; }
+  .hand.m { stroke-width: 2.2; }
+  .hand.s { stroke: var(--accent); stroke-width: 1; }
+  .pin { fill: var(--accent); }
+  .cdate { margin: 0; font-size: 12px; color: var(--muted); }
+  .cdate::first-letter { text-transform: uppercase; }
+  .timer { margin: 4px 0 8px; font-size: 34px; font-weight: 300; color: var(--text); text-align: center; font-variant-numeric: tabular-nums; }
+  .timer.rang { color: var(--accent); animation: blink 0.8s ease-in-out 4; }
+  @keyframes blink { 50% { opacity: 0.3; } }
+  .presets { display: flex; gap: 4px; justify-content: center; flex-wrap: wrap; }
+  .presets button { padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line); font-size: 12px; }
+  .presets button:hover, .start:hover { background: var(--hover); }
+  .start { margin-top: 8px; padding: 6px; border-radius: var(--radius-field); border: 1px solid var(--line); font-weight: 600; }
   .err { grid-column: 1 / -1; color: var(--danger, #e5484d); font-size: 12px; }
 </style>

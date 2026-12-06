@@ -3,4 +3,4 @@
 /**
  * A card on the new tab page (D-028). Everything is local: notes and tasks are stored in `nova.db`.
  */
-export type WidgetKind = "recent" | "top" | "notes" | "todo" | "calendar";
+export type WidgetKind = "recent" | "top" | "notes" | "todo" | "calendar" | "search" | "clock" | "timer";

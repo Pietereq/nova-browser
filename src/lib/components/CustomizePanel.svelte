@@ -32,7 +32,8 @@
     ["setups", "Zestawy"],
     ["advanced", "CSS"],
   ];
-  let section = $state<Section>("colors");
+  let section = $state<Section>((shell.customizeSection as Section | null) ?? "colors");
+  shell.customizeSection = null;
   let query = $state("");
   const q = $derived(query.trim().toLowerCase());
   /** While searching every section is shown and only matching rows stay. */
@@ -160,6 +161,14 @@
   async function pickImage() {
     if (await whole(() => api.lookBackgroundPick())) await shell.loadBackground();
   }
+  /** The new tab page's image: pick one when there is none yet, keeping the window fill as it is. */
+  async function pickNtpImage() {
+    const fill = shell.settings!.appearance.chromeFill;
+    if (await whole(() => api.lookBackgroundPick())) {
+      await save({ newTab: { background: "image" }, appearance: { chromeFill: fill } });
+      await shell.loadBackground();
+    }
+  }
   async function clearImage() {
     error = "";
     try {
@@ -276,15 +285,18 @@
           {@const pa = b.patch.appearance}
           <button role="radio" aria-checked={styleNow === b.id} class="look" class:on={styleNow === b.id} title={b.hint} data-style={b.id} onclick={() => save(b.patch)}>
             <!-- A tiny window drawn from the style's own settings. -->
-            <span class="mini" class:top={pa.layout === "topBar"} class:hidden={b.patch.sidebar.autoHide} class:round={pa.corners === "round"} style:--g="{(pa.pageGap ?? 8) / 3}px" aria-hidden="true">
+            <span class="mini" class:top={pa.layout === "topBar"} class:tabs={pa.layout === "tabs"} class:hidden={b.patch.sidebar.autoHide} class:round={pa.corners === "round"} style:--g="{(pa.pageGap ?? 8) / 3}px" aria-hidden="true">
               {#if pa.layout === "topBar"}<span class="mbar">{#if pa.captionStyle !== "mac"}<i class="sq"></i>{/if}</span>{/if}
-              {#if !b.patch.sidebar.autoHide}
+              {#if pa.layout === "tabs"}
+                <span class="mbar mtabs"><i class="mtab on"></i><i class="mtab"></i><i class="mtab"></i><i class="sq"></i></span>
+                <span class="mbar mtool"><i class="maddr"></i></span>
+              {:else if !b.patch.sidebar.autoHide}
                 <span class="mside">
                   {#if pa.captionStyle === "mac"}<span class="dots"><i></i><i></i><i></i></span>{/if}
                   <i class="tabline on"></i><i class="tabline"></i><i class="tabline"></i>
                 </span>
               {:else}<span class="medge"></span>{/if}
-              <span class="mpage">{#if pa.layout !== "topBar" && pa.captionStyle !== "mac"}<i class="sq"></i>{/if}</span>
+              <span class="mpage">{#if pa.layout === "vertical" && pa.captionStyle !== "mac"}<i class="sq"></i>{/if}</span>
             </span>
             <b>{b.label}</b>
           </button>
@@ -358,6 +370,19 @@
           oninput={(e) => shell.previewAppearance({ imageDim: Number(e.currentTarget.value) })}
           onchange={(e) => save({ appearance: { imageDim: Number(e.currentTarget.value) } })} />
       </label>
+      <label class="row">
+        <span>Rozmycie</span>
+        <input type="range" min="0" max="40" step="2" value={a.imageBlur} aria-label="Rozmycie obrazu w pikselach"
+          oninput={(e) => shell.previewAppearance({ imageBlur: Number(e.currentTarget.value) })}
+          onchange={(e) => save({ appearance: { imageBlur: Number(e.currentTarget.value) } })} />
+      </label>
+      <label class="row">
+        <span>Widoczność obrazu</span>
+        <input type="range" min="10" max="100" step="5" value={a.imageOpacity} aria-label="Widoczność obrazu w procentach"
+          oninput={(e) => shell.previewAppearance({ imageOpacity: Number(e.currentTarget.value) })}
+          onchange={(e) => save({ appearance: { imageOpacity: Number(e.currentTarget.value) } })} />
+      </label>
+      {#if !q}<p class="hint">Przy tle Mica lub Akryl mniejsza widoczność obrazu i mniejsze krycie koloru pokazują pulpit pod oknem.</p>{/if}
     {/if}
     {#if m("Harmonogram jasny ciemny godzina")}
       <div class="row">
@@ -377,7 +402,8 @@
 
   {#if showSection("layout")}
     {@render head("layout", "Układ")}
-    {@render seg("Układ", a.layout, [["vertical", "Pionowy"], ["topBar", "Z górnym paskiem"]], (v) => save({ appearance: { layout: v } }))}
+    {@render seg("Układ", a.layout, [["vertical", "Pionowy"], ["topBar", "Z górnym paskiem"], ["tabs", "Karty u góry"]], (v) => save({ appearance: { layout: v } }))}
+    {#if a.layout === "tabs" && !q}<p class="hint">Karty w pasku u góry okna, jak w większości przeglądarek. Paska bocznego wtedy nie ma; obszary robocze są obok kart.</p>{/if}
     {#if a.layout === "topBar"}
       {@render seg("Górny pasek", s.arrangement.barPosition, [["top", "Na górze"], ["bottom", "Na dole"]], (v) => save({ arrangement: { barPosition: v } }))}
     {/if}
@@ -472,7 +498,8 @@
     {/if}
     {@render seg("Zegar", s.newTab.clock ? "yes" : "no", [["no", "Nie"], ["yes", "Tak"]], (v) => save({ newTab: { clock: v === "yes" } }))}
     {@render seg("Skróty z zakładek", s.newTab.shortcuts ? "yes" : "no", [["no", "Nie"], ["yes", "Tak"]], (v) => save({ newTab: { shortcuts: v === "yes" } }))}
-    {@render seg("Tło nowej karty", s.newTab.background, [["theme", "Motyw"], ["accent", "Akcent"], ["color", "Kolor"]], (v) => save({ newTab: { background: v } }))}
+    {@render seg("Tło nowej karty", s.newTab.background, [["theme", "Motyw"], ["accent", "Akcent"], ["color", "Kolor"], ["image", "Obraz"]], (v) => (v === "image" && !shell.backgroundUrl ? pickNtpImage() : save({ newTab: { background: v } })))}
+    {#if s.newTab.background === "image" && !q}<p class="hint">Ten sam obraz co w „Kolory → Wypełnienie”, z tym samym rozmyciem i przyciemnieniem.</p>{/if}
     {#if s.newTab.background === "color" && m("Kolor tła")}
       <label class="row"><span>Kolor tła</span><input type="color" value={s.newTab.color} onchange={(e) => save({ newTab: { color: e.currentTarget.value.toLowerCase() } })} /></label>
     {/if}
@@ -618,6 +645,13 @@
   }
   .mini.top { grid-template-rows: 18% 1fr; }
   .mini.hidden { grid-template-columns: 6% 1fr; }
+  .mini.tabs { grid-template-columns: 1fr; grid-template-rows: 13% 13% 1fr; }
+  .mtabs { justify-content: flex-start; align-items: flex-end; gap: 1.5px; padding: 0 3px; }
+  .mtabs .sq { margin-left: auto; align-self: center; }
+  .mtab { display: block; width: 18%; height: 70%; border-radius: 2px 2px 0 0; background: var(--line); }
+  .mtab.on { background: var(--surface); box-shadow: inset 0 1.5px 0 var(--accent); }
+  .mtool { justify-content: flex-start; background: var(--surface); padding: 0 4px; }
+  .maddr { display: block; width: 70%; height: 45%; border-radius: 2px; background: var(--chrome-2); }
   .mbar { grid-column: 1 / -1; display: flex; justify-content: flex-end; align-items: center; padding: 0 3px; background: var(--chrome); }
   .mside { display: flex; flex-direction: column; gap: 2px; padding: 3px; background: var(--chrome); }
   .medge { background: var(--chrome); }

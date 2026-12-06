@@ -647,3 +647,35 @@ held setup programs for 2.0.0, 2.1.0 and 2.2.0 that are easy to start by mistake
   a minute after the next start.
 - The checksum guards against a broken or swapped download, not against a compromised repository; the installer is
   still unsigned. Nothing installs in the background: the update runs only when the user presses the button.
+
+## D-035 — Tabs on top, background image options, new tab cards, smoother and faster (2026-12-06)
+
+Owner's report on 2.2.2 (ten points). Decided here:
+
+- **Large interface size:** the sidebar and the top bar are zoomed as a whole (`--ui-zoom`), but the header row and
+  the hidden sidebar's width were fixed pixels, so the zoomed bar did not fit its row and the sidebar's right edge
+  (the tab close buttons) went under the page. The header row now grows with the zoom and the sidebar's width is
+  divided by it. "Duża" is 110 % instead of 115 %.
+- **Tabs on top** (`layout: "tabs"`): a tab strip across the top of the window (with the caption buttons), the top
+  bar under it, no sidebar; workspaces sit next to the tabs when there is more than one. Tabs shrink to their icon,
+  the wheel scrolls the strip, drag reorders, middle click closes, right click opens the tab menu. A new style
+  "Karty u góry" in "Dostosuj" uses it; the Zen-like styles stay.
+- **Background image:** blur (0–40 px) and visibility (10–100 %) next to the dimming; the image is its own layer, so
+  it can be blurred. The new tab page can use the same image ("Tło nowej karty → Obraz").
+- **New tab page:** a "Dostosuj stronę" button on the page opens "Dostosuj → Nowa karta". New cards: search field,
+  analog clock, countdown timer. Everything stays local.
+- **Address bar:** the suggestion list always starts with the typed text (open or search), so it no longer closes
+  and reopens while typing; each reopening took a page snapshot (D-014), which made typing stutter. Fast typing asks
+  the database once (40 ms).
+- **YouTube:** the ad remover watched every change of the whole document with a MutationObserver; YouTube changes
+  tens of thousands of nodes while loading and playing. It now checks the player four times a second while the tab
+  is visible.
+- **Animations:** placing the page during an animation sent one call per frame without waiting, so calls queued and
+  the page lagged and jumped. One call runs at a time and only the newest rectangle waits.
+- **Inactive window:** Windows paints Mica and Acrylic as a flat colour while another window is active; mixed with the
+  theme tint the window changed colour. NOVA listens to `WM_ACTIVATE` and paints the theme colour fully while
+  inactive.
+- **Taskbar icon:** the big and small window icons are loaded from the program's icon resource at the sizes Windows
+  asks for (`WM_SETICON`), instead of one scaled bitmap.
+- **Task Manager:** the "WebView2" entries are NOVA's page processes (as Chrome's processes are). Unchanged: pages
+  already sleep after 5 minutes in the background and at most 4 stay loaded (Settings → Wydajność).

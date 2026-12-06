@@ -27,6 +27,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use crate::core::CssRect;
 
 pub const CAPTION_EVENT: &str = "window://caption";
+/// The window became active or inactive (D-035): `true` when active.
+pub const ACTIVE_EVENT: &str = "window://active";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -211,6 +213,13 @@ unsafe extern "system" fn top_proc(
     if let Some(r) = caption_message(h, h, msg, wparam, lparam) {
         return r;
     }
+    // Windows draws Mica and Acrylic as a flat colour while the window is inactive; the UI then paints its own
+    // colour fully so the window does not change colour when another window is clicked (D-035).
+    if msg == WM_ACTIVATE {
+        if let Some(app) = APP.get() {
+            let _ = app.emit_to("main", ACTIVE_EVENT, (wparam.0 & 0xFFFF) as u32 != WA_INACTIVE);
+        }
+    }
     // SAFETY: unmodified message to the next handler in the chain.
     unsafe { DefSubclassProc(h, msg, wparam, lparam) }
 }
@@ -251,8 +260,33 @@ unsafe extern "system" fn overlay_proc(h: HWND, msg: u32, wparam: WPARAM, lparam
 }
 
 /// Installs the caption machinery on the main window. UI thread only (Tauri `setup`).
+/// The taskbar and Alt+Tab icons from the program's own icon resource (D-035), each loaded at the size Windows asks
+/// for, instead of one bitmap scaled by Windows.
+fn set_window_icons(top: HWND) {
+    // Tauri stores the app icon under this resource id (`WINDOWS_APP_ICON_RESOURCE_ID`).
+    const APP_ICON: u16 = 32512;
+    // SAFETY: loading an icon resource of our own module and handing it to our own window on the UI thread.
+    unsafe {
+        let Ok(module) = GetModuleHandleW(None) else { return };
+        for (kind, metric) in [(ICON_BIG, SM_CXICON), (ICON_SMALL, SM_CXSMICON)] {
+            let size = GetSystemMetrics(metric);
+            if let Ok(h) = LoadImageW(
+                Some(module.into()),
+                PCWSTR(APP_ICON as usize as *const u16),
+                IMAGE_ICON,
+                size,
+                size,
+                LR_DEFAULTCOLOR,
+            ) {
+                SendMessageW(top, WM_SETICON, Some(WPARAM(kind as usize)), Some(LPARAM(h.0 as isize)));
+            }
+        }
+    }
+}
+
 pub fn install(app: AppHandle, top: HWND) -> windows::core::Result<()> {
     let _ = APP.set(app);
+    set_window_icons(top);
     // SAFETY: Win32 calls on the UI thread for windows owned by this process.
     unsafe {
         let instance = GetModuleHandleW(None)?;

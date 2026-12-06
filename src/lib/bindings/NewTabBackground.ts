@@ -3,4 +3,4 @@
 /**
  * Background of the new-tab page.
  */
-export type NewTabBackground = "theme" | "accent" | "color";
+export type NewTabBackground = "theme" | "accent" | "color" | "image";

@@ -22,10 +22,12 @@
 
 <div class="topbar">
   {#if captions && shell.macCaptions}<CaptionButtons />{/if}
-  <button class="icon-btn" data-nova="sidebar-toggle" aria-label={`${sideLabel}${shell.autoHide ? `, kart: ${shell.tabs.length}` : ""}`} title={`${sideLabel}${shell.autoHide ? ` (kart w obszarze: ${shell.tabs.length})` : ""}`} aria-pressed={!shell.autoHide} onclick={() => shell.toggleSidebarPinned()}>
+{#if !shell.tabsTop}
+    <button class="icon-btn" data-nova="sidebar-toggle" aria-label={`${sideLabel}${shell.autoHide ? `, kart: ${shell.tabs.length}` : ""}`} title={`${sideLabel}${shell.autoHide ? ` (kart w obszarze: ${shell.tabs.length})` : ""}`} aria-pressed={!shell.autoHide} onclick={() => shell.toggleSidebarPinned()}>
     <Icon name="sidebar" />
     {#if shell.autoHide && shell.tabs.length > 1}<span class="count" aria-hidden="true">{shell.tabs.length > 99 ? "99+" : shell.tabs.length}</span>{/if}
   </button>
+  {/if}
   <NavButtons />
   <div class="addr" data-nova="topbar-address"><AddressBar compact /></div>
   <span class="drag" data-tauri-drag-region></span>
