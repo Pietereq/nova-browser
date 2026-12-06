@@ -4,7 +4,7 @@ members = ["src-tauri", "crates/*"]
 exclude = ["poc"]
 
 [workspace.package]
-version = "2.3.0"
+version = "2.3.1"
 edition = "2021"
 license = "MIT"
 publish = false
