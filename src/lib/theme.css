@@ -11,7 +11,10 @@
   --topbar-h: 40px;
   /* Bookmarks bar height (set by App.svelte, 0 when hidden) and the whole header above the page (D-031). */
   --bm-h: 0px;
-  --header-h: calc(var(--topbar-h) + var(--bm-h));
+  /* Tab strip above the top bar in the "tabs on top" layout (D-035), 0 otherwise. */
+  --tabstrip-h: 0px;
+  /* The header is zoomed with the interface size, so its row grows with it (D-035). */
+  --header-h: calc((var(--tabstrip-h) + var(--topbar-h) + var(--bm-h)) * var(--ui-zoom, 1));
   --ease: cubic-bezier(0.2, 0, 0, 1);
   /* Overshooting curve for things that move or grow (D-029); colour fades keep --ease. */
   --ease-move: cubic-bezier(0.2, 0, 0, 1);
@@ -53,7 +56,10 @@
 }
 /* See-through backdrops (Mica, Mica Alt, Acrylic): the theme colour covers them by --tint (D-023); pages and panels
    stay opaque. */
-:root:not([data-backdrop="solid"]) body { background: color-mix(in srgb, var(--chrome) var(--tint, 45%), transparent); }
+:root:not([data-backdrop="solid"]) body { background: color-mix(in srgb, var(--chrome) var(--tint, 45%), transparent); transition: background-color 0.2s ease; }
+/* Inactive window (D-035): Windows replaces the see-through backdrop by a flat colour; the theme colour covers it
+   fully so the window keeps its colours. */
+:root[data-inactive]:not([data-backdrop="solid"]) body { background-color: var(--chrome); }
 :root[data-motion="spring"] { --ease-move: cubic-bezier(0.34, 1.45, 0.64, 1); }
 :root[data-speed="fast"] { --dur: 0.09s; }
 :root[data-speed="slow"] { --dur: 0.36s; }
@@ -76,15 +82,21 @@
     radial-gradient(90% 70% at 100% 100%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%),
     var(--chrome);
 }
-:root[data-fill="image"] body {
-  background:
-    linear-gradient(color-mix(in srgb, var(--chrome) var(--dim, 55%), transparent), color-mix(in srgb, var(--chrome) var(--dim, 55%), transparent)),
-    var(--fill-image) center / cover no-repeat,
-    var(--chrome);
+:root[data-fill="image"] body { background: var(--chrome); isolation: isolate; }
+/* The image in its own layer so it can be blurred and faded (D-035); the dimming colour lies over it. The layer
+   reaches past the window edges by twice the blur, so the blurred edge never shows. */
+:root[data-fill="image"] body::before,
+:root[data-fill="image"] body::after { content: ""; position: fixed; z-index: -1; pointer-events: none; }
+:root[data-fill="image"] body::before {
+  inset: calc(var(--img-blur, 0px) * -2);
+  background: var(--fill-image) center / cover no-repeat;
+  filter: blur(var(--img-blur, 0px));
+  opacity: var(--img-opacity, 1);
 }
+:root[data-fill="image"] body::after { inset: 0; background: color-mix(in srgb, var(--chrome) var(--dim, 55%), transparent); }
 /* Interface size: the sidebar and the top bar are zoomed as a whole (pages are not affected). */
 :root[data-text-size="small"] { --ui-zoom: 0.9; }
-:root[data-text-size="large"] { --ui-zoom: 1.15; }
+:root[data-text-size="large"] { --ui-zoom: 1.1; }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; }

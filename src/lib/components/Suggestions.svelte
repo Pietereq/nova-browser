@@ -5,6 +5,8 @@
   import Icon from "./Icon.svelte";
 
   const a = $derived(shell.suggestAnchor);
+  /** No spaces and a dot or a scheme: opened as an address, otherwise searched. */
+  const looksLikeUrl = (t: string) => !/\s/.test(t) && (/^[a-z]+:\/\//i.test(t) || /^[^.]+\.[^.]{2,}/.test(t) || t.startsWith("localhost"));
 
   async function pick(url: string, e: MouseEvent) {
     e.preventDefault();
@@ -19,9 +21,15 @@
     <li role="option" aria-selected={i === shell.suggestIndex} class:sel={i === shell.suggestIndex}>
       <!-- mousedown: act before the address bar loses focus and closes the list -->
       <button tabindex="-1" onmousedown={(e) => pick(s.url, e)}>
-        <Icon name={s.kind === "bookmark" ? "star" : "clock"} />
-        <span class="title">{s.title || displayUrl(s.url)}</span>
-        <span class="url">{displayUrl(s.url)}</span>
+        {#if s.kind === "typed"}
+          <Icon name={looksLikeUrl(s.url) ? "globe" : "search"} />
+          <span class="title">{s.url}</span>
+          <span class="url">{looksLikeUrl(s.url) ? "Otwórz" : `Szukaj w ${shell.settings?.search.engineName ?? "wyszukiwarce"}`}</span>
+        {:else}
+          <Icon name={s.kind === "bookmark" ? "star" : "clock"} />
+          <span class="title">{s.title || displayUrl(s.url)}</span>
+          <span class="url">{displayUrl(s.url)}</span>
+        {/if}
       </button>
     </li>
   {/each}

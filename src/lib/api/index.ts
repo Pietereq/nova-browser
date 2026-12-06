@@ -164,6 +164,8 @@ export const onBrowserEvent = (handler: (e: BrowserEvent) => void): Promise<Unli
 /** Where the caption buttons are drawn, so Windows can treat them as real ones (Snap Layouts). */
 export const windowSetCaptionButtons = (rects: CaptionRects | null) => call<void>("window_set_caption_buttons", { rects });
 
+export const onWindowActive = (handler: (active: boolean) => void): Promise<UnlistenFn> =>
+  listen<boolean>("window://active", (e) => handler(e.payload));
 export const onCaption = (handler: (s: CaptionState) => void): Promise<UnlistenFn> =>
   listen<CaptionState>("window://caption", (e) => handler(e.payload));
 

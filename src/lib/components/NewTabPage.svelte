@@ -7,6 +7,7 @@
   import NewTabCards from "./NewTabCards.svelte";
   import { hostOf } from "../messages";
   import { shell } from "../shell.svelte";
+  import Icon from "./Icon.svelte";
 
   const nt = $derived(shell.settings?.newTab);
   let tiles = $state<Bookmark[]>([]);
@@ -40,6 +41,11 @@
 </script>
 
 <div class="ntp" data-nova="newtab" style:background={bg}>
+  {#if nt?.background === "image" && shell.backgroundUrl}<div class="img" aria-hidden="true"></div>{/if}
+  <!-- D-035: the page's own way into its settings: clock, cards, background. -->
+  <button class="edit" data-nova="newtab-edit" title="Dostosuj tę stronę: zegar, karty, tło" onclick={() => shell.openCustomize("newTab")}>
+    <Icon name="brush" /><span>Dostosuj stronę</span>
+  </button>
   {#if nt?.clock}
     <p class="clock" aria-label={`Godzina ${time}`}>{time}</p>
     <p class="date">{date}</p>
@@ -66,6 +72,22 @@
     position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center;
     text-align: center; color: var(--muted); padding: 16px; border-radius: var(--radius-panel); overflow-y: auto;
   }
+  .ntp > :not(.img) { position: relative; }
+  .img {
+    position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none;
+  }
+  .img::before {
+    content: ""; position: absolute; inset: calc(var(--img-blur, 0px) * -2);
+    background: var(--bg-image) center / cover no-repeat; filter: blur(var(--img-blur, 0px)); opacity: var(--img-opacity, 1);
+  }
+  .img::after { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--chrome) var(--dim, 55%), transparent); }
+  .edit {
+    position: absolute; top: 12px; right: 12px; z-index: 1; display: flex; align-items: center; gap: 6px; padding: 6px 10px;
+    border-radius: var(--radius-field); color: var(--muted); font-size: 12px; opacity: 0.75;
+    background: color-mix(in srgb, var(--surface) 70%, transparent); border: 1px solid var(--line);
+  }
+  .edit:hover { opacity: 1; color: var(--text); background: var(--surface); }
+  .ntp > .edit { position: absolute; }
   .clock { font-size: 56px; font-weight: 300; color: var(--text); margin: 0; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
   .date { margin: 0 0 18px; }
   .date::first-letter { text-transform: uppercase; }

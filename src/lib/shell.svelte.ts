@@ -112,7 +112,8 @@ class Shell {
   menu = $state<MenuTarget | null>(null);
   workspaceEdit = $state<WorkspaceEdit | null>(null);
   /** Address-bar suggestions and the anchor rectangle of the field. */
-  suggestions = $state<Suggestion[]>([]);
+  /** Address bar rows: the typed text itself first (kind "typed", D-035), then bookmarks and history. */
+  suggestions = $state<(Omit<Suggestion, "kind"> & { kind: Suggestion["kind"] | "typed" })[]>([]);
   suggestIndex = $state(-1);
   suggestAnchor = $state<CssRect>(ZERO);
   /** Password vault state (D-020); refreshed when a vault view opens and on lock events. */
@@ -182,6 +183,10 @@ class Shell {
   theme = $derived<Mode>(this.#look?.mode ?? "dark");
   palette = $derived<Palette | null>(this.#look?.palette ?? null);
   layout = $derived(this.settings?.appearance.layout ?? "vertical");
+  /** Tabs in a strip across the top, no sidebar (D-035). */
+  tabsTop = $derived(this.layout === "tabs");
+  /** A top bar with navigation and the address field (the top bar and tabs-on-top layouts). */
+  hasTopBar = $derived(this.layout !== "vertical");
   backdrop = $derived(this.settings?.appearance.backdrop ?? "solid");
   captionPlacement = $derived(this.settings?.appearance.captionPlacement ?? "abovePage");
   /** Window width in CSS px (adaptive layout, D-027). */
@@ -195,13 +200,16 @@ class Shell {
   collapsed = $derived((this.settings?.sidebar.collapsed ?? false) || this.autoCollapsed);
   focusMode = $derived(this.settings?.arrangement.focusMode ?? false);
   /** Sidebar hidden until the pointer reaches the window edge (D-029, "Zen"); not in focus mode. */
-  autoHide = $derived((this.settings?.sidebar.autoHide ?? false) && !this.focusMode);
+  autoHide = $derived((this.settings?.sidebar.autoHide ?? false) && !this.focusMode && this.settings?.appearance.layout !== "tabs");
   /** Caption buttons as Windows buttons or as three coloured dots on the left (D-029). */
   macCaptions = $derived(this.settings?.appearance.captionStyle === "mac");
   sidebarOrder = $derived(this.settings?.arrangement.sidebarOrder ?? ["navigation", "address", "tabs", "workspaces", "footer"]);
-  barBottom = $derived(this.settings?.arrangement.barPosition === "bottom");
+  /** The top bar at the bottom of the window (D-027); not with tabs on top, whose strip stays at the top. */
+  barBottom = $derived(this.settings?.arrangement.barPosition === "bottom" && this.settings?.appearance.layout !== "tabs");
   /** Interface background image as a data URL (D-027), loaded when the image fill is on. */
   backgroundUrl = $state<string | null>(null);
+  /** The "Dostosuj" section to open next (D-035: the new tab page's own button opens "Nowa karta"). */
+  customizeSection = $state<string | null>(null);
   #lookHistory = new LookHistory();
   /** Bumped when the undo/redo stacks change (they are not reactive themselves). */
   lookSteps = $state({ undo: 0, redo: 0 });
@@ -241,6 +249,10 @@ class Shell {
     await api.onAdblockStatus(() => this.adblockTick++);
     await api.onExtensionsChanged(() => void this.loadExtensions());
     await api.onDownload((c) => this.#onDownload(c));
+    await api.onWindowActive((active) => {
+      if (active) delete document.documentElement.dataset.inactive;
+      else document.documentElement.dataset.inactive = "";
+    });
     await api.onUpdate((u) => {
       this.update = u;
       this.notice = {
@@ -365,6 +377,12 @@ class Shell {
   /** Opens `input` in a new tab of the current workspace (middle click on bookmarks, history). */
   openInNewTab(input: string, background = false) {
     return this.#call(api.tabNew(input, background));
+  }
+
+  /** Opens "Dostosuj", optionally at one of its sections (D-035). */
+  openCustomize(section: string | null = null) {
+    this.customizeSection = section;
+    return this.switchOverlay("customize");
   }
 
   newTab() {
@@ -619,9 +637,28 @@ class Shell {
 
   // ---- layout ----
 
+  /** D-035: one placement call at a time. While one runs, only the newest rectangle waits; during an animation the
+   * page then follows the latest frame instead of working through a queue of old ones (it lagged and jumped). */
+  #rectBusy = false;
+  #rectNext: CssRect | null = null;
+
   setContentRect(rect: CssRect) {
     this.contentRect = rect;
-    if (!this.overlay) void api.contentSetRect(rect).catch((e) => this.#fail(e));
+    if (this.overlay) return;
+    if (this.#rectBusy) {
+      this.#rectNext = rect;
+      return;
+    }
+    this.#rectBusy = true;
+    void api
+      .contentSetRect(rect)
+      .catch((e) => this.#fail(e))
+      .finally(() => {
+        this.#rectBusy = false;
+        const next = this.#rectNext;
+        this.#rectNext = null;
+        if (next && !this.overlay) this.setContentRect(next);
+      });
   }
 
   async updateSettings(patch: api.SettingsPatch): Promise<void> {
@@ -645,6 +682,7 @@ class Shell {
       return;
     }
     if (!sameLook(before, lookOf(this.settings))) this.#recordLook(before);
+    if (this.wantsBackground && !this.backgroundUrl) void this.loadBackground();
   }
 
   /** Replaces the whole look (a setup, a file, a reset) as one undoable step. */
@@ -655,7 +693,7 @@ class Shell {
     if (!next) return false;
     this.settings = next;
     if (!sameLook(before, lookOf(next))) this.#recordLook(before);
-    if (next.appearance.chromeFill === "image") void this.loadBackground();
+    void this.loadBackground();
     return true;
   }
 
@@ -727,8 +765,13 @@ class Shell {
     await this.updateLook({ sidebar: { autoHide: false, collapsed: false } });
   }
 
+  /** The picked image is used by the window fill or the new tab page (D-035). */
+  get wantsBackground(): boolean {
+    return this.settings?.appearance.chromeFill === "image" || this.settings?.newTab.background === "image";
+  }
+
   async loadBackground() {
-    if (this.settings?.appearance.chromeFill !== "image") return;
+    if (!this.wantsBackground) return;
     try {
       this.backgroundUrl = await api.lookBackgroundGet();
     } catch {
@@ -1074,17 +1117,23 @@ class Shell {
       if (this.overlay === "suggest") await this.closeOverlay();
       return;
     }
+    // D-035: the list always starts with the typed text, so it stays open while typing instead of closing and
+    // reopening (each opening snapshots the page, which made typing stutter). Fast typing asks the database once.
+    const typed = { kind: "typed" as const, url: input.trim(), title: input.trim() };
+    if (this.overlay === "suggest") this.suggestions = [typed, ...this.suggestions.filter((s) => s.kind !== "typed")];
+    await new Promise((r) => setTimeout(r, 40));
+    if (seq !== this.#suggestSeq) return;
+    let items: Suggestion[] = [];
     try {
-      const items = await api.suggest(profile, input);
-      if (seq !== this.#suggestSeq) return;
-      this.suggestions = items;
-      this.suggestIndex = -1;
-      this.suggestAnchor = anchor;
-      if (items.length && !this.overlay) await this.openOverlay("suggest");
-      else if (!items.length && this.overlay === "suggest") await this.closeOverlay();
+      items = await api.suggest(profile, input);
     } catch {
       /* suggestions are optional; typing must keep working */
     }
+    if (seq !== this.#suggestSeq) return;
+    this.suggestions = [typed, ...items.filter((s) => s.url !== typed.url)];
+    this.suggestIndex = -1;
+    this.suggestAnchor = anchor;
+    if (!this.overlay) await this.openOverlay("suggest");
   }
 
   async dismissSuggestions() {

@@ -77,6 +77,10 @@ export const BROWSER_STYLES: BrowserStyle[] = [
   style("classic", "Klasyczny", "Pionowe karty, przyciski okna nad stroną (dawny domyślny)",
     { layout: "vertical", captionPlacement: "abovePage", captionStyle: "windows", sidebarSide: "left", corners: "normal", tabStyle: "filled", tabDensity: "comfortable", backdrop: "mica", motion: "smooth", pageGap: 8, shadows: true },
     { autoHide: false, collapsed: false }),
+  // Tabs on top (D-035): the layout of most browsers.
+  style("tabs", "Karty u góry", "Karty w pasku u góry okna, pod nimi adres — jak w większości przeglądarek",
+    { layout: "tabs", captionPlacement: "abovePage", captionStyle: "windows", sidebarSide: "left", corners: "normal", tabStyle: "filled", tabDensity: "comfortable", backdrop: "mica", motion: "smooth", pageGap: 0, shadows: true },
+    { autoHide: false, collapsed: false }),
   style("zen", "Zen", "Pasek chowa się i wysuwa po najechaniu na krawędź",
     { layout: "vertical", captionPlacement: "sidebar", captionStyle: "windows", sidebarSide: "left", corners: "round", tabStyle: "minimal", tabDensity: "comfortable", backdrop: "mica", motion: "spring", pageGap: 10, shadows: true },
     { autoHide: true, collapsed: false }),
@@ -147,6 +151,9 @@ export const WIDGET_LABELS: Record<WidgetKind, string> = {
   notes: "Notatka",
   todo: "Zadania",
   calendar: "Kalendarz",
+  search: "Wyszukiwarka",
+  clock: "Zegar analogowy",
+  timer: "Minutnik",
 };
 
 /** All cards: the chosen ones in their order, then the others. */

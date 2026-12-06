@@ -16,7 +16,7 @@
 
   const a = $derived(shell.settings!.appearance);
   const modes: [Theme, string][] = [["dark", "Ciemny"], ["light", "Jasny"], ["system", "Systemowy"]];
-  const layouts: [Layout, string][] = [["vertical", "Pionowy"], ["topBar", "Sidebar + górny pasek"]];
+  const layouts: [Layout, string][] = [["vertical", "Pionowy"], ["topBar", "Sidebar + górny pasek"], ["tabs", "Karty u góry"]];
   const backdrops: [Backdrop, string][] = [["mica", "Mica"], ["micaAlt", "Mica Alt"], ["acrylic", "Akryl"], ["solid", "Jednolite"]];
   const caps: [CaptionPlacement, string][] = [["abovePage", "Nad stroną"], ["sidebar", "W sidebarze"]];
   const densities: [TabDensity, string][] = [["comfortable", "Wygodna"], ["compact", "Kompaktowa"]];

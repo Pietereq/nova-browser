@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented here. Format based on Keep a Changelog; versions follow SemVer.
 
+## [Unreleased]
+
+### Added (D-035)
+- Layout "Karty u góry": tabs in a strip across the top of the window, the address bar under them (style "Karty u góry").
+- Background image: blur and visibility; the new tab page can use the image too.
+- New tab page: "Dostosuj stronę" button, cards for search, an analog clock and a timer.
+
+### Fixed (D-035)
+- Interface size "Duża": the top bar did not fit and the sidebar's close buttons were hidden under the page.
+- Typing in the address bar stuttered (the suggestion list closed and reopened on each key).
+- YouTube loaded and played slower because of the ad remover's document-wide observer.
+- The page lagged behind the sidebar animation.
+- The window changed colour while another window was active (Mica/Acrylic).
+- Sharper taskbar and Alt+Tab icons.
+
 ## [2.2.2] - 2026-12-05
 
 ### Added (D-034)

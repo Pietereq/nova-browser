@@ -3,7 +3,7 @@
 // the ad schedule is taken out of the player data before the player reads it:
 //  - `ytInitialPlayerResponse` / `ytInitialData` set by the page's inline script,
 //  - JSON parsed from `/youtubei/v1/player` and other responses (JSON.parse and Response.json).
-// An ad that still starts is skipped (jumped to its end, skip button pressed), and ad slots in the feed,
+// An ad that still starts is skipped (jumped to its end, skip button pressed; checked a few times a second), and ad slots in the feed,
 // search results and next to the video are hidden with CSS. Nothing is sent anywhere.
 (() => {
   "use strict";
@@ -81,17 +81,10 @@
     }
     for (const b of document.querySelectorAll(SKIP)) b.click();
   };
-  let queued = false;
-  const onChange = () => {
-    if (queued) return;
-    queued = true;
-    requestAnimationFrame(() => { queued = false; skipAd(); });
-  };
-  const watch = () => {
-    new MutationObserver(onChange).observe(document.documentElement, {
-      subtree: true, childList: true, attributes: true, attributeFilter: ["class"],
-    });
-  };
-  if (document.documentElement) watch();
-  else document.addEventListener("readystatechange", watch, { once: true });
+  // D-035: a cheap check of the player instead of a MutationObserver on the whole document. YouTube builds and
+  // changes tens of thousands of nodes while loading and playing; recording every one of those changes slowed the
+  // page down. Four checks a second, only while the tab is visible, find an ad within a quarter of a second.
+  setInterval(() => {
+    if (document.visibilityState === "visible") skipAd();
+  }, 250);
 })();
