@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "NOVA Browser",
-  "version": "2.3.1",
+  "version": "2.3.2",
   "identifier": "dev.novabrowser.app",
   "build": {
     "devUrl": "http://localhost:1420",
