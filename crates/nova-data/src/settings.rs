@@ -555,6 +555,39 @@ pub enum NewTabBackground {
     Image,
 }
 
+/// The new tab page's clock face (D-036).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ClockStyle {
+    Digital,
+    Analog,
+}
+
+/// Where the new tab page's clock stands (D-036).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ClockPlace {
+    /// Above the greeting, in the middle.
+    Center,
+    /// The top left corner.
+    TopLeft,
+    /// The bottom left corner.
+    BottomLeft,
+    /// The bottom right corner.
+    BottomRight,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ClockSize {
+    Small,
+    Medium,
+    Large,
+}
+
 /// The page shown in an empty tab (D-026).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]
@@ -563,6 +596,13 @@ pub struct NewTabSettings {
     /// Heading; empty = no heading.
     pub greeting: String,
     pub clock: bool,
+    /// How the clock is drawn and where (D-036).
+    pub clock_style: ClockStyle,
+    pub clock_place: ClockPlace,
+    pub clock_size: ClockSize,
+    pub clock_seconds: bool,
+    /// The date under the clock.
+    pub clock_date: bool,
     /// Tiles with the first bookmarks.
     pub shortcuts: bool,
     pub background: NewTabBackground,
@@ -611,6 +651,11 @@ impl Default for NewTabSettings {
         Self {
             greeting: "Dokąd dziś?".into(),
             clock: false,
+            clock_style: ClockStyle::Digital,
+            clock_place: ClockPlace::Center,
+            clock_size: ClockSize::Medium,
+            clock_seconds: false,
+            clock_date: true,
             shortcuts: true,
             background: NewTabBackground::Theme,
             color: "#22314a".into(),

@@ -110,7 +110,8 @@
   .caps.mac.vertical { padding: 6px 0; }
   .mac .cap, .vertical.mac .cap { width: 20px; height: 28px; border-radius: 50%; background: transparent; color: rgb(0 0 0 / 0.6); }
   .mac .cap::before {
-    content: ""; position: absolute; width: 12px; height: 12px; border-radius: 50%;
+    /* Centred explicitly (D-036): the grid's own centring left the dot and its symbol a pixel apart. */
+    content: ""; position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: 12px; height: 12px; border-radius: 50%;
     box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.18);
     transition: filter var(--dur, 0.18s) var(--ease, ease), transform var(--dur, 0.18s) var(--ease-move, ease);
   }
@@ -120,7 +121,7 @@
   .mac .maximize::before { background: #28c840; }
   .mac .cap.hover, .mac .cap.pressed, .mac .cap.close.hover, .mac .cap.close.pressed { background: transparent; color: rgb(0 0 0 / 0.6); }
   .mac .cap.pressed::before { filter: brightness(0.82); transform: scale(0.92); }
-  .mac svg { position: relative; width: 8px; height: 8px; stroke-width: 1.4; opacity: 0; transition: opacity var(--dur, 0.18s) var(--ease, ease); }
+  .mac svg { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: 8px; height: 8px; stroke-width: 1.4; opacity: 0; transition: opacity var(--dur, 0.18s) var(--ease, ease); }
   .mac.near svg { opacity: 1; }
   .mac .cap:focus-visible { outline-offset: 2px; }
 </style>

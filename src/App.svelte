@@ -30,7 +30,7 @@
     root.dataset.motion = a?.motion ?? "smooth";
     root.style.setProperty("--gap", `${a?.pageGap ?? 8}px`);
     // Bookmarks bar under the top bar (D-031): the header grows by its height.
-    root.style.setProperty("--tabstrip-h", shell.tabsTop && !shell.focusMode ? "36px" : "0px");
+    root.style.setProperty("--tabstrip-h", shell.tabsTop && !shell.focusMode ? "42px" : "0px");
     const bm = shell.hasTopBar && !shell.focusMode && shell.show?.bookmarksBar !== false && !shell.bookmarksBarEmpty;
     root.style.setProperty("--bm-h", bm ? "30px" : "0px");
     root.dataset.tabDensity = a?.tabDensity ?? "comfortable";
@@ -222,7 +222,8 @@
   .app.topBar { grid-template-rows: var(--header-h) minmax(0, 1fr); }
   .top { grid-column: 1 / -1; min-width: 0; }
   /* Tabs on top (D-035): the page column starts at the window edge, framed by the gap on both sides. */
-  .app.tabs .main { padding-left: var(--gap); }
+  .app.tabs, .app.tabs.right { grid-template-columns: minmax(0, 1fr); }
+  .app.tabs .main, .app.tabs.right .main { grid-column: 1; grid-row: 2; padding: 0 var(--gap) var(--gap) var(--gap); }
   /* The toolbar continues the active tab's colour, as in most browsers. */
   .app.tabs .top > :global(.topbar) { background: color-mix(in srgb, var(--surface) 88%, transparent); }
   /* Sidebar on the right (D-026): the page column comes first. */

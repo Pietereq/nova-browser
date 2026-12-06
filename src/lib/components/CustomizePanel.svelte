@@ -158,16 +158,28 @@
   const moveTo = (from: number, to: number) => save({ arrangement: { sidebarOrder: moveBlock(order, from, to) } });
 
   // ---- background image ----
+  /** D-036: the result is always said in the notice; errors at the top of the drawer were out of view. */
   async function pickImage() {
-    if (await whole(() => api.lookBackgroundPick())) await shell.loadBackground();
+    const ok = await whole(() => api.lookBackgroundPick());
+    if (!ok) {
+      if (error) shell.notice = { kind: "error", text: error };
+      return;
+    }
+    shell.backgroundUrl = null;
+    await shell.loadBackground();
+    shell.notice = shell.backgroundUrl
+      ? { kind: "info", text: "Ustawiono obraz tła. Rozmycie i przyciemnienie zmienisz w Dostosuj → Kolory." }
+      : { kind: "error", text: "Nie udało się wczytać obrazu tła." };
   }
   /** The new tab page's image: pick one when there is none yet, keeping the window fill as it is. */
   async function pickNtpImage() {
     const fill = shell.settings!.appearance.chromeFill;
     if (await whole(() => api.lookBackgroundPick())) {
       await save({ newTab: { background: "image" }, appearance: { chromeFill: fill } });
+      shell.backgroundUrl = null;
       await shell.loadBackground();
-    }
+      shell.notice = shell.backgroundUrl ? { kind: "info", text: "Ustawiono obraz na nowej karcie." } : { kind: "error", text: "Nie udało się wczytać obrazu." };
+    } else if (error) shell.notice = { kind: "error", text: error };
   }
   async function clearImage() {
     error = "";
@@ -497,6 +509,13 @@
       </label>
     {/if}
     {@render seg("Zegar", s.newTab.clock ? "yes" : "no", [["no", "Nie"], ["yes", "Tak"]], (v) => save({ newTab: { clock: v === "yes" } }))}
+    {#if s.newTab.clock}
+      {@render seg("Wygląd zegara", s.newTab.clockStyle, [["digital", "Cyfrowy"], ["analog", "Wskazówki"]], (v) => save({ newTab: { clockStyle: v } }))}
+      {@render seg("Miejsce zegara", s.newTab.clockPlace, [["center", "Środek"], ["topLeft", "Róg ↖"], ["bottomLeft", "Róg ↙"], ["bottomRight", "Róg ↘"]], (v) => save({ newTab: { clockPlace: v } }))}
+      {@render seg("Wielkość zegara", s.newTab.clockSize, [["small", "Mały"], ["medium", "Średni"], ["large", "Duży"]], (v) => save({ newTab: { clockSize: v } }))}
+      {@render seg("Sekundy", s.newTab.clockSeconds ? "yes" : "no", [["no", "Nie"], ["yes", "Tak"]], (v) => save({ newTab: { clockSeconds: v === "yes" } }))}
+      {@render seg("Data pod zegarem", s.newTab.clockDate ? "yes" : "no", [["no", "Nie"], ["yes", "Tak"]], (v) => save({ newTab: { clockDate: v === "yes" } }))}
+    {/if}
     {@render seg("Skróty z zakładek", s.newTab.shortcuts ? "yes" : "no", [["no", "Nie"], ["yes", "Tak"]], (v) => save({ newTab: { shortcuts: v === "yes" } }))}
     {@render seg("Tło nowej karty", s.newTab.background, [["theme", "Motyw"], ["accent", "Akcent"], ["color", "Kolor"], ["image", "Obraz"]], (v) => (v === "image" && !shell.backgroundUrl ? pickNtpImage() : save({ newTab: { background: v } })))}
     {#if s.newTab.background === "image" && !q}<p class="hint">Ten sam obraz co w „Kolory → Wypełnienie”, z tym samym rozmyciem i przyciemnieniem.</p>{/if}

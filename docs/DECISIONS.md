@@ -679,3 +679,28 @@ Owner's report on 2.2.2 (ten points). Decided here:
   asks for (`WM_SETICON`), instead of one scaled bitmap.
 - **Task Manager:** the "WebView2" entries are NOVA's page processes (as Chrome's processes are). Unchanged: pages
   already sleep after 5 minutes in the background and at most 4 stay loaded (Settings → Wydajność).
+
+## D-036 — Fixes after 2.3.0: tabs on top, icon, inactive window, clock layout (2026-12-06)
+
+Owner's report on 2.3.0, tested on another PC. Decided here:
+
+- **Tabs on top, page squeezed to the left:** the window grid kept a 0 px sidebar column; with no sidebar element the
+  page column was placed into it, so the page and the new tab page were drawn in a strip a few pixels wide at the left
+  edge. Tabs mode now has one column. Tabs measured themselves at their minimum width (size containment hides their
+  content from the strip's sizing), so they also get an explicit width of 240 px. The strip is taller (42 px).
+- **Taskbar icon:** the `.ico` stored its large sizes as PNG; the 48 px entry that Windows uses for the taskbar decoded
+  as noise on some systems. All sizes are now stored as BMP (`scripts/make-icon.py`).
+- **Inactive window:** the 2.3.0 fix (theme colour while inactive) was not what the owner wanted: Acrylic/Mica should
+  stay while another window (the Start menu) is in front. NOVA now answers `WM_NCACTIVATE` "inactive" by letting
+  Windows draw the frame as active, so DWM keeps the material. Not verified on the owner's PC yet.
+- **macOS caption buttons:** the symbols shown on hover are centred in the dots.
+- **Workspace badge:** more room in the sidebar footer so the active ring is not cut off.
+- **Background image upload:** NOVA now says whether the image was set or why not (too large, unreadable).
+- **New tab clock:** style (digital or with hands), place (middle or a corner), size, seconds and date.
+- **YouTube speed and memory:** measured with a new diagnostic phase (`--selftest-phase=youtube`, not in the gate):
+  time to playback was 1.0–1.5 s with ad blocking on and off alike, so the blocker is not the cause. With one YouTube
+  tab the engine used about 1 GB (the page process about 510 MB, the GPU process about 255 MB). That is the
+  Chromium engine's normal use for YouTube; no browser arguments are added to cut it (the engine keeps Chromium's
+  defaults). Hidden tabs already lower their memory target and sleep. Task Manager lists WebView2 processes in their own
+  group; an app cannot change that.
+

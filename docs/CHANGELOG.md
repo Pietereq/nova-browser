@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented here. Format based on Keep a Changelog; versions follow SemVer.
 
+## [2.3.1] - 2026-12-06
+
+### Added (D-036)
+- New tab clock: digital or with hands, in the middle or a corner, three sizes, optional seconds and date.
+
+### Fixed (D-036)
+- Tabs on top: the page was squeezed into a thin strip at the left edge; tabs were too small.
+- The taskbar icon showed as a broken square on some PCs.
+- Acrylic/Mica stays while another window (such as the Start menu) is active.
+- macOS-style caption buttons: hover symbols centred.
+- The workspace badge no longer touches the sidebar edge.
+- Choosing a background image now reports success or the reason it failed.
+
 ## [2.3.0] - 2026-12-06
 
 ### Added (D-035)

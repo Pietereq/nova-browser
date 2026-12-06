@@ -41,7 +41,7 @@
 </div>
 
 <style>
-  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 2px 0; border-top: 1px solid var(--line); }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 5px 3px; border-top: 1px solid var(--line); }
   .bar.compact { flex-direction: column; flex-wrap: nowrap; }
   .ws, .add {
     width: 28px; height: 28px; border-radius: 8px; flex: none; display: grid; place-items: center;

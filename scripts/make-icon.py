@@ -78,7 +78,9 @@ def main():
     icons = ROOT / "src-tauri" / "icons"
     sizes = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]
     frames = [render(n) for n in sizes]
-    frames[-1].save(icons / "icon.ico", sizes=[(n, n) for n in sizes], append_images=frames[:-1])
+    # Classic 32-bit bitmaps in the .ico: the taskbar, Alt+Tab and LoadImage read them at every size; PNG entries
+    # below 256 px showed as a broken square on the taskbar (D-036).
+    frames[-1].save(icons / "icon.ico", sizes=[(n, n) for n in sizes], append_images=frames[:-1], bitmap_format="bmp")
     render(512).save(icons / "icon.png")
     public = ROOT / "public"
     public.mkdir(exist_ok=True)

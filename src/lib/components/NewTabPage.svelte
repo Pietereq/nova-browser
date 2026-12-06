@@ -28,7 +28,13 @@
     return () => clearInterval(t);
   });
 
-  const time = $derived(now.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" }));
+  const time = $derived(
+    now.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit", ...(nt?.clockSeconds ? { second: "2-digit" } : {}) }),
+  );
+  // Analog hands (D-036), in degrees from twelve o'clock.
+  const hourDeg = $derived(((now.getHours() % 12) + now.getMinutes() / 60) * 30);
+  const minDeg = $derived((now.getMinutes() + now.getSeconds() / 60) * 6);
+  const secDeg = $derived(now.getSeconds() * 6);
   const date = $derived(now.toLocaleDateString("pl-PL", { weekday: "long", day: "numeric", month: "long" }));
   const bg = $derived(
     nt?.background === "accent"
@@ -47,8 +53,23 @@
     <Icon name="brush" /><span>Dostosuj stronę</span>
   </button>
   {#if nt?.clock}
-    <p class="clock" aria-label={`Godzina ${time}`}>{time}</p>
-    <p class="date">{date}</p>
+    <div class="clockbox {nt.clockPlace} {nt.clockSize}" data-nova="newtab-clock" role="timer" aria-label={`Godzina ${time}`}>
+      {#if nt.clockStyle === "analog"}
+        <svg class="dial" viewBox="0 0 100 100" aria-hidden="true">
+          <circle cx="50" cy="50" r="47" class="face" />
+          {#each Array.from({ length: 12 }, (_, i) => i) as i (i)}
+            <line x1="50" y1="7" x2="50" y2={i % 3 === 0 ? 14 : 11} class="tick" transform={`rotate(${i * 30} 50 50)`} />
+          {/each}
+          <line x1="50" y1="50" x2="50" y2="27" class="hand hour" transform={`rotate(${hourDeg} 50 50)`} />
+          <line x1="50" y1="50" x2="50" y2="15" class="hand min" transform={`rotate(${minDeg} 50 50)`} />
+          {#if nt.clockSeconds}<line x1="50" y1="56" x2="50" y2="12" class="hand sec" transform={`rotate(${secDeg} 50 50)`} />{/if}
+          <circle cx="50" cy="50" r="2.5" class="pin" />
+        </svg>
+      {:else}
+        <p class="clock">{time}</p>
+      {/if}
+      {#if nt.clockDate}<p class="date">{date}</p>{/if}
+    </div>
   {/if}
   {#if nt?.greeting}<p class="big">{nt.greeting}</p>{/if}
   <p class="sub">Wpisz adres albo frazę do wyszukania w pasku adresu.</p>
@@ -88,8 +109,28 @@
   }
   .edit:hover { opacity: 1; color: var(--text); background: var(--surface); }
   .ntp > .edit { position: absolute; }
-  .clock { font-size: 56px; font-weight: 300; color: var(--text); margin: 0; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-  .date { margin: 0 0 18px; }
+  .clockbox { display: flex; flex-direction: column; align-items: center; margin-bottom: 18px; }
+  /* In a corner (D-036): out of the page's flow, so the rest stays centred. */
+  .ntp > .clockbox:not(.center) { position: absolute; margin: 0; z-index: 1; }
+  .clockbox.topLeft { top: 20px; left: 24px; align-items: flex-start; }
+  .clockbox.bottomLeft { bottom: 20px; left: 24px; align-items: flex-start; }
+  .clockbox.bottomRight { bottom: 20px; right: 24px; align-items: flex-end; }
+  .clock { font-size: 56px; font-weight: 300; color: var(--text); margin: 0; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .small .clock { font-size: 34px; }
+  .large .clock { font-size: 92px; font-weight: 200; }
+  .dial { width: 140px; height: 140px; margin-bottom: 6px; }
+  .small .dial { width: 88px; height: 88px; }
+  .large .dial { width: 210px; height: 210px; }
+  .face { fill: color-mix(in srgb, var(--surface) 60%, transparent); stroke: var(--line); stroke-width: 1.5; }
+  .tick { stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; }
+  .hand { stroke: var(--text); stroke-linecap: round; }
+  .hand.hour { stroke-width: 4; }
+  .hand.min { stroke-width: 2.5; }
+  .hand.sec { stroke: var(--accent); stroke-width: 1.2; }
+  .pin { fill: var(--accent); }
+  .date { margin: 0; }
+  .small .date { font-size: 12px; }
+  .large .date { font-size: 16px; }
   .date::first-letter { text-transform: uppercase; }
   .big { font-size: 28px; font-weight: 600; color: var(--text); margin: 0 0 6px; letter-spacing: -0.01em; }
   .sub { margin: 0; }

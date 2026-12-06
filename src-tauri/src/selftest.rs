@@ -21,6 +21,10 @@ use crate::diag;
 pub enum Phase {
     /// The full in-process self-test.
     Full,
+    /// Screenshots of the looks the owner reported on (D-036): tabs on top, large size, macOS dots. No checks.
+    Shots,
+    /// D-036: time until a YouTube video plays, ad blocking off and on (network; diagnosis, not in the gate).
+    Youtube,
     /// Opens tabs in two workspaces with a group, saves the session, then waits to be killed.
     CrashSetup,
     /// After the kill: crash detected, tabs restored lazily, the notice's "start fresh" button works.
@@ -77,6 +81,8 @@ impl Mode {
                     "customize-center" => Some(Phase::CustomizeCenter),
                     "keys-widgets" => Some(Phase::KeysWidgets),
                     "styles" => Some(Phase::Styles),
+                    "shots" => Some(Phase::Shots),
+                    "youtube" => Some(Phase::Youtube),
                     _ => None,
                 };
             } else if let Some(d) = a.strip_prefix("--selftest-dir=") {
@@ -191,6 +197,8 @@ pub async fn run(app: AppHandle, mode: Mode) {
         Phase::CustomizeCenter => return customize_center_only(&app).await,
         Phase::KeysWidgets => return keys_widgets_only(&app).await,
         Phase::Styles => return styles_only(&app).await,
+        Phase::Shots => return shots_only(&app).await,
+        Phase::Youtube => return youtube_only(&app).await,
     }
     let mut r = Report(vec![]);
     let started = Instant::now();
@@ -3243,6 +3251,135 @@ async fn styles_only(app: &AppHandle) {
     sleep(1500).await;
     styles_checks(app, &mut r, main_hwnd).await;
     finish(app, r, started, "stage15-styles.json").await;
+}
+
+/// D-036: opens a YouTube video (the embed page, which needs no cookie consent) in a new tab, ad blocking off and on
+/// alternately, and reports the time until it plays, the filter's own cost and the memory while it plays.
+async fn youtube_only(app: &AppHandle) {
+    use crate::adblock::AdblockState;
+    use std::sync::atomic::Ordering;
+    const URL: &str = "https://www.youtube.com/watch?v=YE7VzlLtp-4";
+    const PROBE: &str = "(() => { const v = document.querySelector('video'); if (v && v.paused && !window.__novaClicked) { window.__novaClicked = 1; document.querySelector('.ytp-large-play-button')?.click(); } return v ? `${v.readyState},${v.currentTime.toFixed(2)},${v.paused},${document.visibilityState},${v.error ? v.error.code : ''},${(document.body.innerText || '').slice(0, 200).split(String.fromCharCode(10)).join(' ')},${!!document.querySelector('.ytp-large-play-button')}` : 'none,' + document.visibilityState + ',' + document.readyState + ',' + location.href; })()";
+    let started = Instant::now();
+    let mut r = Report(vec![]);
+    let ok = wait_ui(app).await;
+    r.step("ipc: UI ready", Some(ok), json!({}));
+    let core = app.state::<AppCore>();
+    let st = app.state::<AdblockState>();
+    let loaded = until(90_000, || st.blocker.is_loaded()).await;
+    let mut runs = vec![];
+    let mut mem = Value::Null;
+    for n in 0..4 {
+        for on in [false, true] {
+            st.enabled.store(on, Ordering::Relaxed);
+            let before = core.browser().strip.active_tab().map(|t| t.id);
+            ui_eval(app, &format!("window.__novaShell.openInNewTab('{URL}', false)"));
+            until(5000, || core.browser().strip.active_tab().map(|t| t.id) != before).await;
+            let _ = bridge::call(app, |h| h.take_filter_stats()).await;
+            let t = Instant::now();
+            let (mut first_frame, mut playing, mut last) = (None, None, String::new());
+            while t.elapsed() < Duration::from_secs(30) {
+                let view = core.browser().strip.active_tab().and_then(|x| x.view);
+                if let Some(v) = view {
+                    let out = run_js(app, v, PROBE).await;
+                    let out = out.trim_matches('"').to_string();
+                    last = out.clone();
+                    let mut parts = out.split(',');
+                    if let (Some(rs), Some(ct)) = (parts.next(), parts.next()) {
+                        let ms = t.elapsed().as_secs_f64() * 1000.0;
+                        if first_frame.is_none() && rs.parse::<u32>().unwrap_or(0) >= 2 {
+                            first_frame = Some(round_ms(ms));
+                        }
+                        if ct.parse::<f64>().unwrap_or(0.0) > 0.2 {
+                            playing = Some(round_ms(ms));
+                            break;
+                        }
+                    }
+                }
+                sleep(100).await;
+            }
+            let stats = bridge::call(app, |h| h.take_filter_stats()).await.unwrap_or_default();
+            if n == 3 && on {
+                sleep(3000).await;
+                mem = mem_json(&diag::snapshot());
+                mem["processes"] = json!(diag::snapshot()
+                    .processes
+                    .iter()
+                    .map(|p| json!([p.name, round(p.private_mb)]))
+                    .collect::<Vec<_>>());
+            }
+            runs.push(json!({"round": n, "blocking": on, "first_frame_ms": first_frame, "playing_ms": playing, "last_probe": last,
+                "filter_calls": stats.calls, "filter_total_ms": round(stats.total_us / 1000.0), "filter_max_us": round(stats.max_us)}));
+            ui_eval(app, "window.__novaShell.close(window.__novaShell.activeId)");
+            sleep(1500).await;
+        }
+    }
+    st.enabled.store(true, Ordering::Relaxed);
+    r.step("youtube: time to play, blocking off/on", Some(loaded), json!({"runs": runs, "memory_while_playing": mem}));
+    finish(app, r, started, "youtube.json").await;
+}
+
+fn round_ms(ms: f64) -> f64 {
+    (ms / 10.0).round() * 10.0
+}
+
+/// D-036: screenshots only, written to test-results/shots, for looking at the layouts by eye.
+async fn shots_only(app: &AppHandle) {
+    let started = Instant::now();
+    let mut r = Report(vec![]);
+    let ok = wait_ui(app).await;
+    r.step("ipc: UI ready", Some(ok), json!({}));
+    let hwnd = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize).unwrap_or(0);
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("test-results").join("shots");
+    let _ = std::fs::create_dir_all(&dir);
+    let shot = |name: &str| diag::capture_window(hwnd, &dir.join(format!("{name}.png"))).unwrap_or_else(|e| e);
+    let core = app.state::<AppCore>();
+    sleep(1500).await;
+    ui_eval(app, "window.__novaShell.go('https://example.com/')");
+    until(15_000, || {
+        core.browser().strip.active_tab().is_some_and(|t| t.url.starts_with("https://example.com") && t.view.is_some())
+    })
+    .await;
+    sleep(1000).await;
+    let look = |patch: &str| {
+        ui_eval(app, &format!("window.__novaShell.updateLook({patch})"));
+    };
+    let mut out = vec![];
+    look("{appearance: {layout: 'tabs', captionStyle: 'windows', textSize: 'normal', pageGap: 0}, sidebar: {autoHide: false}}");
+    sleep(1500).await;
+    out.push(shot("tabs"));
+    for _ in 0..7 {
+        ui_eval(app, "window.__novaShell.newTab()");
+        sleep(250).await;
+    }
+    sleep(1200).await;
+    out.push(shot("tabs-many"));
+    look("{appearance: {captionStyle: 'mac'}}");
+    sleep(1200).await;
+    out.push(shot("tabs-mac"));
+    let dots = ui_read(app, "JSON.stringify([...document.querySelectorAll('[data-nova=captions] button')].map(b => { const r = b.getBoundingClientRect(); const s = b.querySelector('svg')?.getBoundingClientRect(); return s ? [r.x + r.width / 2 - (s.x + s.width / 2), r.y + r.height / 2 - (s.y + s.height / 2)] : null; }))").await;
+    look("{appearance: {layout: 'topBar', captionStyle: 'windows', textSize: 'large', pageGap: 8}, sidebar: {autoHide: true}}");
+    sleep(1500).await;
+    out.push(shot("nova-large"));
+    ui_eval(app, "document.querySelector('[data-nova=edge]')?.dispatchEvent(new MouseEvent('mouseenter'))");
+    sleep(1000).await;
+    out.push(shot("nova-large-peek"));
+    look("{appearance: {layout: 'vertical', textSize: 'large'}, sidebar: {autoHide: false}}");
+    sleep(1500).await;
+    out.push(shot("classic-large"));
+    look("{appearance: {layout: 'tabs', textSize: 'normal'}, newTab: {clock: true, clockStyle: 'analog', clockPlace: 'bottomRight', clockSize: 'large', clockSeconds: true}}");
+    sleep(1500).await;
+    out.push(shot("clock-analog-corner"));
+    look("{newTab: {clockStyle: 'digital', clockPlace: 'topLeft', clockSize: 'small'}}");
+    sleep(1200).await;
+    out.push(shot("clock-digital-corner"));
+    let side = ui_read(app, "JSON.stringify([document.querySelector('.app .side')?.getBoundingClientRect().right, document.querySelector('.app .side .sidebar')?.getBoundingClientRect().right])").await;
+    r.step(
+        "shots: written",
+        Some(true),
+        json!({"files": out, "dot_offsets": dots, "side_right_vs_sidebar_right": side}),
+    );
+    finish(app, r, started, "shots.json").await;
 }
 
 fn shot15(main_hwnd: isize, name: &str) -> String {

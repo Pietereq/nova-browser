@@ -27,8 +27,6 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use crate::core::CssRect;
 
 pub const CAPTION_EVENT: &str = "window://caption";
-/// The window became active or inactive (D-035): `true` when active.
-pub const ACTIVE_EVENT: &str = "window://active";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -213,12 +211,15 @@ unsafe extern "system" fn top_proc(
     if let Some(r) = caption_message(h, h, msg, wparam, lparam) {
         return r;
     }
-    // Windows draws Mica and Acrylic as a flat colour while the window is inactive; the UI then paints its own
-    // colour fully so the window does not change colour when another window is clicked (D-035).
-    if msg == WM_ACTIVATE {
-        if let Some(app) = APP.get() {
-            let _ = app.emit_to("main", ACTIVE_EVENT, (wparam.0 & 0xFFFF) as u32 != WA_INACTIVE);
+    // Windows swaps Mica and Acrylic for a flat colour when the frame turns inactive. The owner wants the window to
+    // keep its look while another window is in front (D-036), so the frame is always drawn as active; the window
+    // still deactivates normally (keyboard focus, z-order). NOVA draws its own caption, so nothing else changes.
+    if msg == WM_NCACTIVATE && wparam.0 == 0 {
+        // SAFETY: the same message to the next handler, with "active" as its state.
+        unsafe {
+            DefSubclassProc(h, msg, WPARAM(1), lparam);
         }
+        return LRESULT(1);
     }
     // SAFETY: unmodified message to the next handler in the chain.
     unsafe { DefSubclassProc(h, msg, wparam, lparam) }
