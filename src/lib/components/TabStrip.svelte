@@ -162,15 +162,15 @@
   .ws { display: flex; align-items: center; margin-right: 4px; flex: none; }
   .tabs {
     display: flex; align-items: flex-end; gap: 2px; min-width: 0; flex: 0 1 auto; overflow-x: auto; overflow-y: hidden;
-    padding-top: 5px; scrollbar-width: none;
+    padding-top: 6px; scrollbar-width: none;
   }
   .tabs::-webkit-scrollbar { display: none; }
   .tab {
-    position: relative; display: flex; align-items: center; gap: 7px; height: 31px; padding: 0 6px 0 10px; flex: 0 1 220px;
-    min-width: 44px; max-width: 220px; border-radius: var(--radius-tab) var(--radius-tab) 0 0; color: var(--muted);
+    position: relative; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 7px 0 12px; flex: 0 1 240px; width: 240px;
+    min-width: 48px; max-width: 240px; font-size: 13px; border-radius: var(--radius-tab) var(--radius-tab) 0 0; color: var(--muted);
     transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
   }
-  .tab.pin { flex: none; width: 40px; min-width: 40px; padding: 0; justify-content: center; }
+  .tab.pin { flex: none; width: 44px; min-width: 44px; padding: 0; justify-content: center; }
   .tab:hover { background: var(--hover); color: var(--text); }
   .tab.active { background: color-mix(in srgb, var(--surface) 88%, transparent); color: var(--text); box-shadow: 0 -1px 0 var(--line) inset; }
   :global(:root[data-tab-style="outline"]) .tab.active { background: transparent; box-shadow: inset 0 0 0 1px var(--line), inset 0 -2px 0 var(--accent); }
@@ -183,7 +183,7 @@
   .tab.unloaded { opacity: 0.7; }
   .tab.dragging { opacity: 0.5; }
   .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; mask-image: linear-gradient(to right, #000 85%, transparent); }
-  .x, .snd { width: 20px; height: 20px; border-radius: 5px; display: grid; place-items: center; flex: none; color: var(--muted); }
+  .x, .snd { width: 22px; height: 22px; border-radius: 5px; display: grid; place-items: center; flex: none; color: var(--muted); }
   .x :global(svg), .snd :global(svg) { width: 13px; height: 13px; }
   .x:hover, .snd:hover { background: var(--hover); color: var(--text); }
   .x { opacity: 0; }
@@ -198,6 +198,6 @@
   }
   .snd.off { color: var(--accent); }
   .drop { flex: none; width: 2px; height: 22px; align-self: center; border-radius: 1px; background: var(--accent); }
-  .new { width: 30px; height: 30px; margin: 0 2px 1px; align-self: center; flex: none; }
+  .new { width: 32px; height: 32px; margin: 0 2px 2px; align-self: center; flex: none; }
   .drag { flex: 1; min-width: 48px; }
 </style>

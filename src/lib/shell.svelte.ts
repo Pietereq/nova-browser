@@ -249,10 +249,6 @@ class Shell {
     await api.onAdblockStatus(() => this.adblockTick++);
     await api.onExtensionsChanged(() => void this.loadExtensions());
     await api.onDownload((c) => this.#onDownload(c));
-    await api.onWindowActive((active) => {
-      if (active) delete document.documentElement.dataset.inactive;
-      else document.documentElement.dataset.inactive = "";
-    });
     await api.onUpdate((u) => {
       this.update = u;
       this.notice = {
